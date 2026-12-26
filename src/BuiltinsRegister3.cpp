@@ -4,6 +4,7 @@
 #include "BuiltinsParts.h"
 
 namespace rakupp {
+void mergeHash(Value& plain, const Value& from);   // Interpreter.cpp
 
 // The readable text of a broken Promise's cause. When the cause is a real
 // exception object, its OWN `.message` (or `.Str`) is authoritative — the same
@@ -460,7 +461,7 @@ void Interpreter::registerBuiltinsPart5() {
         // every element (Cro's CompositeConnector, so a ConnectionConditional
         // ran none of its transforms).
         std::function<void(const Value&, bool)> deeper = [&](const Value& x, bool ofArray) {
-            if (x.t == VT::Array && x.arr() && !x.itemized && !ofArray) {
+            if (x.t == VT::Array && x.arr() && !x.itemized && !ofArray && !isJunction(x)) {
                 I.drainWholeLazy(x);
                 for (auto& e : *x.arr()) deeper(e, !x.isList);
             }
@@ -468,7 +469,7 @@ void Interpreter::registerBuiltinsPart5() {
             else {
                 // an element kept whole was kept BECAUSE it is in a container
                 Value keep = x;
-                if (ofArray && (keep.t == VT::Array || keep.t == VT::Hash)) keep.itemized = true;
+                if (ofArray && !isJunction(keep) && (keep.t == VT::Array || keep.t == VT::Hash)) keep.itemized = true;
                 out.arr()->push_back(std::move(keep));
             }
         };
@@ -479,7 +480,7 @@ void Interpreter::registerBuiltinsPart5() {
             if (v.itemized && v.s != "Seq" && a.size() > 1) { out.arr()->push_back(v); continue; }
             // a shaped array contributes its leaves: `flat @a[3;2]` is six values
             if (isMultiDimShaped(v)) { for (auto& e : shapedLeaves(v)) out.arr()->push_back(e); continue; }
-            if (v.t == VT::Array && v.arr()) {
+            if (v.t == VT::Array && v.arr() && !isJunction(v)) {   // (a junction is one value)
                 I.drainWholeLazy(v);   // (a gather or a handle's lines too: `flat(gather …)` was empty)
                 for (auto& e : *v.arr()) deeper(e, !v.isList);
                 continue;
@@ -661,7 +662,7 @@ void Interpreter::registerBuiltinsPart5() {
         ValueList items; // spread list args so hash(<a 1 b 2>) pairs up (and <1 2 3> dies)
         for (auto& v : a) {
             if (v.t == VT::Array && v.arr()) for (auto& x : *v.arr()) items.push_back(x);
-            else if (v.t == VT::Hash && (v.hashKind.empty() || v.hashKind == "Map")) { for (auto& kv : *v.hash()) (*h.hash())[kv.first] = kv.second; }
+            else if (v.t == VT::Hash && (v.hashKind.empty() || v.hashKind == "Map")) mergeHash(h, v);
             else items.push_back(v);
         }
         for (size_t i = 0; i < items.size(); i++) {

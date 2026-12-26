@@ -1,0 +1,37 @@
+# A Proc::Async made with :w kept its end of the input pipe for good when the
+# program never said `.close-stdin`: under the usual limit of 256 open files
+# a program could not start its 250th process.
+# The class: the input of a process is over when the program closes it or when
+# the process ends, whichever comes first. The handle is given back then,
+# closing again is no mistake, and a write that comes later is a Promise that
+# breaks and says which of the two it was; the call itself does not throw.
+=== no-handle-stays-when-the-input-is-never-closed
+sub fds { dir('/dev/fd').elems }; for ^3 { await Proc::Async.new('true', :w).start }; my $b = fds; for ^30 { await Proc::Async.new('true', :w).start }; say fds() - $b < 10;
+=== no-handle-stays-in-a-react
+sub fds { dir('/dev/fd').elems }; for ^3 { await Proc::Async.new('true', :w).start }; my $b = fds; for ^30 { my $p = Proc::Async.new('true', :w); react { whenever $p.start { done } } }; say fds() - $b < 10;
+=== no-handle-stays-with-the-output-tapped
+sub fds { dir('/dev/fd').elems }; for ^3 { await Proc::Async.new('true', :w).start }; my $b = fds; for ^30 { my $p = Proc::Async.new('echo', 'x', :w); $p.stdout.tap({;}); await $p.start }; say fds() - $b < 10;
+=== no-handle-stays-after-writes
+sub fds { dir('/dev/fd').elems }; for ^3 { await Proc::Async.new('true', :w).start }; my $b = fds; for ^30 { my $p = Proc::Async.new('head', '-n1', :w); my $o = ''; $p.stdout.tap({ $o ~= $_ }); my $e = $p.start; await $p.say('x'); await $e; print $o.chomp }; say ''; say fds() - $b < 10;
+=== no-handle-stays-when-the-process-fails
+sub fds { dir('/dev/fd').elems }; for ^3 { await Proc::Async.new('true', :w).start }; my $b = fds; for ^30 { try await Proc::Async.new('false', :w).start }; say fds() - $b < 10;
+=== no-handle-stays-when-it-is-killed
+sub fds { dir('/dev/fd').elems }; for ^3 { await Proc::Async.new('true', :w).start }; my $b = fds; for ^20 { my $p = Proc::Async.new('sleep', '9', :w); my $e = $p.start; await $p.ready; $p.kill; try await $e }; say fds() - $b < 10;
+=== the-start-of-a-program-that-is-not-there-breaks
+my $s = Proc::Async.new('/no/such/program', :w).start; my $r = try await $s; say $s.status, ' ', $!.^name;
+=== a-write-after-the-end-breaks
+for <print say put write> -> $m { my $p = Proc::Async.new('true', :w); await $p.start; sleep 0.1; my $r = $p."$m"($m eq 'write' ?? 'x'.encode !! 'x'); try await $r; say $m, ' ', $r.status, ' ', $r.cause.^name, ': ', $r.cause.message }
+=== a-write-after-the-close-breaks
+for <print say put write> -> $m { my $p = Proc::Async.new('sh', '-c', 'cat; sleep 0.5', :w); my $o = ''; $p.stdout.tap({ $o ~= $_ }); my $e = $p.start; await $p.print('a'); $p.close-stdin; my $r = $p."$m"($m eq 'write' ?? 'x'.encode !! 'x'); try await $r; say $m, ' ', $r.status, ' ', $r.cause.^name, ': ', $r.cause.message; await $e; say $o }
+=== close-twice-while-it-runs
+my $p = Proc::Async.new('cat', :w); my $o = ''; $p.stdout.tap({ $o ~= $_ }); my $e = $p.start; await $p.print('a'); $p.close-stdin; $p.close-stdin; await $e; say $o;
+=== close-after-the-end-and-again
+my $p = Proc::Async.new('true', :w); await $p.start; $p.close-stdin; $p.close-stdin; say 'fine';
+=== close-before-the-start-is-still-an-error
+my $p = Proc::Async.new('true', :w); try $p.close-stdin; say $!.^name; try $p.print('x'); say $!.^name;
+=== without-w-is-still-an-error
+my $p = Proc::Async.new('true'); await $p.start; try $p.print('x'); say $!.^name;
+=== a-large-write-closed-while-it-is-under-way
+my $p = Proc::Async.new('wc', '-c', :w); my $o = ''; $p.stdout.tap({ $o ~= $_ }); my $e = $p.start; my $w = $p.print('x' x 1_000_000); await $w; $p.close-stdin; await $e; say $o.trim; say $w.status;
+=== the-process-still-reads-to-the-end
+my $p = Proc::Async.new('cat', :w); my $o = ''; $p.stdout.tap({ $o ~= $_ }); my $e = $p.start; await $p.print("l$_\n") for ^5; $p.close-stdin; await $e; print $o; say $e.result.exitcode;

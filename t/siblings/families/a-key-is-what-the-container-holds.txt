@@ -1,0 +1,32 @@
+# valueCmp, whichOf, baggyKeyStr, objHashIndex: `@l.push: ($n, $s)` and then `@l.sort(*[0])` ordered 100 before 20 (Inline::BASIC).
+# The class: an item of `($n, $s)` is the variable's container, and whatever compares, sorts, groups or looks up by it goes by the value.
+=== sort-by-whatever
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.sort(*[0]); say sort *[0], @l; say @l.sort(*[0], :k);
+=== sort-by-a-block
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.sort({ .[0] }); say @l.sort(-> $x { $x[0] }); say @l.sort({ (.[0], .[1]) });
+=== sort-by-two
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.sort({ $^a[0] <=> $^b[0] }); say @l.sort({ $^a[0] cmp $^b[0] }); say @l.sort({ $^b[0] <=> $^a[0] });
+=== sort-the-lists
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.sort; say @l.max; say @l[1] cmp @l[2]; say @l.map({ [.[0], 1] }).sort;
+=== sort-the-items
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.map(*[0]).sort; my @k = @l.map(*.[0]); say @k.sort; say (@l[1][0], @l[2][0]).sort; say @l>>[0].sort;
+=== in-an-attribute
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; class P { has @.p; method a { @.p = @.p.sort(*[0]); @.p }; method b { @!p = @!p.sort(*[0]); @!p } }; say P.new(p => @l).a; say P.new(p => @l).b;
+=== min-and-max
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.max(*[0]); say @l.min(*[0]); say @l.max({ .[0] }); say @l.map(*[0]).max; say @l.map(*[0]).min; say @l.map(*[0]).minmax;
+=== unique-and-squish
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.unique(:as(*[0])); say @l.repeated(:as(*[0])); say @l.sort(*[0]).squish(:as(*[0])); say @l.map(*[0]).unique;
+=== classify
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.classify(*[0]){20}; say @l.classify({ .[0] }){9}; say @l.classify(*[0], :as(*[1])){20}; say @l.classify(*[0]).keys.sort;
+=== categorize
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.categorize(*[0]){20}; say @l.categorize({ (.[0], .[1]) }){"s9"};
+=== set-bag-and-mix
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.map(*[0]).Set{20}; say @l.map(*[0]).Bag{20}; say @l.map(*[0]).Mix{20}; say @l.map(*[0]).Bag.raku.chars; say @l.map(*[0]).Set === @l.map(*[0]).Set;
+=== set-operators
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say 20 (elem) @l.map(*[0]); say (20, 5) (&) @l.map(*[0]); my $s = SetHash.new(@l.map(*[0])); say $s{20}, $s{9};
+=== object-hashes
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; my %h{Any}; %h{@l[1][0]} = 5; say %h{20}; my %x := :{ @l[0][0] => 1 }; say %x{100}; my %o{Int} = @l.map({ .[0] => 1 }); say %o{20};
+=== plain-hashes
+my @l; for 100, 20, 9, 20 { my $n = $_; my $s = "s$_"; @l.push: ($n, $s) }; say @l.map({ .[0] => .[1] }).Hash{20}; say @l.map({ .[0] => .[1] }).sort;
+=== a-capture-tells-a-container-from-a-value
+my $a = 42; say \(42) === \($a); say \(42) eqv \($a); say (\(42), \($a)).unique.elems; say (\(42), \(42)).unique.elems;

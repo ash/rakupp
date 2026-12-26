@@ -1,0 +1,79 @@
+=== dynamic-array-in-a-lookahead
+| ｢ab｣
+[exit 0]
+=== dynamic-array-from-outside
+| ｢ab｣
+| ｢ab｣
+[exit 0]
+=== declared-with-words
+| ｢xyyx｣
+[exit 0]
+=== declared-dynamic-scalar
+| ｢xx｣
+[exit 0]
+=== declared-with-a-semicolon-inside
+| ｢a;b｣
+[exit 0]
+=== a-hyphened-parameter
+| ｢xx｣
+|  h => ｢xx｣
+[exit 0]
+=== match-dynamic-array
+| ｢qr｣
+| ｢qr｣
+[exit 0]
+=== match-lexical-array
+| ｢qr｣
+| ｢qr｣
+[exit 0]
+=== match-scalars
+| ｢q｣
+| ｢r｣
+| ｢r｣
+[exit 0]
+=== subst-method
+| qXXr
+[exit 0]
+=== subst-operator
+| qY
+| Yr
+[exit 0]
+=== bounded-in-subst
+| 5 + 3
+[exit 0]
+=== bounded-in-match
+| (｢ab｣)
+| Z-Z
+| K cd
+[exit 0]
+=== one-boundary
+| Q cab
+| Q cQ
+| Qc
+[exit 0]
+=== bounded-array
+| Q xy
+[exit 0]
+=== called-in-angles
+| aQc
+| ｢ab｣
+[exit 0]
+=== an-apostrophe-in-the-name
+| ｢q｣
+| ｢b｣
+| ｢b｣
+| ｢q｣
+[exit 0]
+=== inside-a-proto-token
+| ｢LaxStrict｣
+| ｢s=lax｣
+[exit 0]
+=== a-declaration-ended-by-its-line
+| 7
+| ｢a｣
+| [2 3]
+| ｢a｣
+[exit 0]
+=== a-token-declared-inside
+| True
+[exit 0]

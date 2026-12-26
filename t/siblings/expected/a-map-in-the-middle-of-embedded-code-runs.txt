@@ -1,0 +1,75 @@
+=== a-block-in-a-regex
+| first 1
+| first 2
+[exit 0]
+=== the-last-one-is-not
+| a 1
+| a 2
+[exit 0]
+=== assertions
+| assert 1
+| assert 2
+| not 1
+| not 2
+[exit 0]
+=== a-pattern-made-by-code
+| i 1
+| i 2
+| ｢a｣
+[exit 0]
+=== a-count-made-by-code
+| q 1
+| q 2
+| ｢aa｣
+[exit 0]
+=== a-token
+| tok 1
+| tok 2
+| (2 3)
+[exit 0]
+=== a-token-with-a-my
+| [1 2]
+[exit 0]
+=== subst
+| s 1
+| s 2
+| xb
+| r 1
+| r 2
+| xz
+[exit 0]
+=== gather
+| g
+[exit 0]
+=== twice
+| rx 1
+| rx 2
+| rx 1
+| rx 2
+[exit 0]
+=== eval-again
+| ev 1
+| ev 2
+| ev 1
+| ev 2
+| ev 1
+| ev 2
+[exit 0]
+=== eval-keeps-the-last
+| f 1
+| f 2
+| (2 4)
+| f 1
+| f 2
+| (2 4)
+[exit 0]
+=== a-string-s-block
+| in 1
+| in 2
+| x5
+| in 1
+| in 2
+| x5
+[exit 0]
+=== eval-of-a-bare-regex
+[exit 1 X::AdHoc]

@@ -1,0 +1,24 @@
+# Regex::parseAtom: `<-double-quote -[\\] -[\x00..\x1F]>` matched nothing (JSON::Native).
+# The class: a leading negated name, a built-in class or a rule of the grammar, composes with names and brackets after it, added or taken off, in any order and with or without spaces.
+=== names-and-brackets
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> };  }; say G.subparse($_, :rule<s>).Str.raku for "abc", "ab\\";
+=== a-rule-alone
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token t { <-a>+ } }; say G.subparse($_, :rule<t>).Str.raku for "xyza";
+=== minus-bracket
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token u { <-a -[x]>+ } }; say G.subparse($_, :rule<u>).Str.raku for "yzx", "yza";
+=== plus-bracket
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token w { <-a +[b]>+ } }; say G.subparse($_, :rule<w>).Str.raku for "xba";
+=== two-rules-and-a-bracket
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token x { <-a -c -[z]>+ } }; say G.subparse($_, :rule<x>).Str.raku for "xycz", "xyz";
+=== plus-a-rule
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token y { <-a + c - [z]>+ } }; say G.subparse($_, :rule<y>).Str.raku for "xcz";
+=== spaced-and-a-class
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token z { <- a - [z] + digit>+ } }; say G.subparse($_, :rule<z>).Str.raku for "1y";
+=== built-in-classes
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token q { <-alpha -digit -[!]>+ } }; say G.subparse($_, :rule<q>).Str.raku for "..!", ".a";
+=== rule-class-bracket
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token q { <-a -digit -[x]>+ } }; say G.subparse($_, :rule<q>).Str.raku for "yc1", "ycx";
+=== no-spaces
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token q { <-a-[x]>+ } }; say G.subparse($_, :rule<q>).Str.raku for "yyx";
+=== starting-with-plus
+grammar G { token c1 { <-d -[\\] -[\x00..\x1F]> }; token s { <c1>+ }; token d { "z" }; token a { <[ab]> }; token c { <[c]> }; token q { <+alpha -[x] -a>+ } }; say G.subparse($_, :rule<q>).Str.raku for "yzx";

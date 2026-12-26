@@ -1,0 +1,42 @@
+# `.say for @a` over `my @a = lazy 1..3` said nothing, and so did a loop over an
+# `@v` parameter given a Seq in a variable: the statement form walked the elements
+# that were there already, and a lazy list has none until it is read. The block
+# form read them but did not write through `$_`.
+# The class: a loop over an `@` name reads all of it, in either form, lazily, and
+# its topic is the element.
+=== the-statement-form
+my @a = lazy 1..3; .say for @a; .say for @a; say @a.elems
+=== the-block-form
+my @a = lazy 1..3; for @a { .say }; for @a -> $x { say $x }; say @a.elems
+=== a-write-through-the-topic
+my @b = lazy 1..3; $_ *= 2 for @b; say @b[0,1,2]; my @d = lazy 1..3; for @d { $_ *= 2 }; say @d[0,1,2]; my @e = lazy 1..3; for @e <-> $x { $x++ }; say @e[0,1,2]
+=== a-parameter
+my $s = (3,4).map(* + 1); sub f(@v) { .say for @v; my $n = 0; $n += $_ for @v; say $n }; f($s); my $t = (3,4).grep(* > 1); sub g(@v) { say $_ for @v; 1 }; g($t)
+=== a-gather
+my $s = gather { take 1; take 2 }; sub f(@v) { .say for @v; 1 }; f($s); my @u = lazy gather { take 1; take 2 }; .say for @u; say @u.elems
+=== a-bound-name
+my @v := (3,4).map(* + 1).list; .say for @v; say "x"; .say for @v; say @v.elems
+=== a-part-read-before
+my @i := (1..5).map(* + 1).list; say @i[0]; .print for @i; say ""; my @j = lazy 1..5; say @j[1]; .print for @j; say ""
+=== one-value-a-turn
+my @j := (1..3).map({ print "m$_ "; $_ }).list; print "g$_ " for @j; say ""; my @k = lazy (1..3).map({ print "m$_ "; $_ }); print "g$_ " for @k; say ""
+=== an-endless-array
+my @e = 1..*; my $n = 0; for @e { $n += $_; last if $_ > 3 }; say $n; { $n += $_; last if $_ > 3 } for @e; say $n
+=== a-list-of-the-answers
+my @f := (1..3).map(* + 1).list; my @r = ($_ * 2 for @f); say @r; my @g = lazy 1..3; my @s = do for @g { $_ * 2 }; say @s
+=== a-push-under-way
+my @o = lazy 1..3; for @o { @o.push(9) if $_ == 1; .print }; say ""; my @p = lazy 1..3; .print for @p.map(* + 1); say ""
+=== a-typed-array
+my Int @t = lazy 1..3; $_++ for @t; say @t[^3]; my Int @q = lazy 1..3; say (try { $_ = "x" for @q; 1 }).defined
+=== a-last-phaser
+my @m = lazy 1..3; for @m { LAST say "last"; .say }; my @a = lazy 1..2; for @a { FIRST say "first"; NEXT say "next"; .say }
+=== a-default
+sub dflt(@a = (1,2).map(* + 1)) { .say for @a; .say for @a; say @a.^name }; dflt
+=== a-named-default
+sub j(:@a = (1,2).map(* + 1)) { .say for @a; .say for @a; say @a.^name }; j
+=== a-named-one
+my %h = x => (3,4).map(* + 1); sub f(:@v) { .say for @v; .say for @v }; f(v => %h<x>); sub g((:$key, :@value)) { .say for @value; say @value.^name }; g((a => (1,2).map(* + 1)))
+=== an-unpacked-one
+sub h($ (@a, $b)) { .say for @a; .say for @a; say @a.^name }; h(((1,2).map(* + 1), 3)); sub j(@a [$x, @y]) { .say for @y; .say for @y }; j([1, (1,2).map(* + 1)])
+=== an-ordinary-array
+my @a = 1,2,3; $_ *= 2 for @a; say @a; my @b = 1,2; @b.push($_) for @b[0,1]; say @b; my @c; .say for @c; say @c.elems

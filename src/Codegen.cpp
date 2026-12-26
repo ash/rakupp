@@ -8,6 +8,7 @@
 #include "Pod.h"
 #include <functional>
 #include <memory>
+#include <optional>
 #include <climits>
 #include <cmath>
 #include <cstdio>
@@ -25,7 +26,7 @@ bool isCoreEnumMemberName(const std::string& n);   // Interpreter.cpp: a core en
 bool reverseWordOp(const std::string& op); // InterpreterCalls.cpp: `Rcmp`, `RR-` — a reverse metaop?
 bool isP5Pattern(std::string_view pat); // InterpreterRegex.cpp
 
-std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body);   // InterpreterCalls.cpp; …1 = `@_` read, 2 = `%_`
+std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); unsigned bodyImplicitArgs(const std::vector<StmtPtr>& body); std::string codegenNamesCheck(const std::vector<Param>& ps, const std::vector<StmtPtr>& body, std::string (*cesc)(const std::string&));   // InterpreterCalls.cpp; …1 = `@_` read, 2 = `%_`
 bool isKnownTypeName(std::string_view n); bool isNativeTypeName(const std::string& n);   // InterpreterModules.cpp; the native type names (int, num32, str, …)
 std::shared_ptr<Param> signatureParamCopy(const Param& p); const std::set<std::string>& testExports();   // Builtins.cpp; CallCheck.cpp: the names `use Test` puts in scope
 bool arithOpKnown(const std::string& op); bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // InterpreterOperators.cpp: applyArith knows `op`; codegen/Operators.cpp
@@ -43,16 +44,15 @@ bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j,
                        const std::set<const VarExpr*>& earlyLocals);
 bool pairHoldsVariable(const std::vector<ExprPtr>& args);
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
-std::string autothreadMask(const std::vector<Param>& ps, bool block);   // codegen/Autothread.cpp
+std::string autothreadMask(const std::vector<Param>& ps, bool block), multiAutothread(const std::vector<SubDecl*>& cands, const std::string& fn); bool multiCandLoose(const SubDecl& c); std::vector<size_t> multiCandOrder(const std::vector<SubDecl*>& cands, int (*natCount)(const SubDecl*)); std::string multiSigilGuard(const Param& p, const std::string& arg);   // codegen/Autothread.cpp
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
-const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const Param* givenCollectionParam(const std::vector<Param>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
-bool exprHandsContainer(const Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container
-bool codegenHasWhatever(Expr* e);   // codegen/Whatever.cpp: does `e` curry over a `*` it holds
+const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); bool isTopicVar(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
+bool exprHandsContainer(const Expr* e); bool codegenHasWhatever(Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container; codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
 bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
 bool codegenCtlOnPath(const Expr* e, int depth = 0); bool codegenCtlWord(const Expr* e); bool codegenIsSliceSubscript(const Expr* i);   // …a `next`/`last`/`return` an operand can lift; a subscript that names several places
 std::string codegenKernelBridge(Stmt* s, const std::string& range, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&), const Program* prog, const std::function<SubDecl*(const std::string&)>& twinSub);   // codegen/KernelBridge.cpp, as are:
-std::string codegenChainBridge(MethodCall* m, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&)); void markEagerChains(Program& prog); bool codegenLoopReusesName(Stmt* s); std::vector<Block*> modifierBodies(Stmt* s); bool declNamesItself(Expr* e, const char** why); std::vector<std::pair<std::string, std::string>> modifierDecls(Stmt* s, const char** why); bool declaresUnderModifier(Stmt* s); void collectHidingNames(const std::vector<StmtPtr>& body, bool fileLevel, std::set<std::string>& out); std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&)); std::string codegenMethodTwin(SubDecl* md, const std::string& cls, const std::function<bool(const std::string&)>& declared, std::string (*quote)(const std::string&));   // (ChainKernel.cpp); codegen/CallSites.cpp: a class's `decl`, a call's site; KernelBridge.cpp: a method's twin
+std::string codegenChainBridge(MethodCall* m, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&)); void markEagerChains(Program& prog); bool codegenLoopReusesName(Stmt* s); std::string codegenBridgeUnlessFast(const Stmt* loop, const std::string& bridge, std::string (*mangle)(const std::string&), const std::function<bool(const Node*)>& laned); std::vector<Block*> modifierBodies(Stmt* s); bool declNamesItself(Expr* e, const char** why); std::vector<std::pair<std::string, std::string>> modifierDecls(Stmt* s, const char** why); bool declaresUnderModifier(Stmt* s); void collectHidingNames(const std::vector<StmtPtr>& body, bool fileLevel, std::set<std::string>& out); std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&)); std::string codegenMethodTwin(SubDecl* md, const std::string& cls, const std::function<bool(const std::string&)>& declared, std::string (*quote)(const std::string&));   // (ChainKernel.cpp); codegen/CallSites.cpp: a class's `decl`, a call's site; KernelBridge.cpp: a method's twin
 std::vector<Stmt*> withLiftedClasses(Program& prog); std::string nestedClassRefusal(const Node* cd);   // codegen/NestedClass.cpp
 std::string mainSigBlob(Program& prog, const std::vector<std::pair<const Param*, std::string>>& nativeWheres); const char* aotIneligible(SubDecl* d); std::set<std::string> declaredIdents(const std::string& t);   // codegen/RoutineScan.cpp
 namespace {
@@ -1113,6 +1113,8 @@ struct Codegen {
     bool bridgeOff() const { return moduleMode_ || nrMode_ || inClosure() || !laxVars_.empty(); }   // a native loop or `.map`/`.grep` chain asks the interpreter's kernel first, unless (codegen/KernelBridge.cpp)
     std::function<bool(const std::string&)> declaredName() { return [this](const std::string& n) { return userSubs.count(n) || multiNames.count(n) || codeVars.count(n) || envSubs.count(n) || hiddenRoutines_.count(n) || lexOps_.count(n); }; }
     std::string kernelBridge(Stmt* s, const std::string& rv) { return bridgeOff() ? "" : codegenKernelBridge(s, rv, declaredName(), mangleVar, cesc, prog_, [this](const std::string& n) -> SubDecl* { auto it = subDecls_.find(n); return it == subDecls_.end() || multiNames.count(n) || codeVars.count(n) || envSubs.count(n) || lexOps_.count(n) ? nullptr : it->second; }); }   // (a sub twin: a top-level sub; codegenKernelBridge checks that nothing shadows it)
+    std::set<const Node*> laned_; int laneFallback_ = 0;   // the loops, statements and conditions emitted as lanes on machine words. Below: the bridge of the loop emitted while it lives, written ahead of the loop unless those lanes beat the kernel (in a lane's fallback they have just been refused)
+    struct Bridged { Codegen* g; Stmt* s; int ind; std::string b; std::ostringstream was; Bridged(Codegen* g_, Stmt* s_, int i, const std::string& rv = "") : g(g_), s(s_), ind(i), b(g_->kernelBridge(s_, rv)) { was.swap(g->out); } ~Bridged() { was.swap(g->out); if (!g->laneFallback_) b = codegenBridgeUnlessFast(s, b, mangleVar, [this](const Node* n) { return g->laned_.count(n) > 0; }); if (!b.empty()) g->line(ind, b); g->out << was.str(); } };
     MethodCall* chainBusy_ = nullptr;   // (the chain emitted again as its bridge's fallback)
     std::string chainBridged(MethodCall* m) { std::string b = m == chainBusy_ || bridgeOff() ? "" : codegenChainBridge(m, declaredName(), mangleVar, cesc); if (b.empty()) return "";
         MethodCall* was = std::exchange(chainBusy_, m); std::string n = ex(m); chainBusy_ = was; return "([&]() -> Value { Value __r; if (" + b + ") return __r; return " + n + "; }())"; }
@@ -1418,7 +1420,7 @@ struct Codegen {
         if (optimize_) {
             Lane L;
             std::string c = laneBool(e, L);
-            if (!c.empty()) {
+            if (!c.empty()) { laned_.insert(e);
                 std::string out = "([&]() -> bool { do { ";
                 if (!L.guards.empty()) out += "if (!(" + joinAnd(L.guards) + ")) break; ";
                 for (auto& s : L.steps) out += s + " ";
@@ -1817,7 +1819,7 @@ struct Codegen {
         if (sigil == '$')
             return nat == 'i' || nat == 'n' ? "rtNatItem(" + init + ", '" + nat + "')"
                  : nat ? "itemizedScalar(" + init + ")" : "rtBoxedItem(" + init + ")";
-        if (sigil == '@' || sigil == '%') return !copy ? "unitemized(" + init + ")" : sigil == '@' ? "rtSelfPack(rtArrayVal(unitemized(" + init + ")))" : "rtCoerceHash(unitemized(" + init + "))";
+        if (sigil == '@' || sigil == '%') return !copy ? (sigil == '@' ? "rtListItself(" : "unitemized(") + init + ")" : sigil == '@' ? "rtSelfPack(rtArrayVal(unitemized(" + init + ")))" : "rtCoerceHash(unitemized(" + init + "))";
         return init;
     }
     std::string declVar(const std::string& rakuName, const std::string& init, bool byRef = false) {
@@ -2198,8 +2200,8 @@ struct Codegen {
         if (!phs.empty() || implicit)
             return "([&]()->Value{ Value _c = " + mk + "; _c.code()->ciM().placeholders = {" + placeholderList(phs) +
                    "};" + implicitSet + cmpShapeSet(cmpShapeOf(be, phs)) + " return _c; }())";
-        if (be->params.empty() && !be->isPointy && !(be->isSub && be->sigParens))
-            return be->isSub ? mk : "([&]()->Value{ Value _c = " + mk + ";" + implicitSet + " return _c; }())";
+        if (be->params.empty() && !be->isPointy && !be->isSub)   // (a `sub { }` has the empty signature `sub () { }` writes)
+            return "([&]()->Value{ Value _c = " + mk + ";" + implicitSet + " return _c; }())";
         std::string sc = sigWrap(mk, be->params, "", be->retType,
                                  (be->isSub ? 0u : (unsigned)RSC_BLOCK) |
                                  (be->isPointy || !be->params.empty() ? (unsigned)RSC_HADSIG : 0u));
@@ -4378,8 +4380,8 @@ struct Codegen {
                     return;
                 }
                 // -O int lanes: statement-position int assignment / ++ / -- on plain scalars
-                if (optimize_ && e->kind == NK::Assign && tryLaneAssign(static_cast<Assign*>(e), ind)) return;
-                if (optimize_ && e->kind == NK::Unary && tryLaneIncDec(static_cast<Unary*>(e), ind)) return;
+                if (optimize_ && e->kind == NK::Assign && tryLaneAssign(static_cast<Assign*>(e), ind)) { laned_.insert(e); return; }
+                if (optimize_ && e->kind == NK::Unary && tryLaneIncDec(static_cast<Unary*>(e), ind)) { laned_.insert(e); return; }
                 // `$x++;` / `++$x;` as a statement: the value nobody reads — the
                 // old one a postfix form copies out, the new one either form
                 // returns — is not made at all
@@ -4546,21 +4548,17 @@ struct Codegen {
             case NK::WhileStmt: {
                 auto* w = static_cast<WhileStmt*>(s);
                 if (!w->var.empty() || !w->params.empty()) unsupported("while EXPR -> $x"); // incl. pointy signatures
-                auto boxed = [&]() {
-                    std::string c = exBool(w->cond.get());
-                    line(ind + 1, "while (" + (w->isUntil ? "!" + c : c) + ") {");
-                    loopBody(w->body.get(), ind + 2, w->label); line(ind + 1, "}");
+                auto boxed = [&](int k) {
+                    std::string c = exBool(w->cond.get()); Bridged br(this, w, k);
+                    line(k, "while (" + (w->isUntil ? "!" + c : c) + ") {"); loopBody(w->body.get(), k + 1, w->label); line(k, "}");
                 };
-                if (tryUnboxedLoop(s, ind, boxed)) return;   // -O: UNBOX-PLAN.md
-                std::string c = exBool(w->cond.get());
-                line(ind, kernelBridge(w, "") + "while (" + (w->isUntil ? "!" + c : c) + ") {");
-                loopBody(w->body.get(), ind + 1, w->label); line(ind, "}");
-                return;
+                if (tryUnboxedLoop(s, ind, [&]() { boxed(ind + 1); })) return;   // -O: UNBOX-PLAN.md
+                boxed(ind); return;
             }
             case NK::RepeatStmt: {
                 auto* r = static_cast<RepeatStmt*>(s);
                 std::string c = exBool(r->cond.get());
-                line(ind, kernelBridge(r, "") + "do {"); loopBody(r->body.get(), ind + 1, r->label);
+                Bridged br(this, r, ind); line(ind, "do {"); loopBody(r->body.get(), ind + 1, r->label);
                 line(ind, "} while (" + (r->isUntil ? "!" + c : c) + ");");
                 return;
             }
@@ -4570,9 +4568,9 @@ struct Codegen {
                     line(k, "{");
                     if (l->init) line(k + 1, ex(l->init.get()) + ";");
                     std::string c = l->cond ? exBool(l->cond.get()) : "true";
-                    line(k + 1, kernelBridge(l, "") + "for (; " + c + "; " + (l->incr ? ex(l->incr.get()) : std::string()) + ") {");
+                    std::optional<Bridged> br; br.emplace(this, l, k + 1); line(k + 1, "for (; " + c + "; " + (l->incr ? ex(l->incr.get()) : std::string()) + ") {");
                     loopBody(l->body.get(), k + 2, l->label);
-                    line(k + 1, "}");
+                    line(k + 1, "}"); br.reset();
                     line(k, "}");
                 };
                 // The fallback re-runs the WHOLE loop, init included, because the
@@ -5324,7 +5322,7 @@ struct Codegen {
         // destination twice and so can never multiply over it, and rtMul's inline
         // small-Int case is the first thing applyArith tests anyway, so
         // applyArithInto gives up nothing and gains the BigInt in-place path.
-        if (std::string f = fastBin(binop); !f.empty() && binop != "*" && (opStartsItself(binop) || calm(a->value.get())))
+        if (std::string f = fastBin(binop); !f.empty() && binop != "*" && tgt->kind != NK::MethodCall && (opStartsItself(binop) || calm(a->value.get())))
             return lhs + " = " + f + "(" + (opStartsItself(binop) ? lhs : "rtOpLeft(" + lhs + ", " + cesc(binop) + ")") + ", " + rhs + ")"; // -O
         // applyArithInto, not `lhs = applyArith(...)`: same result, but the
         // destination is named once, so a BigInt accumulator can be multiplied
@@ -5514,7 +5512,7 @@ struct Codegen {
     // bare `s///`? Within closures too: they see the same `$_`.
     bool writesTopicE(Expr* e) {
         if (!e) return false;
-        auto topic = [](Expr* t) { return t && t->kind == NK::VarExpr && static_cast<VarExpr*>(t)->name == "$_"; };
+        const auto topic = isTopicVar;
         switch (e->kind) {
             case NK::Assign: { auto* a = static_cast<Assign*>(e); return topic(a->target.get()) || writesTopicE(a->value.get()) || writesTopicE(a->target.get()); }
             case NK::Unary: { auto* u = static_cast<Unary*>(e); return ((u->op == "++" || u->op == "--") && topic(u->operand.get())) || writesTopicE(u->operand.get()); }
@@ -5558,11 +5556,12 @@ struct Codegen {
                 return false; }
             case NK::ForStmt: { auto* f = static_cast<ForStmt*>(s);
                 if (writesTopicE(f->list.get())) return true;
-                // a topic-form `for` rebinds `$_` for its body; a pointy one does not
-                if (f->vars.empty() && f->params.empty()) return false;
+                // a topic-form `for` rebinds `$_` for its body (`for $_` to this same one); a pointy one does not
+                if (f->vars.empty() && f->params.empty() && !isTopicVar(f->list.get())) return false;
                 for (auto& x : f->body->stmts) if (writesTopicS(x.get())) return true;
                 return false; }
-            case NK::GivenStmt: return writesTopicE(static_cast<GivenStmt*>(s)->topic.get());   // rebinds `$_` inside
+            case NK::GivenStmt: { auto* g = static_cast<GivenStmt*>(s);   // rebinds `$_` inside, `given $_` to this same one
+                return writesTopicE(g->topic.get()) || (isTopicVar(g->topic.get()) && givenRefusal(g, [&](Stmt* x) { return writesTopicS(x); })); }
             case NK::WhenStmt: { auto* w = static_cast<WhenStmt*>(s);
                 if (writesTopicE(w->cond.get())) return true;
                 for (auto& x : w->body->stmts) if (writesTopicS(x.get())) return true;
@@ -5817,7 +5816,7 @@ struct Codegen {
                                                  + hi + " = " + rv + ".rTo() - (" + rv + ".rExTo() ? 1 : 0); }");
             line(ind + 1, "else { " + lst + " = rtListVal(" + rv + "); " + lo + " = 0; "
                                     + hi + " = (long long)" + lst + ".arr()->size() - 1; }");
-            line(ind + 1, kernelBridge(f, rv) + "for (long long " + i + " = " + lo + "; " + i + " <= " + hi + " && (" + big + " < 0 || " + i +
+            std::optional<Bridged> br; br.emplace(this, f, ind + 1, rv); line(ind + 1, "for (long long " + i + " = " + lo + "; " + i + " <= " + hi + " && (" + big + " < 0 || " + i +
                           " == 0 || rtBigRangeStep(" + rv + ", " + bc + ", false) == 1); " + i + "++) {");
             std::string elem = big + " >= 0 ? " + bc + " : " + isInt + " ? Value::integer(" + i + ") : (*" + lst +
                                ".arr())[" + i + "]";
@@ -5825,7 +5824,7 @@ struct Codegen {
             if (topicLoop) topics.push_back(topic);
             loopBody(f->body.get(), ind + 2, f->label, f->vars.empty() && f->params.empty());
             if (topicLoop) topics.pop_back();
-            line(ind + 1, "}");
+            line(ind + 1, "}"); br.reset();
         } else {
             std::string lst = gensym("__lst"), el = gensym("__e");
             std::string fi = gensym("__fi"), src = gensym("__src"), ae = gensym("__ae"), nt = gensym("__nt");
@@ -7707,7 +7706,7 @@ struct Codegen {
     static bool simpleSig(const std::vector<Param>& ps) {
         for (const Param& p : ps)
             if (p.named || p.slurpy || p.invocant || p.defaultVal || p.subSig || p.isRw || p.litVal || (p.name.size() < 2 && !p.type.empty()) || (p.name.size() > 1 && p.name[1] == '*') ||
-                (p.sigil != '$' && p.sigil != '@' && p.sigil != '%') || p.whereExpr || p.defConstraint)
+                (p.sigil != '$' && p.sigil != '@' && p.sigil != '%') || p.whereExpr || p.defConstraint || p.typeCapture || p.typeFromCapture || !p.captureName.empty())
                 return false;
         return true;
     }
@@ -9302,7 +9301,7 @@ struct Codegen {
         out.swap(saved);
         if (!good) return false;            // nothing was written; the caller emits as before
         out << lane;
-        emitBoxed();
+        laneFallback_++; emitBoxed(); laneFallback_--; laned_.insert(loop);
         line(ind, "} }");                   // the fallback, then the scope the lane opened
         return true;
     }
@@ -9640,7 +9639,7 @@ struct Codegen {
                 const bool literal = de->kind == NK::IntLit || de->kind == NK::NumLit || de->kind == NK::StrLit ||
                                      de->kind == NK::BoolLit || de->kind == NK::AllomorphLit;
                 d += literal ? " __at.hasDefVal = true; __at.defVal = " + ex(a.def.get()) + ";"
-                             : " __at.buildFn = Value::closure([=](ValueList&)->Value{ return " + ex(a.def.get()) + "; });";
+                             : " __at.buildFn = Value::closure([=](ValueList&)->Value{ return " + (rxValueLit(a.def.get()) ? rxValue(a.def.get()) : ex(a.def.get())) + "; });";
             }
             d += " " + ci + "->attrs.push_back(__at); }";
             line(1, d);
@@ -9651,23 +9650,21 @@ struct Codegen {
             for (auto& mp : cd->methods) {
                 if (protoNotCandidate(mp.get())) { multis[methodKey(mp.get())]; continue; } if (mp->isMulti) { multis[methodKey(mp.get())].push_back(mp.get()); continue; }
                 line(1, "  " + ci + "->methods[" + cesc(methodKey(mp.get())) + "] = " + withPod(asSubmethod("([&]()->Value{ Value _c = Value::closure(" +   // (marked a user's, so
-                        methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true;" + codegenMethodTwin(mp.get(), cd->name, declaredName(), cesc) +   // a list's .gist asks it:
+                        methodFn(cd->name, methodKey(mp.get())) + "); _c.code()->ciM().compiledMethod = true; _c.code()->ciM().pkg = " + cesc(cd->name) + ";" + codegenMethodTwin(mp.get(), cd->name, declaredName(), cesc) +   // a list's .gist asks it:
                         " return _c; }())", mp.get()), mp.get()) + ";");   // objMethodStrHook)
             }
             for (auto& kv : multis) {
                 if (const char* why = undecidableMulti(cd, kv.first, kv.second))
                     unsupported(std::string("a multi method with ") + why +
                                 " (" + cd->name + "." + kv.first + ")");
-                // dispatcher: try candidates in declaration order; arity floor from
+                // dispatcher: try candidates the narrowest first; arity floor from
                 // required params (excluding self), ceiling unless slurpy; typed/literal
                 // params guard with rtTypeMatch/eqv
                 std::string d = "  " + ci + "->methods[" + cesc(kv.first) + "] = Value::closure([](ValueList& __a)->Value{ size_t __n = __a.size() > 0 ? rtPosCount(__a, 1) : 0;";
-                // (the candidates with NATIVE parameters first, as multiDef orders them)
-                std::vector<size_t> order(kv.second.size());
-                for (size_t k = 0; k < order.size(); k++) order[k] = k;
-                std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
-                    return natParamCount(kv.second[x]) > natParamCount(kv.second[y]);
-                });
+                // (…in the order multiDef gives a sub's: natives, literals, typed, untyped)
+                const std::vector<size_t> order = multiCandOrder(kv.second, natParamCount);
+                { std::vector<SubDecl*> sorted; for (size_t k : order) sorted.push_back(kv.second[k]);
+                  if (std::string why = multiOrderRefusal(sorted, {prog_}, natParamCount); !why.empty()) unsupported(why + " (" + cd->name + "." + kv.first + ")"); }
                 for (size_t k : order) {
                     SubDecl* c = kv.second[k];
                     size_t req = 0, opt = 0; bool slurpy = false;
@@ -9687,7 +9684,7 @@ struct Codegen {
                             guard += " && rtNatArg(rtPos(__a, " + std::to_string(pi) + "), '" + nk + "')";
                         else if (!pp.type.empty())
                             guard += " && rtTypeMatch(rtPos(__a, " + std::to_string(pi) + "), " + cesc(pp.type) + ")";
-                        pi++;
+                        guard += multiSigilGuard(pp, "rtPos(__a, " + std::to_string(pi) + ")"); pi++;
                     }
                     d += " if (" + guard + ") return " + methodCandFn(cd->name, kv.first, (int)k) + "(__a);";
                 }
@@ -9953,7 +9950,7 @@ struct Codegen {
         struct OuterR { const SubDecl*& r; const SubDecl* s; ~OuterR() { r = s; } } __or{outerRoutine_, std::exchange(outerRoutine_, d)};
         { int req, max; bool unb, words;   // (its own arity check: rtArityCheck, emitted by bodyDef)
           arityCheck_ = arityOf(d, req, max, unb, words) ? "rtArityCheck(__a, " + std::to_string(req) + ", " + std::to_string(max) + ", " +
-                        (unb ? "true" : "false") + ", " + (words ? "true" : "false") + ");" : std::string(); }
+                        (unb ? "true" : "false") + ", " + (words ? "true" : "false") + ");" + codegenNamesCheck(sigOf(d), d->body, cesc) : std::string(); }
         struct ClearAC { std::string& s; ~ClearAC() { s.clear(); } } __cac{arityCheck_};
         bodyDef(mangleSub(d->name), sigOf(d), d->body, fastSubs.count(d->name) > 0,
                 kernelSubs_.count(d->name) ? d->name : std::string(), d->retType);
@@ -10013,14 +10010,10 @@ struct Codegen {
         // specificity: literal params (base cases) beat typed params beat untyped —
         // after the NATIVE ones, which a native argument takes over every boxed
         // candidate and a boxed one never takes at all (rtNatArg, scoreCandidate)
-        std::stable_sort(cands.begin(), cands.end(), [](SubDecl* a, SubDecl* b) {
-            auto spec = [](SubDecl* s) { int n = 0; for (auto& p : s->params) n += p.litVal ? 2 : !p.type.empty() ? 1 : 0; return n; };
-            if (natParamCount(a) != natParamCount(b)) return natParamCount(a) > natParamCount(b);
-            return spec(a) > spec(b);
-        });
+        { std::vector<SubDecl*> sorted; for (size_t k : multiCandOrder(cands, natParamCount)) sorted.push_back(cands[k]); cands.swap(sorted); }
         if (std::string why = multiOrderRefusal(cands, {prog_}, natParamCount); !why.empty()) unsupported(why);
         line(0, "static Value " + mangleSub(name) + "(ValueList __a) {");
-        line(1, "size_t __n = rtPosCount(__a);");
+        line(1, "size_t __n = rtPosCount(__a);"); std::string thr = multiAutothread(cands, mangleSub(name));   // (a Junction threads the DISPATCH)
         for (SubDecl* c : cands) {
             // arity guard: required positionals set the floor; optional/default params
             // raise the ceiling; a slurpy removes the ceiling entirely
@@ -10058,9 +10051,9 @@ struct Codegen {
                     guard += std::string(" && (") + (fast ? "rtTypedFast(" + arg + ", " + fast + ") || " : "") +
                              "rtTypeMatch(" + arg + ", " + staticStr(t) + "))";
                 }
-                pi++;
+                guard += multiSigilGuard(p, arg); pi++;
             }
-            line(1, "if (" + guard + ") return " + mangleSub(name) + "__" + std::to_string(idx[c]) + "(__a);");
+            line(1, (multiCandLoose(*c) ? std::exchange(thr, {}) : std::string()) + "if (" + guard + ") return " + mangleSub(name) + "__" + std::to_string(idx[c]) + "(__a);");
         }
         std::vector<std::string> cs(cands.size());   // (declaration order, each carrying its signature)
         for (SubDecl* c : cands)
@@ -10068,7 +10061,7 @@ struct Codegen {
                                  std::to_string(idx[c]) + "(__c); })", c->params, name, c->retType, c->hadSig ? RSC_HADSIG : 0u);
         std::string cl;
         for (auto& c : cs) cl += (cl.empty() ? "" : ", ") + c;
-        line(1, "RT.rtMultiNoMatch(" + cesc(name) + ", ValueList{" + cl + "}, __a);");
+        line(1, thr + "RT.rtMultiNoMatch(" + cesc(name) + ", ValueList{" + cl + "}, __a);");
         line(0, "}");
     }
 };

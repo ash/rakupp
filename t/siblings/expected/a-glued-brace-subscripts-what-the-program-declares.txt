@@ -1,0 +1,23 @@
+=== declared-above
+| True
+| False
+| 2
+[exit 0]
+=== declared-below
+| True
+| False
+[exit 0]
+=== in-a-class-below-its-method
+| TrueFalse
+[exit 0]
+=== in-a-subset-s-where
+| True
+| False
+[exit 0]
+=== angles-too
+| True
+| red => 1
+| red => 1
+[exit 0]
+=== a-core-one-takes-the-block
+[exit 1 X::Comp::Group]

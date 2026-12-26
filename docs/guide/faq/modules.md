@@ -155,7 +155,8 @@ At the standard zef locations, and you never have to configure them:
 
 - `~/.raku` — the per-user store, where `rakupp install` and a plain
   `zef install` both put things
-- every `~/.rakubrew/versions/*/install/share/perl6/{site,vendor}`
+- every `~/.rakubrew/versions/*/install/share/perl6/{site,vendor}`, and the same
+  without `install/`
 - every Homebrew `Cellar/rakudo/*/share/perl6/{site,vendor}`
 - `lib`, `.` and `rakulib`, for the program's own files
 - the `rakulib` beside the `rakupp` binary itself, which is how a checkout's
@@ -202,8 +203,9 @@ rakudo -e '.say for $*REPO.repo-chain'
 ```
 
 The layout differs by installer, and the easy one to miss is **rakubrew's extra
-`install/` level**: `~/.rakubrew/versions/<ver>/install/share/perl6/site`, where
-Homebrew has `Cellar/rakudo/<ver>/share/perl6/site`.
+`install/` level**: usually `~/.rakubrew/versions/<ver>/install/share/perl6/site`,
+though some versions sit directly in `~/.rakubrew/versions/<ver>/share/perl6/site`,
+where Homebrew has `Cellar/rakudo/<ver>/share/perl6/site`.
 
 ## The files in there are named like `A1B2C3…` — do I use those?
 

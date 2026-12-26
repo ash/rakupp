@@ -818,7 +818,7 @@ Value rtNqpOp(NqpOpc op, ValueList& v) {
     {
         static const std::set<NqpOpc> kListOps = {
             O::Elems, O::Atpos, O::AtposI, O::AtposN, O::Bindpos, O::BindposI, O::BindposN,
-            O::Push, O::PushI, O::PushS, O::Pop, O::PopS, O::Shift, O::ShiftI,
+            O::Push, O::PushI, O::PushS, O::Pop, O::PopS, O::Shift, O::ShiftI, O::Unshift,
             O::Splice, O::SetElems, O::Slice, O::IsList, O::List };
         if (kListOps.count(op))
             for (auto& x : v)
@@ -1202,6 +1202,9 @@ Value rtNqpOp(NqpOpc op, ValueList& v) {
         case O::Push: case O::PushI: case O::PushS:
             if (v[0].t == VT::Array && v[0].arr()) v[0].arr()->push_back(v[1]);
             return v[1];
+        case O::Unshift:
+            if (v.size() > 1 && v[0].t == VT::Array && v[0].arr()) v[0].arr()->insert(v[0].arr()->begin(), v[1]);
+            return v.size() > 1 ? v[1] : Value::nil();
         case O::PopS: {
             if (v[0].t == VT::Array && v[0].arr() && !v[0].arr()->empty()) {
                 Value r = v[0].arr()->back(); v[0].arr()->pop_back(); return r;

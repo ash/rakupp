@@ -266,6 +266,9 @@ Earlier plans:
   Rakudo's nodes, and `use L10N::XX;` for a program written in the language.
   Part III is the entry point, Part IV the log — including the four things
   measurement said NOT to build.
+- **[plans/RELEASE-PLAN.md](plans/RELEASE-PLAN.md)** — releases people can rely
+  on: publish only when every archive is there, test the install commands users
+  run, and what to decide about candidates and deprecations.
 - **[plans/LIBFFI-PLAN.md](plans/LIBFFI-PLAN.md)** — moving NativeCall onto
   `libffi`: where NativeCall was, what libffi bought, and the measurements behind
   each decision (why `dlopen` rather than link or vendor, why one marshaller

@@ -30,6 +30,7 @@ raku.online — those are ours and belong in
 | [**Raku full-stack skills**](https://github.com/ealvar3z/dotfiles/tree/master/prompts/.codex/skills/raku-full-stack-dev) | e. alvarez | teaches a coding agent to build Raku applications for Raku++, web backends included |
 | [**raku-webview**](https://github.com/dontlaugh/raku-webview) | Coleman McFarland | calls Raku subs from the page of a desktop webview, through the C++ binding and a prebuilt `librakupp` |
 | [**OneFit-Engine**](https://github.com/fitteia/OneFit-Engine) | Pedro Sebastião | ships a scientific curve-fitting tool as native packages for Debian and macOS, compiled with a fork of Raku++ |
+| [**Rocky Linux's Sparky guide**](https://docs.rockylinux.org/10/guides/automation/sparky_getting_started/) | Chris Stackpole, Alexey Melezhik | installs Raku++ as `raku` on RISC-V, to run the Rocky Linux Testing Team's automated tests |
 
 ## RakuppLink — the Wolfram binding as an official paclet
 
@@ -342,12 +343,43 @@ of 16 December. What its author met is reported here:
   [#350](https://github.com/ash/rakupp/issues/350), an exported class hiding a core type in another
   module. All three are open.
 
+## Rocky Linux's Sparky guide — the Raku for RISC-V
+
+The Rocky Linux Testing Team runs its use-case tests with
+[Sparky](https://github.com/melezhik/sparky), Alexey Melezhik's continuous
+integration server written in Raku. The distribution's documentation has a
+guide to setting it up,
+[**Getting started with Sparky testing**](https://docs.rockylinux.org/10/guides/automation/sparky_getting_started/),
+by Chris Stackpole, with Alexey Melezhik and Howard Van Der Wal as
+contributors.
+
+On x86-64 and ARM64 the guide installs Rakudo. On RISC-V it installs Raku++: it
+downloads a `rakupp` binary, links it as `raku`, and installs Sparky, Sparrowdo
+and `Sparky::JobApi` with `rakupp install`. Until October that section built
+MoarVM and Rakudo from source, and warned that the first attempt was "almost
+certainly going to fail".
+[The change of 9 October 2026](https://github.com/rocky-linux/documentation/pull/3450)
+replaced the build with the download. The guide still marks RISC-V support as
+being in early testing, and installs Sparky and Sparrowdo there with
+`--no-test`.
+
+The binary is not one of ours. The guide takes it from sparrowhub.io, and the
+`rakupp --info` output it prints is of a build from Alexey Melezhik's home
+directory, 21 commits after v5.2.1. Our releases had no RISC-V archive until
+v5.3.0, published the same day as the change. On 24 December 2026 the
+guide's download address answered 404, so its RISC-V steps stop there;
+`rakupp-linux-riscv64.tar.gz` from
+[our releases](https://github.com/ash/rakupp/releases/latest) is built for
+glibc 2.35 or later, which Rocky Linux 10 has. We have not run the guide
+ourselves.
+
 ## What they have in common
 
 Nearly every one of these pins a snapshot. The playground vendors a July
 build, the Guix channel a v1.2.0 tag, the koans, `321` and `iz4` a v4.0.1
 release by checksum, `xc` a v5.2.1 release by checksum, raku-webview a v5.12.0 release by
-checksum, OneFit-Engine a commit of its own fork, and the
+checksum, OneFit-Engine a commit of its own fork, the Rocky Linux guide a build made
+shortly after v5.2.1, and the
 paclet carries its own copy of RakuLang.wl (v1.0.3's code is the file as
 fb9009bc left it), written against the C ABI in
 [include/rakupp/rakupp.h](../include/rakupp/rakupp.h), linking whatever
@@ -362,5 +394,5 @@ are the exception: they pin nothing, and tell the agent to check whatever
 
 None of this is under our control. Rows can move or disappear without notice;
 the links are what they were on the date each was last checked —
-**2026-12-23** for OneFit-Engine, **2026-12-11** for raku-webview, **2026-10-31** for RakuppLink, **2026-10-04** for xc and the agent skills, **2026-10-03** for 321 and iz4, **2026-09-28** for Raku Koans, **2026-08-28** for
+**2026-12-24** for the Rocky Linux guide, **2026-12-23** for OneFit-Engine, **2026-12-11** for raku-webview, **2026-10-31** for RakuppLink, **2026-10-04** for xc and the agent skills, **2026-10-03** for 321 and iz4, **2026-09-28** for Raku Koans, **2026-08-28** for
 the rest.

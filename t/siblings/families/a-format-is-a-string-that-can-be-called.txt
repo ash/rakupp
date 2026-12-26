@@ -1,0 +1,22 @@
+# Type ancestry and the `&` parameter: `sub h(&x)` refused a Format (Fornax).
+# The class: what does Callable binds wherever a Callable is asked for, a Code or not: a `&` parameter, a multi, an attribute, a `Callable` constraint. A Format is one, and a Str too.
+=== what-it-is
+use v6.e.PREVIEW; my $f = Format.new("%x"); say $f ~~ Callable, $f ~~ Str, $f ~~ Code, $f ~~ Cool, Format ~~ Callable, Format ~~ Str;
+=== kept-in-an-ampersand-variable
+use v6.e.PREVIEW; my &g = Format.new("%04d"); say g(5); my &b := Format.new("%04d"); say b(5);
+=== an-ampersand-parameter
+use v6.e.PREVIEW; my $f = Format.new("%x"); sub h(&x) { x(16) }; say h($f); say h Format.new("%b"); sub hi(:&z = $f) { say z(20) }; hi; hi(:z(Format.new("%o")));
+=== typed
+use v6.e.PREVIEW; my $f = Format.new("%x"); sub t(Callable $x) { "ok" }; say t($f); sub u(Str $x) { "str" }; say u($f); my Callable $c = $f; say $c(17);
+=== as-a-string
+use v6.e.PREVIEW; my $f = Format.new("%x"); say $f; say "$f"; say $f.chars, $f.uc, $f ~ "z", $f eq "%x";
+=== from-a-container
+use v6.e.PREVIEW; my $f = Format.new("%x"); my %h = f => $f; say %h<f>(18); say [$f][0](19);
+=== attributes
+use v6.e.PREVIEW; my $f = Format.new("%x"); class Q { has &.k; has Callable $.j }; say Q.new(k => $f).k.(21); say Q.new(j => $f).j.(21);
+=== multis
+use v6.e.PREVIEW; my $f = Format.new("%x"); multi m(Str $s) { "s" }; multi m(Int) { "i" }; say m($f); multi n(&c) { "c" }; multi n(Int) { "i" }; say n($f);
+=== when
+use v6.e.PREVIEW; my $f = Format.new("%x"); given $f { when Code { say "code" }; when Callable { say "callable" } }
+=== a-class-that-does-callable
+class K does Callable { method CALL-ME($x) { $x * 2 } }; sub h(&x) { x(16) }; say h(K.new); multi n(&c) { "c" }; multi n(Int) { "i" }; say n(K.new); try h(5); say $!.^name;

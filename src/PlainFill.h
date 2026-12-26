@@ -58,6 +58,10 @@ inline bool plainFillKindIs(char kind, const Value& v) {
 Value fillContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo* ci);
 // The plan for `ci`, a class plainNewClass answered 1 for. Never null.
 const PlainFill* plainFillPlan(ClassInfo& ci);
+// The attributes of `ci`, each stored under its bare name: for a reader of an
+// object of a class whose construction no plan covers. False for a class with a
+// second class parent, two attributes of one name, or a store key of its own.
+bool readableAttrNames(ClassInfo* ci, std::vector<std::string>& names);
 // The fill: `od`'s attributes from the named arguments `args` and the
 // defaults, as runAttrDefaults leaves them. False, with nothing stored, when
 // the plan or an argument is not one it takes; runAttrDefaults answers then.

@@ -490,7 +490,6 @@ contextualizer-is-the-container/stacked-contextualizers
 reader-keeps-what-it-read/native
 multi-rule-candidates/typed-candidates
 multi-rule-candidates/where-candidate
-junction-argument-autothreads/slurpy-takes-it-whole
 react-bodies-in-turn/beside-channel-supplier
 react-bodies-in-turn/beside-channel-supply-block
 react-bodies-in-turn/beside-interval-supplier
@@ -514,7 +513,6 @@ module-scanned-again/block-scope
 module-scanned-again/eval-again
 chained-import/inner-use
 chained-import/re-export-package
-chained-import/re-export-sub
 buf-param-grown/assigned-is-shared
 buf-param-grown/block-placeholder
 buf-param-grown/placeholder-sub
@@ -776,9 +774,6 @@ junctions-built-threaded-collapsed/tags-interned-many
 junctions-built-threaded-collapsed/values-negated-and-other-ops
 quanthash-variables-and-views/the-values-of-a-map
 a-chain-read-whole-is-the-loop-it-means/divide-by-zero
-operands-run-left-to-right/code-call
-operands-run-left-to-right/op-rev
-operands-run-left-to-right/op-revcat
 a-class-is-built-at-its-turn/defined-default
 a-class-is-built-at-its-turn/shaped
 a-default-is-assigned-to-its-type/coerce-from
@@ -801,3 +796,18 @@ a-declaration-s-initialiser-names-it/returned
 a-store-through-any-receiver/an-rw-method
 a-return-type-named-in-its-package/two-enums
 an-iterable-iterates-itself/for-and-flat
+kernel-calls-in-calls/element-given-with-a-writing-call
+kernel-calls-in-calls/where-division-by-zero
+a-glued-brace-subscripts-what-the-program-declares/a-core-one-takes-the-block
+a-regex-knows-its-variables-by-their-whole-name/an-apostrophe-in-the-name
+a-regex-knows-its-variables-by-their-whole-name/a-token-declared-inside
+a-nested-topic-writes-the-outer-one/a-named-inner-one
+an-attribute-bound-to-its-own-topic/a-literal-modifier
+an-attribute-bound-to-its-own-topic/an-element-modifier
+an-attribute-bound-to-its-own-topic/bound-to-a-literal
+names-a-module-hands-over/an-exception-compared
+names-a-module-hands-over/an-exception-named-outside-the-block
+a-map-variable-keeps-its-values/empty
+an-object-hash-goes-in-under-its-keys-text/classify
+an-object-hash-goes-in-under-its-keys-text/a-pair-as-a-value
+proc-input-ends-with-its-process/the-start-of-a-program-that-is-not-there-breaks

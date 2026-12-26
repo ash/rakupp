@@ -164,7 +164,8 @@ these installers write to:
   everybody. See [installing for every user](CLI.md#installing-for-every-user).
 - **rakubrew's stores** — `~/.rakubrew/versions/<version>/install/share/perl6/site`
   and `…/vendor`, for every version rakubrew has installed. (Note the extra
-  `install/` level, which the other layouts do not have.)
+  `install/` level, which the other layouts do not have. A version that sits in
+  `~/.rakubrew/versions/<version>/share/perl6` without it is found too.)
 - **Homebrew Rakudo's store** — `…/Cellar/rakudo/<version>/share/perl6/site` and
   `…/vendor`, on both Intel (`/usr/local`) and Apple Silicon (`/opt/homebrew`).
 
@@ -269,7 +270,7 @@ lowest:
 |---|---|---|
 | `use lib` in the program | `use lib 'my/libs';` | added to the front, wins over everything |
 | `-I` on the command line | `rakupp -I lib app.raku` | Rakudo-compatible, including the repo spellings — `-I file#/dir` for a plain directory of module files, `-I inst#/path` for an installation store |
-| `RAKULIB` environment variable | `RAKULIB=libs,more rakupp app.raku` | paths separated by `,` or `:` — both accepted |
+| `RAKULIB` environment variable | `RAKULIB=libs,more rakupp app.raku` | paths separated by `,` or `:` — both accepted; a directory or an installation store, with or without `inst#`, as for `-I` |
 | the current directory | `lib/`, `.`, `rakulib/` | the defaults, relative to where you run from; `RAKUPP_NO_CWD_LIB=1` turns them off |
 | installed modules | `~/.raku`, the site store, Homebrew Rakudo | the shared stores described above |
 

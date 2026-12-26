@@ -59,6 +59,22 @@ void Interpreter::procReadySettle(const Value& proc, bool final) {
     settlePromise(p, broken, with);
 }
 
+#if !defined(_WIN32)
+// Close our end of a Proc::Async's stdin, once; the caller holds the process's
+// lock. A write under way on another thread still uses the descriptor, whose
+// number would be given out again: then the last such write closes it.
+static void closeProcStdin(ValueMap& h) {
+    auto wf = h.find("stdin-wfd");
+    if (wf == h.end()) wf = h.find("stdin-closing");
+    if (wf == h.end()) return;
+    const Value fd = wf->second;
+    h.erase(wf);
+    auto n = h.find("stdin-writers");
+    if (n != h.end() && n->second.toInt() > 0) h["stdin-closing"] = fd;
+    else ::close((int)fd.toInt());
+}
+#endif
+
 static long long g_spawnedSeq = 0;
 // A Version's string as Rakudo spells it: the parts its `.comb(/:r '*' || \d+ ||
 // <.alpha>+/)` finds, joined by dots, and a trailing `+` or `-` kept. So any other
@@ -1724,6 +1740,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                 if (io.stdinFd  >= 0) close(io.stdinFd);
                 if (io.stdoutFd >= 0) close(io.stdoutFd);
                 if (io.stderrFd >= 0) close(io.stderrFd);
+                if (!sc.pid) { (*inv.hash())["stdin-ended"] = Value::boolean(true); closeProcStdin(*inv.hash()); }
 #endif
                 if (sc.pid) {
                     (*inv.hash())["pid"] = Value::integer(sc.pid);
@@ -1774,7 +1791,22 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                 Value lazyP = pr;
                 Value drive; drive.t = VT::Code; drive.setCode(makePayload<Callable>());
                 drive.code()->ciM().builtin = [lazyP](Interpreter& I2, ValueList&) mutable -> Value {
+#if !defined(_WIN32)
+                    // however the process's own run comes out, a program that
+                    // never said .close-stdin keeps no pipe to a dead child
+                    auto ended = [&] {
+                        Value pv = (*lazyP.hash())["proc"];
+                        ParStripe g(I2, pv.hash());
+                        (*pv.hash())["stdin-ended"] = Value::boolean(true);
+                        closeProcStdin(*pv.hash());
+                    };
+                    try { I2.runProcPromise(lazyP, 0); }
+                    catch (WorkerAbortEx&) { throw; }   // the child goes on without us
+                    catch (...) { ended(); throw; }
+                    ended();
+#else
                     I2.runProcPromise(lazyP, 0);
+#endif
                     Value procv = (*lazyP.hash())["proc"];
                     procv.hashKind = "Proc";
                     return procv;
@@ -1917,15 +1949,15 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             if (!inv.hash()->count("w"))
                 throwTyped("X::Proc::Async::OpenForWriting", {{"method", m}},
                     "Process must be opened for writing with :w to call '" + std::string(m) + "'");
+            if (!inv.hash()->count("pid") && !inv.hash()->count("started"))
+                throwTyped("X::Proc::Async::MustBeStarted", {{"method", m}},
+                           "Process must be started first before calling '" + std::string(m) + "'");
+            // closing what is closed already, by the program or by the end of
+            // the process, is no mistake
+            if (m == "close-stdin") { closeProcStdin(*inv.hash()); return Value::boolean(true); }
             auto wf = inv.hash()->find("stdin-wfd");
-            if (wf == inv.hash()->end()) {
-                if (!inv.hash()->count("pid") && !inv.hash()->count("started"))
-                    throwTyped("X::Proc::Async::MustBeStarted", {{"method", m}},
-                               "Process must be started first before calling '" + std::string(m) + "'");
-                throw RakuError{Value::typeObj("X::Proc::Async::OpenForWriting"), "The process's standard input is already closed"};
-            }
-            int wfd = (int)wf->second.toInt();
-            if (m == "close-stdin") { ::close(wfd); inv.hash()->erase(wf); return Value::boolean(true); }
+            const bool ended = inv.hash()->count("stdin-ended") != 0;
+            const int wfd = wf == inv.hash()->end() ? -1 : (int)wf->second.toInt();
             // the bytes go out now; the Promise is kept with their count (Rakudo)
             std::string data = args.empty() ? "" : (m == "say" ? gistOf(args[0]) : args[0].toStr()); // a Blob is a byte-Str
             if (m == "say" || m == "put") data += "\n";
@@ -1937,9 +1969,21 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                     if (!enc.empty() && enc != "utf-8" && enc != "utf8") data = encodeTextEnc(data, enc);
                 }
             }
-            releaseProc();
             auto ps = std::make_shared<PromiseState>();
             Value p = Value::makeHash(); p.hashKind = "Promise"; p.extM() = ps;
+            auto broken = [&](const std::string& why) {
+                ps->done = true; ps->broken = true; ps->causeMsg = why;
+                ps->cause = makeTypedEx("X::AdHoc", {{"payload", Value::str(why)}}, why);
+                (*p.hash())["status"] = Value::str("Broken"); (*p.hash())["cause"] = ps->cause;
+            };
+            if (wfd < 0) {   // the write fails, not the call (Rakudo)
+                broken(ended ? "Cannot write to process that has already terminated"
+                             : "Cannot write to process after close-stdin");
+                return p;
+            }
+            Value& writers = (*inv.hash())["stdin-writers"];
+            writers = Value::integer(writers.t == VT::Int ? writers.toInt() + 1 : 1);
+            releaseProc();
             bool ok = true; size_t off = 0; int werr = 0;
             bool parked = gilPark(); // a full pipe blocks until the child reads
             while (off < data.size()) {
@@ -1949,9 +1993,15 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                 off += (size_t)n;
             }
             gilUnpark(parked);
-            ps->done = true;
-            if (ok) { ps->result = Value::integer((long long)data.size()); (*p.hash())["status"] = Value::str("Kept"); (*p.hash())["result"] = ps->result; }
-            else { ps->broken = true; ps->cause = Value::typeObj("X::IO"); ps->causeMsg = "Cannot write to the process's standard input: " + std::string(std::strerror(werr)); (*p.hash())["status"] = Value::str("Broken"); }
+            {
+                ParStripe g(*this, inv.hash());
+                Value& left = (*inv.hash())["stdin-writers"];
+                left = Value::integer(left.toInt() - 1);
+                if (inv.hash()->count("stdin-closing")) closeProcStdin(*inv.hash());
+            }
+            if (ok) { ps->done = true; ps->result = Value::integer((long long)data.size()); (*p.hash())["status"] = Value::str("Kept"); (*p.hash())["result"] = ps->result; }
+            else broken(werr == EPIPE ? "Cannot write to process that has already terminated"
+                                      : "Cannot write to the process's standard input: " + std::string(std::strerror(werr)));
             return p;
 #endif
         }

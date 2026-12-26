@@ -314,6 +314,20 @@ std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src)
             m->ops.push_back({cat, name, decl, multi});
         }
     }
+    // …and one that `sub EXPORT` hands out under a quoted name:
+    // `Map.new('&term:<today>' => &today, '&infix:<plus>' => …)`
+    for (const char* cat : {"term", "infix", "prefix", "postfix", "circumfix", "postcircumfix"}) {
+        if (src.find("EXPORT") == std::string::npos) break;
+        const std::string needle = std::string("&") + cat + ":";
+        for (size_t pos = src.find(needle); pos != std::string::npos; pos = src.find(needle, pos + 1)) {
+            if (code[pos] || !pos || (src[pos - 1] != '\'' && src[pos - 1] != '"')) continue;
+            std::string name;
+            const size_t close = readOpName(src, pos + needle.size(), name);
+            if (close == std::string::npos || name.empty() || src.find(src[pos - 1], close) > close + 2) continue;   // (`>'`, `>>'`, `»'`)
+            if (needle != "&term:") m->ops.push_back({cat, name, "", false});
+            else if (name.find(' ') == std::string::npos) m->terms.push_back(name);
+        }
+    }
     // A SIGILLESS `constant` the module exports is a TERM here, not a listop:
     // `SPACE ~ $word` is a concatenation, and without this it parsed as a call to
     // `SPACE` taking `~ $word` — "Undefined routine 'SPACE'" the moment the
@@ -350,9 +364,24 @@ std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src)
         if (src.compare(i, 1, "=") != 0 && src.compare(i, 2, ":=") != 0 && src.compare(i, 2, ".=") != 0) continue;
         m->sigilless.push_back(name);
     }
+    // Is what stands at `at` a statement of the file, with no package around it?
+    auto inNoPackage = [&](size_t at) {
+        size_t b = at;
+        while (b > 0 && (!code[b - 1] || ascii::isspace((unsigned char)src[b - 1]))) b--;
+        if (b > 0 && src[b - 1] != ';' && src[b - 1] != '}' && src.compare(b >= 3 ? b - 3 : 0, 3, "our") != 0) return false;   // (`my enum`)
+        int nest = 0;
+        for (size_t i = 0; i < b; i++) {
+            if (!code[i]) continue;
+            if (src[i] == '{') nest++;
+            else if (src[i] == '}') nest--;
+            else if (!nest && src.compare(i, 5, "unit ") == 0 && (!i || !ascii::isalnum((unsigned char)src[i - 1]))) return false;
+        }
+        return !nest;
+    };
     // …and so is a member of an ENUM it exports (#297): `use Chess; for a1, e1 { … }`
     // read `e1 { … }` as a call gobbling the block. The declaration is parsed on
     // its own, so a computed value list is evaluated as it is in the module.
+    // One in no package needs no `is export`: it is GLOBAL's, and so are its members.
     for (size_t pos = src.find("enum"); pos != std::string::npos; pos = src.find("enum", pos + 4)) {
         if (!code[pos] || pos + 4 >= src.size() || !ascii::isspace((unsigned char)src[pos + 4])) continue;
         if (pos && (ascii::isalnum((unsigned char)src[pos - 1]) || src[pos - 1] == '-' || src[pos - 1] == '_')) continue;
@@ -365,7 +394,7 @@ std::shared_ptr<const ModuleScan> Parser::readModuleText(const std::string& src)
             else if (c == ';' && !nest) break;
         }
         const std::string decl = src.substr(pos, e - pos) + ";";
-        if (decl.find("is export") == std::string::npos) continue;
+        if (decl.find("is export") == std::string::npos && !inNoPackage(pos)) continue;
         try {
             Lexer lx(decl);
             Parser one(lx.tokenize());

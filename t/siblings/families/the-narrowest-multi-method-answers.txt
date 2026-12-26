@@ -1,0 +1,28 @@
+# Compiled, a multi METHOD's candidates were tried in the order they are written:
+# `multi method m($n)` took `.m(5)` from the `Int $n` declared after it, and an
+# `@n` candidate took any argument at all and died on it.
+# The class: the narrowest candidate answers, wherever it is written.
+=== any-before-int
+class D { multi method m($n) { "any" }; multi method m(Int $n) { "int" } }; say D.new.m(5); say D.new.m("x")
+=== num-before-int
+class D { multi method m(Numeric $n) { "num" }; multi method m(Int $n) { "int" } }; say D.new.m(5); say D.new.m(1.5)
+=== a-second-argument
+class D { multi method m($n, $k) { "any" }; multi method m(Int $n, $k) { "int" } }; say D.new.m(5,1)
+=== a-literal-declared-last
+class D { multi method f(Int $n) { $n * self.f($n - 1) }; multi method f(0) { 1 } }; say D.new.f(5)
+=== a-literal-declared-first
+class D { multi method f(0) { 1 }; multi method f(Int $n) { $n * self.f($n - 1) } }; say D.new.f(5)
+=== a-class-and-its-child
+class A { }; class B is A { }; class D { multi method m(A $n) { "A" }; multi method m(B $n) { "B" } }; say D.new.m(B.new); say D.new.m(A.new)
+=== the-sigils
+class D { multi method m(@n) { "arr" }; multi method m(%n) { "hash" }; multi method m(&n) { "code" }; multi method m($n) { "any" } }; say D.new.m([1]), D.new.m({a=>1}), D.new.m({;}), D.new.m(3)
+=== by-count
+class D { multi method m() { "none" }; multi method m($n) { "one" }; multi method m($n, $k) { "two" } }; say D.new.m, D.new.m(1), D.new.m(1,2)
+=== apart
+class D { multi method m(Str $s) { "str" }; multi method m(Int $n) { "int" } }; say D.new.m("a"), D.new.m(1)
+=== a-tie-told-by-position
+class D { multi method m(Int $a, $b) { "a" }; multi method m($a, Int $b) { "b" } }; say D.new.m(1, "x"), D.new.m("x", 1)
+=== a-slurpy
+class D { multi method n(*@a) { @a.elems }; multi method n(Str $a) { 's' } }; say D.n(1|2); say D.n("x")
+=== list-before-positional
+class D { multi method n(List $a) { 'list' }; multi method n(@a) { 'pos' } }; say D.n((1,2)); say D.n([1,2])

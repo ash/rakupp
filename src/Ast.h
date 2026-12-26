@@ -904,6 +904,7 @@ enum class NqpOpc : uint16_t {
     NewException, SetExMessage, SetExType, SetPayload, GetExMessage, GetExType, GetPayload, ThrowOp, Where,
     TimeN,                                     // nqp::time_n — seconds as a Num (GLib::Timeout)
     BaseBigI,   // base_I: an integer written in a base
+    Unshift,    // nqp::unshift and its _i/_n/_s spellings
 };
 struct NqpOp : Expr {
     NqpOpc op;

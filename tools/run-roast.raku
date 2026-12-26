@@ -2,7 +2,7 @@
 # Roast test harness, self-hosted in Raku and run by rakupp itself.
 #
 # Usage:
-#   build/rakupp tools/run-roast.raku [-j=N] [--workers=N] [--cpu=N] [--list=FILE] [--times=FILE] [--failed[=FILE]] [--live=table|line|none] [--fudge=IMPL|none] [--all] [--skip-marker=WORD[,WORD]] [PATTERN ...]
+#   build/rakupp tools/run-roast.raku [--engine=PATH] [-j=N] [--workers=N] [--cpu=N] [--list=FILE] [--times=FILE] [--failed[=FILE]] [--live=table|line|none] [--fudge=IMPL|none] [--all] [--skip-marker=WORD[,WORD]] [PATTERN ...]
 #   build/rakupp tools/run-roast.raku --help   # every option with its default, and the environment
 #
 # With no PATTERN, runs every file Roast's own spectest.data lists — Rakudo's
@@ -65,6 +65,12 @@
 # file fudge already rewrote would be fudged twice. The note above the fudge
 # pass, before the provenance line, has the measurements.
 
+# --engine=PATH tests PATH instead of the engine running this file. It is for an
+# engine that cannot run the harness itself yet: rakupp drives, PATH is only
+# ever started as `PATH --version` and `PATH file.t`. A bare name is looked up
+# in $PATH. Everything that depends on the engine (timeout, fudge, roast.times,
+# the provenance line) follows PATH, not the driver.
+#
 # --suite=NAME runs ANOTHER project's own test directory on the same machinery
 # instead of Roast: `rakudo` is Rakudo's t/ ($RAKUDO_ROOT, default
 # $HOME/rakudo), `mutsu` is mutsu's t/ ($MUTSU_ROOT, default $HOME/mutsu). It is
@@ -115,7 +121,22 @@ if $SUITE eq 'mutsu' {
 }
 use lib $?FILE.IO.parent.add('lib').Str;
 use Gate;
-my $BIN     = $*EXECUTABLE.absolute;   # test whichever compiler is running this harness
+# Test whichever compiler is running this harness, unless --engine names another.
+# Absolute, because the children run from a scratch directory. The `~/` is
+# expanded here since a shell leaves it alone inside `--engine=~/...`.
+my $BIN = do with @*ARGS.first(*.starts-with('--engine=')) {
+    my $given = .substr('--engine='.chars);
+    my $path  = $given.starts-with('~/') ?? (%*ENV<HOME> // '~') ~ $given.substr(1) !! $given;
+    my $found = $path.contains('/') || $path.contains($*SPEC.dir-sep)
+        ?? $path.IO
+        !! $*SPEC.path.map(*.IO.add($path)).first({ .f && .x });
+    unless $path && $found.defined && $found.f && $found.x {
+        note "run-roast: --engine=$given is not an executable file" ~ ($path.contains('/') ?? '' !! ' in $PATH');
+        exit 2;
+    }
+    $found.absolute
+}
+else { $*EXECUTABLE.absolute };
 
 # --help is answered before anything else runs: the engine check below spawns
 # the binary, and the scratch directory after it is created on disk. END blocks
@@ -128,12 +149,17 @@ if @*ARGS.grep({ $_ eq '--help' || $_ eq '-h' }) {
     Usage: build/rakupp tools/run-roast.raku [OPTION ...] [PATTERN ...]
 
     Runs Roast, the Raku specification tests, on whichever engine runs this
-    file — `rakudo tools/run-roast.raku` scores Rakudo on the same bar — and
+    file — `rakudo tools/run-roast.raku` scores Rakudo on the same bar — or on
+    the one --engine names, and
     prints the per-file results, the summary, the skip/todo table and the
     by-synopsis table. This invocation:
 
       engine  $BIN
       roast   $roast
+
+    Choosing the engine (default: the one running this file)
+      --engine=PATH        test PATH instead, for an engine that cannot run this
+                           harness itself; a bare name is looked up in \$PATH
 
     Selecting files (default: every file Roast's spectest.data lists)
       PATTERN              only the files whose path in the checkout contains
@@ -203,6 +229,7 @@ if @*ARGS.grep({ $_ eq '--help' || $_ eq '-h' }) {
       build/rakupp tools/run-roast.raku S05 S32-str         # two corners of it
       build/rakupp tools/run-roast.raku -j4 --failed        # 4 cores; what failed
       build/rakupp tools/run-roast.raku --list=/tmp/r.list  # a list to diff
+      build/rakupp tools/run-roast.raku --engine=./other S05  # test another engine
 
     The comments in tools/run-roast.raku give the reasons, and the measurements,
     behind each default.
@@ -210,7 +237,7 @@ if @*ARGS.grep({ $_ eq '--help' || $_ eq '-h' }) {
     exit 0;
 }
 
-# WHICH engine is being measured. `$*EXECUTABLE` is whatever ran this file, and
+# WHICH engine is being measured: whatever ran this file, or --engine's, and
 # running the harness under a foreign compiler is a supported, useful thing to do
 # — `rakudo tools/run-roast.raku` scores Rakudo on exactly this bar. But two
 # things here are calibrated for RAKUPP specifically: the ceiling below and the
@@ -636,6 +663,7 @@ for @*ARGS -> $a {
             exit 2;
         }
     }
+    elsif $a.starts-with('--engine=') { }   # read at the top, where $BIN is set
     elsif $a.starts-with('--suite=')  { }   # read before anything else, at the top
     elsif $a ~~ /^ '--skip-marker=' (.+) $/ { %SKIP-MARKER{$_} = True for (~$0).split(',').map(*.trim).grep(* ne '') }
     elsif $a.starts-with('-') {
@@ -687,7 +715,8 @@ sub roast-revision(--> Str) {
     $r || 'not-a-git-checkout'
 }
 # (binary-version lives in tools/lib/Gate.rakumod — the harness tests whatever
-# ran it, so there is no CHOICE to make here, only a version to report.)
+# ran it or --engine's, so there is no CHOICE to make here, only a version to
+# report.)
 
 # ---------------------------------------------------------------------------
 # WHICH files. The Roast checkout is more than the language's test suite: it

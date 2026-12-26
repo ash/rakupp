@@ -304,9 +304,11 @@ Value Interpreter::multiSubStep(MultiChain& ch, ValueList as) {
             return Value::nil();
         }
         // no candidate takes the Junction itself — autothread over it
-        // (recursively, so `mstest(1&2 | 3)` threads down to the leaves)
+        // (recursively, so `mstest(1&2 | 3)` threads down to the leaves), an
+        // all/none one before an any/one, whatever its position
+        for (int pass = 0; pass < 2; pass++)
         for (size_t ai = 0; ai < as.size(); ai++) {
-            if (!isJunction(as[ai])) continue;
+            if (!isJunction(as[ai]) || (pass == 0) != (as[ai].enumName() == "all" || as[ai].enumName() == "none")) continue;
             Value out = Value::array(); out.setEnumName(as[ai].enumName());
             for (auto& e : *as[ai].arr()) {
                 ValueList a2 = as; a2[ai] = e;
@@ -421,6 +423,59 @@ Value Interpreter::dispatchMultiSub(const Value& codeVal, ValueList args, const 
         return callProtoBody(*pb, [&ch](ValueList as) -> Value { return ch.run(std::move(as)); }, std::move(args), rwArgs);
     ch.lane = lane;
     return multiSubStep(ch, std::move(args));
+}
+
+// Which candidate takes a call of this shape, for a caller that compiles the
+// call instead of making it (IntKernel.cpp): the winner, scored as a dispatch
+// scores it, for every pattern the outcomes of the candidates' `where`s and
+// literals can make — one pattern, the empty one, where they have none. False
+// where a dispatch may depend on more than that, or runs a proto's body.
+bool Interpreter::multiPickByShape(Callable& c, const ValueList& as, MultiTests& out) {
+    out = MultiTests{};
+    if (!c.ci().isMultiDispatcher || !c.cold().wrappers.empty() || !dispatchByShape(c) || protoBodyOf(c)) return false;
+    // the candidates that fit when every test passes, and where each one's tests start
+    struct Fit { const Value* cand; size_t off, n; };
+    std::vector<Fit> fits;
+    for (auto& cand : c.cold().candidates) {
+        if (!cand.code()) return false;
+        // (a proto's own signature bounds the call: only one that takes anything)
+        if (cand.code()->ci().isProto) {
+            for (auto& p : *cand.code()->ci().params) if (!p.slurpy || p.sigil == '%') return false;
+            continue;
+        }
+        for (auto& p : *cand.code()->ci().params) if (p.invocant) return false;
+        WhereAssume all; all.bits = ~uint64_t(0);
+        if (scoreCandidate(cand, as, nullptr, nullptr, &all) < 0) continue;
+        const size_t off = out.tests.size();
+        size_t i = 0;
+        for (auto& p : *cand.code()->ci().params) {
+            if (p.named || p.slurpy) continue;
+            if (p.whereExpr || p.litVal) out.tests.push_back({&cand, &p, i});
+            i++;
+        }
+        fits.push_back({&cand, off, out.tests.size() - off});
+    }
+    if (out.tests.size() > 6 || fits.size() > 8) return false;   // (as the dispatch cache's where-aware entries)
+    ScoreVec bestS, vecS;
+    std::vector<int>& bestVec = bestS.v; std::vector<int>& vec = vecS.v;
+    for (uint32_t bits = 0; bits < (1u << out.tests.size()); bits++) {
+        const Value* best = nullptr;
+        int bestScore = -1, nMatched = 0;
+        const Value* matched[8];
+        for (auto& f : fits) {
+            WhereAssume wa; wa.bits = (bits >> f.off) & ((1u << f.n) - 1);
+            vec.clear();
+            const int s = scoreCandidate(*f.cand, as, &vec, nullptr, &wa);
+            if (candidateBeats(*this, *f.cand, vec, s, false, best, bestVec, bestScore, false)) { bestScore = s; best = f.cand; bestVec = vec; }
+            if (s >= 0) matched[nMatched++] = f.cand;
+        }
+        if (nMatched > 1) {
+            try { throwIfAmbiguous(c, best, matched, nMatched, as); }
+            catch (const RakuError&) { best = nullptr; out.died = true; }
+        }
+        out.win.push_back(best);
+    }
+    return true;
 }
 
 // …and of a multi method

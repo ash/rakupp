@@ -469,6 +469,11 @@ senses:
 Beside them, one feature: `use` in the web editions (issue #83). The plan is
 [V6-PLAN.md](V6-PLAN.md).
 
+**Decided 2026-12-24:** v6.0.0 waits for the first number below only, speed
+parity with Rakudo, which the perf-guard kernels met the same day. Issue #47
+and memory are met; native coverage, compile and load time, and issue #83 are
+postponed to after v6.0.0 or to v7.
+
 **The numbers:**
 
 - Every perf-guard kernel at or below Rakudo's time at steady state. `objects`

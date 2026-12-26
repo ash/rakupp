@@ -19,6 +19,92 @@ machine before any batch is judged against them.*
 
 ---
 
+## What v6.0.0 waits for (decided 2026-12-24)
+
+**Only the first number below, speed parity with Rakudo, holds the release.**
+The second and third are met. The others, native coverage under `--exe`,
+compile and load time (a warm Cro among them) and `use` in the web editions,
+are postponed to a release after v6.0.0 or to v7. Their phases stay here as
+written.
+
+**The first number is met on the development machine.** Measured on
+2026-12-24 on the M4 against Rakudo 2026.11, with main at 5fe70876 built as
+the release is: `tools/pgo-profile.sh`, then the release flags, for arm64
+only. All 27 perf-guard kernels are here, the short ones with four to ten
+times the iterations. An empty program's time is taken off both sides. Each
+figure is a ratio of medians, of twelve runs for the first five kernels and
+of six for the rest, the two engines taking turns:
+
+| kernel | v5.13.0 ÷ Rakudo | now ÷ Rakudo |
+|---|---:|---:|
+| `sharedappend` | 0.83 | 0.80 |
+| `exprnext` | — | 0.72 |
+| `substrloop` | — | 0.67 |
+| `junction` | 0.62 | 0.62 |
+| `junctionwide` | 0.36 | 0.36 |
+| `multimeth` | 5.20 | 0.19 |
+| `subcall` | 7.20 | 0.16 |
+| `userplus` | — | 0.16 |
+| `method` | 0.16 | 0.15 |
+| `rats` | — | 0.14 |
+| `attrread` | 2.55 | 0.13 |
+| `multidecline` | 2.52 | 0.11 |
+| `privmeth` | 4.22 | 0.11 |
+| `regexloop` | — | 0.11 |
+| `hash` | — | 0.08 |
+| `strpass` | 2.54 | 0.08 |
+| `strscan` | — | 0.08 |
+| `mainnext` | — | 0.06 |
+| `objnew` | 1.03 | 0.06 |
+| `prepend` | — | 0.05 |
+| `asg` | — | 0.04 |
+| `fib` | — | 0.04 |
+| `multiwhere` | 0.96 | 0.04 |
+| `loopsum` | — | 0.01 |
+| `mainwhen` | — | 0.01 |
+| `intcat`, `loadtime` | — | under 0.01 |
+
+The nearest one, `sharedappend`, took 0.085 to 0.096 s against 0.105 to
+0.127 s, so the two do not overlap in any row. The load was 2 to 3, except
+for `hash`, `intcat`, `loadtime`, `rats`, `regexloop` and `userplus`, timed
+at 3 to 6. `multiwhere-steady`, which run-bench has and perf-guard has not,
+is 0.04. The first column is the earlier measurement of the same day; a dash
+is a kernel that was timed then at its shipped size only.
+
+The six that stood above 2 had one cause: the loop kernels declined the loop,
+so each call ran on the walk. The kernels now take a private method, a multi
+whose candidate the argument types decide, a sub with `Str`, native or `is rw`
+parameters, and a read of `@!a[…]`, all compiled in place. `objnew` compiles
+because a loop whose variable was unset asks again after one iteration.
+
+**The walk itself is no faster.** A loop the kernels still decline runs as
+before. Ten small loops in the same style showed what was left; eight compile
+now. Timed on 2026-12-24 with builds without a profile, ten times the
+iterations, the median of three before and six after (÷ Rakudo):
+
+| loop | before | now |
+|---|---:|---:|
+| a sub that calls another sub on a `Str` | 3.74 | 0.04 |
+| a sub given an array | 2.14 | 0.05 |
+| a sub with a named argument | 1.92 | 0.04 |
+| a multi with a literal parameter, recursive | 1.51 | 0.07 |
+| a sub that reads an outer variable | 1.45 | 0.02 |
+| `@!a.push` and `.pop` in a method | 1.41 | 0.06 |
+| `multiwhere-steady` | 1.08 | 0.04 |
+| a multi on two classes, called on list elements | 1.04 | 1.06 |
+| a method on each object of a list | 0.42 | 0.42 |
+| methods that write an attribute, public and private | 0.02 | 0.01 |
+
+The multi on two classes is the one still on the walk and no faster than
+Rakudo: a kernel holds no list of objects.
+
+Also still on the walk, and not timed: a call whose value is taken while it
+writes a variable of the program, a parameter with an alias (`:width($w)`), an
+optional one left out, `for` over an array parameter, and a multi of `Str`s
+that calls itself.
+
+---
+
 ## The numbers a stranger can re-measure
 
 1. **Every perf-guard kernel at or below Rakudo's time, at steady state.** The

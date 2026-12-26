@@ -1,0 +1,41 @@
+# A Seq that reached an `@` parameter of a `for` loop stayed a Seq, so the body
+# could read it once: `for 'a', (1, 2).map(* + 1) -> $h, @k { … }` died, or found
+# nothing, on the second reading of @k.
+# The class: an `@` parameter binds the List a Seq caches into, whichever way the
+# block is called: a sub, a block, `given`, `.map`, or any form of the loop.
+=== two-readings
+for "a", (1,2,3).map(*+1) -> $h, @k { my $n = 0; $n += $_ for @k; $n += $_ for @k; say $h, " ", $n, " ", @k.elems, " ", @k.^name }
+=== one-parameter
+my @s = (1..3).map(*+1), (4..5).map(*+1); for @s -> @k { .say for @k; .say for @k; say @k.elems, @k.^name }
+=== a-list-of-seqs
+for ((1,2).map(*+1),) -> @k { say @k.elems; say $_ for @k; say @k.^name }
+=== an-array-s-kv
+my @s = (1..3).map(*+1), (4..5).map(*+1); for @s.kv -> $i, @k { say $i, @k.elems; .say for @k; say @k[0] }
+=== a-hash-s-kv
+my %h = x => (3,4).map(*+1); for %h.kv -> $k, @v { say $k; .say for @v; .say for @v; say @v.^name }
+=== a-pair-unpacked
+my %h = x => (3,4).map(*+1); for %h.pairs -> (:$key, :@value) { .say for @value; .say for @value }
+=== a-pair-s-kv
+my $p = k => (1,2).map(*+1); for $p.kv -> $k, @v { .say for @v; .say for @v }
+=== two-pairs-of-values
+for 1, (1,2).map(*+1), 2, (3,4).map(*+1) -> $h, @k { say $h; .say for @k; say +@k }
+=== a-grep-and-a-gather
+for "a", (1,2).grep(*>1), "b", gather { take 1; take 2 } -> $h, @k { .say for @k; say @k.join("-"); say +@k }
+=== from-a-variable
+my $s = (1,2).map(*+1); for "a", $s -> $h, @k { .say for @k; .say for @k; say @k.^name }
+=== an-endless-one
+for "a", (1..*).map(*+1) -> $h, @k { say @k[3]; say @k[^2]; say @k.^name }
+=== a-sub
+sub f(@k) { say @k.^name; say $_ for @k; say $_ for @k; say @k[0] }; f((1,2).map(*+1))
+=== a-block
+my &b = -> $h, @k { my @o; @o.push($_) for @k; say @o.elems, @k.elems }; b("x", (1,2).map(*+1))
+=== a-map
+("a", (1,2).map(*+1)).map: -> $h, @k { my @o; @o.push($_) for @k; say @o.elems, @k.elems }
+=== a-given
+given (1,2).map(*+1) -> @k { .say for @k; say @k.elems; say @k.^name }
+=== a-scalar-keeps-the-seq
+for "a", (1,2).map(*+1) -> $h, $k { say $k.^name; .say for @$k }
+=== an-array-is-itself
+my @a = [1,2],[3]; for @a -> @k { @k.push(9) }; say @a; my %h = a => [1]; for %h.kv -> $k, @v { @v.push(2) }; say %h
+=== a-writable-neighbour
+my @s = 1, [2,3], 4, [5]; for @s -> $a is rw, @k { $a += 10; say @k.elems }; say @s

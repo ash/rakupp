@@ -1,0 +1,32 @@
+# `f(1|2)` beside `multi f(@n)` and `multi f(Int $n)` died: the dispatcher took the
+# junction for the array it keeps its parts in, and chose the `@n` candidate for it.
+# The class: a junction binds to a `Mu` or `Junction` parameter only. Otherwise the
+# DISPATCH threads, and each part picks its own candidate.
+=== beside-an-array-candidate
+multi a(@n) { 'arr' }; multi a(Int $n) { "int$n" }; my $j = 1|2; say a($j).raku; say a(1|2).raku
+=== declared-the-other-way-round
+multi a(Int $n) { "int$n" }; multi a(@n) { 'arr' }; my $j = 1|2; say a($j).raku
+=== through-a-proto-with-a-named-argument
+proto c($n, :$x) {*}; multi c(@n, :$x) { 'arr' }; multi c(Int $n, :$x) { "int$n$x" }; say c(1|2, :x).raku
+=== beside-a-hash-or-a-block
+multi d(%h) { 'hash' }; multi d(&f) { 'code' }; multi d(Int $n) { "int$n" }; say d(1|2).raku
+=== each-part-its-own-candidate
+multi g(@n) { 'arr' }; multi g(Str $n) { "str$n" }; multi g(Int $n) { "int$n" }; say g((1,'x',[1,]).all).raku
+=== a-type-an-array-passes-for
+multi l(Positional $n) { 'pos' }; multi l(Int $n) { "int$n" }; say l(1|2).raku; multi k(Iterable $n) { 'it' }; multi k(Int $n) { 'int' }; say k(1|2).raku; multi c(Cool $n) { 'cool' }; multi c(Int $n) { 'int' }; say c(1|2).raku
+=== a-mu-candidate-takes-it-whole
+multi m(@n) { 'arr' }; multi m(Mu $n) { 'mu ' ~ $n.^name }; say m(1|2).raku
+=== an-untyped-candidate
+multi m(@n) { 'arr' }; multi m($n) { 'any ' ~ $n.^name }; say m(1|2).raku
+=== parts-that-are-lists
+multi k(@n where *.elems > 1) { 'big' }; multi k(@n) { 'arr' }; say k(([1,2],[3,]).any).raku
+=== nested
+multi o(@n) { 'arr' }; multi o(Int $n) { "int$n" }; say o((1,(2,3).all).any).raku
+=== one-candidate
+multi m(Int $n) { $n * 10 }; my $j = 1|2; say m($j).raku; say (1,2).any.map({ m($_) }).raku
+=== a-method
+class C { multi method m(@n) { 'arr' }; multi method m(Int $n) { "int$n" } }; say C.new.m(1|2).raku
+=== a-literal-candidate
+multi e(0) { 'zero' }; multi e(Int $n) { "int$n" }; say e(0|3).raku
+=== two-junctions
+multi f(Int $a, $b) { "$a-$b" }; multi f(Str $a, $b) { "s$a-$b" }; say f(1|2, 3&4).raku

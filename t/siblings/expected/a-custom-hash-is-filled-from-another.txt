@@ -1,0 +1,12 @@
+=== a-lazy-pairs
+| [z a]
+| 2
+| [z a]
+[exit 0]
+=== a-gathered-pairs
+| [z a]
+[exit 0]
+=== a-list-of-pairs
+| [z a]
+| [x]
+[exit 0]

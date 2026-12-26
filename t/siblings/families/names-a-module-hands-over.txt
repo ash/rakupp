@@ -1,0 +1,27 @@
+# Names a module hands over that change how the file using it is read, or that are read outside the block with the `use`.
+#?args -I ../lib
+=== a-term-from-export
+use Today1; say today eq Date.today; my @a = today, 1; say +@a; say (today + 1 > today);
+=== operators-from-export
+use Ops1; say cinq; say cinq + 1; say 3 plusplus 4; say §4; say ∞∞ - 1; my @a = cinq, cinq; say @a; say &term:<cinq>();
+=== a-term-from-export-in-a-block
+{ use Ops1; say cinq + 1 }; say 2;
+=== a-term-from-export-twice
+sub a { use Ops1; cinq - 1 }; sub b { use Ops1; cinq - 2 }; say a(), b(), a();
+=== an-enum-in-no-package
+use Enum1; for 1, 2 { when wkbPoint { say 'P' }
+ when wkbLine { say 'L' } }; if wkbLine { say 2 }
+=== an-our-enum
+use Enum1; for oa, ob { say .key }; if ob { say 1 }
+=== an-enum-through-a-class
+use User1; say kind(1), kind(2);
+=== an-enum-of-its-package
+use Enum2; say Enum2::ea; say Enum2::E2::eb;
+=== an-exception-named-outside-the-block
+use Test; throws-like { use Ex1; t }, X::Ex1::Invalid, message => 'm'; say 1;
+=== an-exception-passed-on
+sub f(&c, $t) { try c(); say $! ~~ $t }; f({ use Ex1; t }, X::Ex1::Invalid);
+=== an-exception-compared
+sub f(&c, $t) { try c(); say $!.isa($t); say $!.WHAT === $t }; f({ use Ex1; t }, X::Ex1::Invalid);
+=== an-exception-after-the-block
+{ use Ex1; try t; say $! ~~ X::Ex1::Invalid }; say X::Ex1::Invalid.^name;

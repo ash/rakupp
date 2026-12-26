@@ -1385,8 +1385,8 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                         if (!importWouldShadowRoutine(kv.first, kv.second) &&
                             !importJoinsLocalMulti(kv.first, kv.second)) {
                             // (a package variable's container: see the first-load site)
-                            if (PRef<Value> c = cellOfProxy(&kv.second)) tctx().cur->define(kv.first, Value::cellHolder(c));
-                            else tctx().cur->define(kv.first, kv.second);
+                            if (PRef<Value> c = cellOfProxy(&kv.second)) tctx().cur->define(importedName(kv.first), Value::cellHolder(c));
+                            else tctx().cur->define(importedName(kv.first), kv.second);
                             if (kv.second.t == VT::Type && kv.second.s.str() != kv.first)
                                 g_lexTypeAlias.store(true, std::memory_order_relaxed);   // (see the first-load site)
                         }
@@ -2066,10 +2066,10 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
             // CORE's own X package, which is shared rather than lexical, so a
             // test that loads JSON::Tiny inside its throws-like block still
             // names X::JSON::Tiny::Invalid outside it
-            if (nested && !requireForm)
+            if (!requireForm)
                 for (auto& c : fresh)
-                    if (c.rfind("X::", 0) != 0 && c.find("::X::") == std::string::npos)
-                        requireScoped_[c] = saved;
+                    if (const size_t x = c.rfind("X::", 0) == 0 ? 0 : c.find("::X::"); x == std::string::npos) { if (nested) requireScoped_[c] = saved; }
+                    else if (x && !classes_.count(c.substr(x + 2))) classAliases_.emplace(c.substr(x + 2), c);   // (`JSON::Tiny::X::JSON::Tiny::Invalid`)
             moduleClasses_[name] = std::move(fresh);
         }
         // `sub EXPORT(*@_)` protocol: call it with the use-statement's <...>
@@ -2109,8 +2109,8 @@ void Interpreter::loadModuleImpl(const std::string& name, const std::vector<std:
                             // (stashEntryOf's Proxy onto the cell): the name is bound
                             // to that cell, so `$foo.VAR` is a Scalar and a write is
                             // the module's (roast's gh2979.t re-exports one this way)
-                            if (PRef<Value> c = cellOfProxy(&kv.second)) tctx().cur->define(kv.first, Value::cellHolder(c));
-                            else tctx().cur->define(kv.first, kv.second);
+                            if (PRef<Value> c = cellOfProxy(&kv.second)) tctx().cur->define(importedName(kv.first), Value::cellHolder(c));
+                            else tctx().cur->define(importedName(kv.first), kv.second);
                             // …under another name it is a lexical alias (see lexicalAliasAccepts)
                             if (kv.second.t == VT::Type && kv.second.s.str() != kv.first)
                                 g_lexTypeAlias.store(true, std::memory_order_relaxed);
@@ -3307,8 +3307,8 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
         const bool ownedOutside = mainlinePH && tctx().curLoopFrame != ExecContext::kNoFrame;
         predeclareStmt(s.get());   // the declaration is in scope for its own initialiser
         // a statement before the last is SUNK, as in any unit: `/a./;` matches
-        // `$_` there (a user EVAL; an internal reparse keeps every value)
-        const bool sunk = mainlinePH && &s != &prog->stmts.back();
+        // `$_` there, and a `.map` runs (a regex's `{ … }` comes here too)
+        const bool sunk = &s != &prog->stmts.back();
         if (snippetStep(ownedOutside, last, [&]() -> int {
                 if (!unitCatch) { last = exec(s.get(), sunk); return 0; }
                 try { last = exec(s.get(), sunk); }

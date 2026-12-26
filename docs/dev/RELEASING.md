@@ -940,6 +940,28 @@ minor's patch.
 
    **Never move a tag that has already been published.** Cut a new patch
    version instead.
+
+   **Nothing is public until every build has finished.** The builds hand their
+   files to the `publish` job, which checks them against
+   [tools/release-files.txt](../../tools/release-files.txt) and makes the
+   release in one go. Until then `install.sh`, `install-windows.ps1` and
+   `rakupp upgrade` go on giving the release before. So when a build fails, or
+   GitHub cancels one for want of a machine ("The job was not acquired by
+   Runner", v5.13.0's macOS build, twice), users notice nothing. Restart it when
+   the run has ended, and the release follows by itself:
+
+   ```bash
+   gh run rerun RUN-ID --failed
+   ```
+
+   A new platform, or a renamed file, is a line in that list. A run by hand
+   checks the list too, so step 3's trial finds a mistake in it.
+
+   **Then `what users install` must be green.** The same run ends by running
+   the README's install commands on Linux, Alpine, macOS and Windows, against
+   the public addresses. It also runs every night
+   ([installed.yml](../../.github/workflows/installed.yml)), and red there
+   means that people cannot install Raku++ now.
 5. **Bump the Homebrew tap** —
    [ash/homebrew-rakupp](https://github.com/ash/homebrew-rakupp), a separate
    repository that nothing here and nothing in CI touches.
@@ -968,9 +990,9 @@ minor's patch.
 
    **The container image needs no bump, only a look.** The tag's `docker` job
    pushes `ghcr.io/ash/rakupp:X.Y.Z`, `:X.Y` and `:latest` for amd64 and arm64,
-   built from the archives the release just attached. It runs only when every
-   build leg is green — a red leg means **no image for that release**, and
-   `:latest` stays on the previous one. Check it from a clean machine:
+   built from the archives the release holds. It runs after `publish`, so a red
+   build means **no image for that release**, and `:latest` stays on the
+   previous one. Check it from a clean machine:
 
    ```bash
    docker run --rm ghcr.io/ash/rakupp:X.Y.Z --version
@@ -1160,7 +1182,7 @@ only change when the *documentation* does, not when Raku++ does; they are not
 per-release work.
 
 7. **Publish the Python wheels to PyPI.** Nothing does this on tagging:
-   release.yml builds the four wheels and attaches them to the GitHub
+   release.yml builds the four wheels and puts them in the GitHub
    release, and [pypi.yml](../../.github/workflows/pypi.yml) uploads *those*
    files when run by hand — Actions → PyPI → Run workflow, with the tag. It
    refuses a wheel whose version is not the tag's or whose platform tag PyPI

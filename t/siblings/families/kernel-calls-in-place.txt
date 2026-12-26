@@ -1,0 +1,181 @@
+# src/IntKernel.cpp: a private method, a multi and a sub compiled in place in a loop kernel (subCall, pickCand, objCont, nqpOp).
+# The class: a call in a kernel answers what the walk's own dispatch would: the candidate the argument types choose, the private method of the object's class, the slot an `is rw` parameter is bound to, and the built-in operator where no candidate of the program's fits. Anything that depends on more than that declines the loop.
+# Each loop runs long enough to compile, and its result depends on every iteration.
+=== private-method
+class K { has $.x = 3; method !p($a) { $!x + $a }; method m($a) { self!p($a) * 2 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t;
+=== private-method-writes
+class K { has $.x is rw = 0; method !add($a) { $!x += $a }; method m($a) { self!add($a) } }; my $k = K.new; for ^300 -> $i { $k.m($i) }; say $k.x;
+=== private-method-shares-a-public-name
+class K { method !p($a) { $a + 1 }; method p($a) { $a + 100 }; method m($a) { self!p($a) + self.p($a) } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t;
+=== private-method-of-a-subclass
+class A { method !p($a) { $a + 1 }; method m($a) { self!p($a) } }; class B is A { method !p($a) { $a + 1000 } }; my $k = B.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t;
+=== private-method-inherited-caller
+class A { method !p($a) { $a + 1 }; method m($a) { self!p($a) } }; class B is A { method n($a) { self.m($a) } }; my $k = B.new; my $t = 0; for ^300 -> $i { $t += $k.n($i) }; say $t;
+=== private-method-from-a-role
+role R { method !p($a) { $a * 3 } }; class K does R { method m($a) { self!p($a) } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t;
+=== private-method-recursive
+class K { method !p($a) { $a > 0 ?? 1 + self!p($a - 1) !! 0 }; method m($a) { self!p($a) } }; my $k = K.new; my $t = 0; for ^50 -> $i { $t += $k.m($i) }; say $t;
+=== multi-method-by-type
+class K { multi method m(Int $a) { $a + 1 }; multi method m(Str $a) { $a.chars } }; my $k = K.new; my $t = 0; my $s = "abc"; for ^300 -> $i { $t += $k.m($i) + $k.m($s) }; say $t;
+=== multi-method-narrower
+class K { multi method m($a) { 1 }; multi method m(Cool $a) { 2 }; multi method m(Int $a) { 3 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) * 10 + $k.m("x") }; say $t;
+=== multi-method-smiley
+class K { multi method m(Int:D $a) { 1 }; multi method m(Int:U $a) { 2 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t; say $k.m(Int);
+=== multi-method-where
+class K { multi method m(Int $a where * > 100) { 1 }; multi method m(Int $a) { 2 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t;
+=== multi-method-literal
+class K { multi method m(0) { 100 }; multi method m(Int $a) { 1 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i % 3) }; say $t;
+=== multi-method-by-arity
+class K { multi method m($a) { $a }; multi method m($a, $b) { $a * $b } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) + $k.m($i, 2) }; say $t;
+=== multi-method-callsame
+class K { multi method m(Int $a) { 1 + callsame() }; multi method m($a) { 10 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t;
+=== multi-method-with-a-proto-body
+class K { proto method m($a) { 5 + {*} }; multi method m(Int $a) { 1 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t;
+=== multi-method-with-a-typed-proto
+class K { proto method m(Str $a) {*}; multi method m($a) { 1 } }; my $k = K.new; my $t = 0; try { for ^300 -> $i { $t += $k.m($i) } }; say $t; say $! ?? 'died' !! 'lived';
+=== multi-method-ambiguous
+class K { multi method m(Int $a, $b) { 1 }; multi method m($a, Int $b) { 2 } }; my $k = K.new; my $t = 0; try { for ^300 -> $i { $t += $k.m($i, $i) } }; say $t; say $! ?? $!.^name !! 'lived';
+=== multi-method-no-candidate
+class K { multi method m(Str $a) { 1 } }; my $k = K.new; my $t = 0; try { for ^300 -> $i { $t += $k.m($i) } }; say $t; say $! ?? $!.^name !! 'lived';
+=== multi-method-of-a-parent
+class A { multi method m(Int $a) { 1 } }; class B is A { multi method m(Str $a) { 2 } }; my $k = B.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) * 10 + $k.m("x") }; say $t;
+=== multi-method-class-parameter
+class P { }; class K { multi method m(P $a) { 1 }; multi method m(Int $a) { 2 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i) }; say $t;
+=== multi-method-type-changes-midway
+class K { multi method m(Int $a) { 1 }; multi method m(Str $a) { 100 } }; my $k = K.new; my $t = 0; for ^2 -> $r { my $x = $r ?? "s" !! 4; for ^300 -> $i { $t += $k.m($x) } }; say $t;
+=== multi-sub-by-type
+multi f(Int $a) { $a + 1 }; multi f(Str $a) { $a.chars }; my $t = 0; my $s = "abc"; for ^300 -> $i { $t += f($i) + f($s) }; say $t;
+=== multi-sub-recursive
+multi f(Int $a) { $a > 0 ?? f($a - 1) + 1 !! 0 }; multi f(Str $a) { 1 }; my $t = 0; for ^50 -> $i { $t += f($i) }; say $t;
+=== infix-multi-declines
+multi infix:<gcd>(Rat:D $a, Rat:D $b) { 0.5 }; multi infix:<gcd>(Int:D $a, Rat:D $b) { 0.25 }; my $t = 0; for 1..300 -> $i { $t += $i gcd 12 }; say $t; say 1.5 gcd 2.5;
+=== infix-multi-plus
+class V { has $.x }; multi infix:<+>(V $a, V $b) { V.new(x => $a.x + $b.x) }; my $t = 0; for ^300 -> $i { $t = $t + $i }; say $t; say (V.new(x => 1) + V.new(x => 2)).x;
+=== infix-multi-comparison
+class V { has $.x }; multi infix:<==>(V $a, V $b) { $a.x == $b.x }; my $n = 0; for ^300 -> $i { $n++ if $i == 7 }; say $n; say V.new(x => 1) == V.new(x => 1);
+=== infix-multi-own-operator
+multi infix:<zz>(Int $a, Int $b) { $a * 10 + $b }; my $t = 0; for ^300 -> $i { $t += $i zz 3 }; say $t;
+=== infix-multi-side-effect-order
+multi infix:<gcd>(Rat:D $a, Rat:D $b) { 0.5 }; my $t = 0; my $j = 1; for 1..300 -> $i { $t += $j gcd $j++ }; say $t; say $j;
+=== sub-of-a-str
+sub f(Str $s) { $s.chars + 1 }; my $s = "hello"; my $t = 0; for ^300 -> $i { $t += f($s) }; say $t;
+=== sub-of-a-str-non-ascii
+sub f(Str $s) { $s.chars + 1 }; my $s = "h\x[e9]llo e\x[301]"; my $t = 0; for ^300 -> $i { $t += f($s) }; say $t;
+=== sub-answers-a-str
+sub f(Str $s) { $s ~ "!" }; my $s = "ab"; my $t = ""; for ^300 -> $i { $t = f($s) }; say $t;
+=== sub-reads-an-outer-variable
+my $k = 5; sub f(Str $s) { $s.chars + $k }; my $s = "ab"; my $t = 0; for ^300 -> $i { $k = $i; $t += f($s) }; say $t;
+=== sub-has-a-my
+sub f(Str $s) { my $n = $s.chars; $n = $n * 2; $n }; my $s = "ab"; my $n = 1; my $t = 0; for ^300 -> $i { $t += f($s) + $n }; say $t; say $n;
+=== sub-returns-early
+sub f(Str $s, Int $i) { return 1 if $i %% 2; $s.chars }; my $s = "abcd"; my $t = 0; for ^300 -> $i { $t += f($s, $i) }; say $t;
+=== sub-of-a-num
+sub f(Num $x) { $x * 2e0 }; my $x = 1.5e0; my $t = 0e0; for ^300 -> $i { $t += f($x) }; say $t;
+=== sub-wrong-type
+sub f(Str $s) { $s.chars }; my $t = 0; try { for ^300 -> $i { $t += f($i) } }; say $t; say $! ?? $!.^name !! 'lived';
+=== sub-rw
+sub f(Str $s, $n is rw) { $n = $n + $s.chars }; my $s = "abc"; my $n = 0; for ^300 -> $i { f($s, $n) }; say $n;
+=== sub-rw-nil
+sub f(Str $s, $n is rw --> Nil) { $n++ }; my $s = "abc"; my $n = 0; for ^300 -> $i { f($s, $n) }; say $n; say f($s, $n).raku;
+=== sub-rw-two-names-one-variable
+sub f(Str $s, $a is rw, $b is rw) { $a = $a + 1; $b = $b + $a }; my $s = "x"; my $n = 1; for ^20 -> $i { f($s, $n, $n) }; say $n;
+=== sub-rw-beside-a-value
+sub f(Str $s, $a is rw, $b) { $a = $a + 1; $a = $a + $b }; my $s = "x"; my $n = 1; for ^20 -> $i { f($s, $n, $n) }; say $n;
+=== sub-rw-in-an-expression
+sub f(Str $s, $a is rw) { $a = $a + 1; $a }; my $s = "x"; my $n = 0; my $t = 0; for ^300 -> $i { $t += f($s, $n) + $n }; say $t; say $n;
+=== sub-rw-of-a-loop-variable
+sub f(Str $s, $a is rw) { $a = $a + 1 }; my $s = "x"; my $t = 0; try { for ^300 -> $i { f($s, $i); $t++ } }; say $t; say $! ?? 'died' !! 'lived';
+=== sub-rw-of-a-literal
+sub f(Str $s, $a is rw) { $a = $a + 1 }; my $s = "x"; my $t = 0; try { for ^300 -> $i { f($s, 5); $t++ } }; say $t; say $! ?? 'died' !! 'lived';
+=== sub-rw-type-would-change
+sub f(Str $s, $a is rw) { $a = $s }; my $s = "x"; my $n = 0; for ^300 -> $i { f($s, $n) }; say $n;
+=== sub-rw-typed-variable
+sub f(Str $s, Int $a is rw) { $a = $a + 1 }; my $s = "x"; my Int $n = 0; for ^300 -> $i { f($s, $n) }; say $n;
+=== nqp-scan
+use nqp; my str $s = "   x   yz  "; sub skip(str $t, int $p is rw --> Nil) { nqp::while(nqp::iseq_i(nqp::ordat($t, $p), 32), ++$p) }; my int $p = 0; my int $n = 0; while $n < 3 { skip($s, $p); $p = $p + 1; $n = $n + 1 }; say $p;
+=== nqp-ordat-past-the-end
+use nqp; my str $s = "ab"; sub at(str $t, int $p) { nqp::ordat($t, $p) }; my int $i = 0; my $t = 0; while $i < 5 { $t = $t * 1000 + at($s, $i); $i = $i + 1 }; say $t;
+=== nqp-ordat-non-ascii
+use nqp; my str $s = "a\x[e9]b"; sub at(str $t, int $p) { nqp::ordat($t, $p) }; my int $i = 0; my $t = 0; while $i < 3 { $t = $t * 1000 + at($s, $i); $i = $i + 1 }; say $t;
+=== nqp-arithmetic
+use nqp; sub f(int $a, str $s) { nqp::add_i(nqp::mul_i($a, 3), nqp::sub_i(nqp::chars($s), 1)) }; my str $s = "abcd"; my int $i = 0; my $t = 0; while $i < 300 { $t = $t + f($i, $s); $i = $i + 1 }; say $t;
+=== nqp-comparisons
+use nqp; sub f(int $a, str $s) { nqp::islt_i($a, 5) + nqp::isgt_i($a, 7) * 2 + nqp::isne_i($a, 3) * 4 + nqp::isle_i($a, 6) * 8 + nqp::isge_i($a, 2) * 16 }; my str $s = "x"; my int $i = 0; my $t = 0; while $i < 10 { $t = $t * 32 + f($i, $s); $i = $i + 1 }; say $t;
+=== nqp-until
+use nqp; sub f(str $s, int $p is rw --> Nil) { nqp::until(nqp::isge_i($p, nqp::chars($s)), ++$p) }; my str $s = "abcdef"; my int $n = 0; my $t = 0; while $n < 20 { my int $p = 0; f($s, $p); $t = $t + $p; $n = $n + 1 }; say $t;
+=== list-attribute-read
+class K { has @!a = 1, 2, 3; method m($i) { @!a[$i] } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i % 3) }; say $t;
+=== list-attribute-public
+class K { has @.a; method m($i) { @!a[$i] } }; my $k = K.new(a => [4, 5, 6]); my $t = 0; for ^300 -> $i { $t += $k.m($i % 3) }; say $t;
+=== list-attribute-past-the-end
+class K { has @!a = 1, 2; method m($i) { @!a[$i] // 50 } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i % 3) }; say $t;
+=== list-attribute-mixed
+class K { has @!a = 1, 2.5, "3"; method m($i) { @!a[$i] } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i % 3) }; say $t;
+=== list-attribute-of-two-objects
+class K { has @.a; method m($i) { @!a[$i] } }; my $k = K.new(a => [4, 5]); my $l = K.new(a => [40, 50]); my $t = 0; for ^300 -> $i { $t += $k.m($i % 2) + $l.m($i % 2) }; say $t;
+=== list-attribute-object-replaced-between
+class K { has @.a; method m($i) { @!a[$i] } }; my $k; my $t = 0; for ^4 -> $r { $k = K.new(a => [$r, $r * 10]); for ^100 -> $i { $t += $k.m($i % 2) } }; say $t;
+=== list-attribute-object-replaced-inside
+class K { has @.a; method m($i) { @!a[$i] } }; my $k = K.new(a => [1, 2]); my $t = 0; for ^300 -> $i { $t += $k.m(1); $k = K.new(a => [$i, $i]) }; say $t;
+=== list-attribute-and-a-program-list
+class K { has @.a; method m($i) { @!a[$i] } }; my @b = 1, 2, 3; my $k = K.new(a => @b); my $t = 0; for ^300 -> $i { @b[$i % 3] = $i; $t += $k.m($i % 3) }; say $t; say @b;
+=== list-attribute-bound-to-a-program-list
+class K { has @.a; method bind(@x) { @!a := @x }; method m($i) { @!a[$i] } }; my @b = 1, 2, 3; my $k = K.new; $k.bind(@b); my $t = 0; for ^300 -> $i { @b[$i % 3] = $i; $t += $k.m($i % 3) }; say $t; say @b;
+=== hash-attribute-read
+class K { has %.h; method m($s) { %!h{$s} } }; my $k = K.new(h => {a => 1, b => 2}); my $t = 0; my $s = "b"; for ^300 -> $i { $t += $k.m($s) }; say $t;
+=== list-attribute-shares-a-name
+class K { has @!a = 1, 2; has $!a = 7; method m($i) { @!a[$i] + $!a } }; my $k = K.new; my $t = 0; for ^300 -> $i { $t += $k.m($i % 2) }; say $t;
+=== attribute-of-a-class-no-plan-covers
+class K { has @!a = 1, 2; has $.n is rw = 0; method m($i) { $!n = $!n + @!a[$i] } }; my $k = K.new; for ^300 -> $i { $k.m($i % 2) }; say $k.n;
+=== object-made-into-an-unset-variable
+class K { has $.a; has $.b }; my $t; for ^300 -> $i { $t = K.new(a => $i, b => 2) }; say $t.a + $t.b;
+=== object-made-into-an-unset-variable-while
+class K { has $.a }; my $t; my $n = 0; while $n < 300 { $t = K.new(a => $n); $n++ }; say $t.a, ' ', $n;
+=== object-made-into-an-unset-variable-c-loop
+class K { has $.a }; my $t; loop (my $n = 0; $n < 300; $n++) { $t = K.new(a => $n) }; say $t.a, ' ', $n;
+=== object-made-once
+class K { has $.a }; my $t; for ^1 -> $i { $t = K.new(a => $i) }; say $t.a; my $u; for ^0 -> $i { $u = K.new(a => $i) }; say $u.defined;
+=== object-made-and-left
+class K { has $.a }; my $t; for ^300 -> $i { $t = K.new(a => $i); last if $i == 9 }; say $t.a;
+=== object-first-and-last-phasers
+class K { has $.a }; my $t; for ^5 -> $i { FIRST say 'first'; LAST say 'last'; $t = K.new(a => $i) }; say $t.a;
+=== private-method-only-the-subclass-has
+class A { method m($a) { $a } }; class B is A { method !p($a) { $a + 1 }; method n($a) { self!p($a) + self.m($a) } }; my $k = B.new; my $t = 0; for ^300 -> $i { $t += $k.n($i) }; say $t;
+=== private-method-same-name-three-levels
+class A { method !p() { 1 }; method a() { self!p } }; class B is A { method !p() { 20 }; method b() { self!p } }; class C is B { method !p() { 300 }; method c() { self!p } }; my $k = C.new; my $t = 0; for ^300 -> $i { $t += $k.a + $k.b + $k.c }; say $t;
+=== private-method-answers-an-object
+class K { has $.x; method !next($a) { K.new(x => $!x + $a) }; method m($a) { self!next($a) } }; my $k = K.new(x => 0); for ^300 -> $i { $k = $k.m($i) }; say $k.x;
+=== sub-rw-divides
+sub f(Str $s, $a is rw) { $a = $a / 2 }; my $s = "x"; my $n = 1024; for ^5 -> $i { f($s, $n) }; say $n.raku;
+=== sub-rw-overflows
+sub f(Str $s, $a is rw) { $a = $a * 3 }; my $s = "x"; my $n = 1; for ^60 -> $i { f($s, $n) }; say $n;
+=== sub-rw-if
+sub f(Str $s, $a is rw, $i) { if $i %% 3 { $a = $a + $s.chars } else { $a = $a + 100 } }; my $s = "xyz"; my $n = 0; for ^300 -> $i { f($s, $n, $i) }; say $n;
+=== sub-rw-native-overflow
+use nqp; sub f(str $s, int $a is rw --> Nil) { $a = $a * 3 }; my str $s = "x"; my int $n = 1; my int $i = 0; while $i < 45 { f($s, $n); $i = $i + 1 }; say $n;
+=== sub-parameter-is-read-only
+sub f(Str $s, $a) { $a = 5 }; my $s = "x"; my $n = 1; try { for ^300 -> $i { f($s, $n) } }; say $n; say $! ?? 'died' !! 'lived';
+=== sub-with-a-dynamic-variable
+my $*D = 4; sub f(Str $s) { $s.chars + $*D }; my $s = "ab"; my $t = 0; for ^300 -> $i { $t += f($s) }; say $t;
+=== sub-shadows-the-callers-name
+sub f(Str $n) { my $t = $n.chars; $t + 1 }; my $s = "abc"; my $t = 10; for ^300 -> $i { $t = $t + f($s) }; say $t;
+=== sub-redefined-in-an-inner-scope
+sub f(Str $s) { 1 }; my $s = "abc"; my $t = 0; { my sub f(Str $s) { 1000 }; for ^300 -> $i { $t += f($s) } }; for ^300 -> $i { $t += f($s) }; say $t;
+=== multi-method-added-between-loops
+class K { multi method m($a) { 1 } }; my $k = K.new; my $t = 0; for ^2 -> $r { for ^300 -> $i { $t += $k.m($i) }; if $r == 0 { K.^add_multi_method('m', my multi method m(Int $a) { 50 }) } }; say $t > 299;
+=== native-str-variable-reassigned
+use nqp; my str $s = "ab"; sub f(str $t) { nqp::chars($t) }; my int $n = 0; my $t = 0; while $n < 300 { $t = $t + f($s); $s = $s ~ "c" if $n %% 50; $n = $n + 1 }; say $t; say $s;
+=== sub-throws-in-the-loop
+sub f(Str $s, $a) { $a div ($a - 7) }; my $s = "x"; my $t = 0; try { for ^300 -> $i { $t += f($s, $i) } }; say $t; say $! ?? $!.^name !! 'lived';
+=== method-body-unset-variable-then-int
+my $x; for ^300 -> $i { $x = $i * 2 }; say $x; my $y; my $n = 0; while $n < 300 { $y = $n ~ "a"; $n++ }; say $y;
+=== string-kept-while-it-grows
+my $s = ""; my $k = ""; my $n = 0; for ^60000 -> $i { $k = $s; $s ~= "abcde"; $n++ }; say $s.chars, " ", $k.chars, " ", $n;
+=== string-grown-then-kept
+my $s = ""; my $k; my $n = 0; for ^60000 -> $i { $s ~= "abcde"; $k = $s; $n++ }; say $s.chars, " ", $k.chars, " ", $n;
+=== long-string-handed-to-a-method
+class K { method m($s) { $s.chars } }; my $k = K.new; my $s = "abcdefgh" x 10000; my $t = 0; for ^3000 -> $i { $t += $k.m($s) }; say $t;
+=== nqp-operand-a-later-one-steps
+use nqp; my int $p = 0; my $t = 0; my int $i = 0; while $i < 300 { $t = $t + ($p + nqp::add_i(++$p, 1)); $i = $i + 1 }; say $t;
+=== nqp-argument-a-later-one-steps
+use nqp; my int $p = 0; my $t = 0; my int $i = 0; while $i < 300 { $t = $t + nqp::add_i($p, nqp::mul_i(++$p, 2)); $i = $i + 1 }; say $t;

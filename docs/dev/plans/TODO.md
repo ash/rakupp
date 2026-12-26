@@ -124,6 +124,8 @@ The same items grouped by theme, with a complexity estimate for each:
   parent (where `private-rw-link` and `private-stash` also segfault), so the
   private-slot work is not what they find. They hit the sites `ub-torn-values`
   hits, which is why that program has been skipped under TSan since August.
+  The 13th, `private-hyper-for`, joined them on 2026-12-24: its `hyper for`
+  ran on one thread up to v5.12.0 and runs on several now.
   `%tsan-parallel-reads` in `t/stress/run.raku` tolerates their reports and
   still fails a case when a store held no lock (f13d2620 fixed the two
   races of that kind: the relaxed `liveWorkers_` gate and `Promise.status`).
@@ -282,17 +284,21 @@ The same items grouped by theme, with a complexity estimate for each:
   task), the re-read's 13 PPBUG and 11 LAX cases (FIX-LIST.md's last
   section), and the SHARED threads, still to download. The rest of R10's
   LAX list stays open.
-- [ ] **A hyphenated array name in a regex is refused** (found 2026-11-29
-  against Rakudo 2026.11, on a clean build of ed20744b):
-  `my @same-site = <Lax Strict>; say so "Lax" ~~ / @same-site /` dies at
-  compile time with "Unrecognized regex metacharacter - (must be quoted to
-  match literally)", where Rakudo prints `True`; the same inside a `token`.
-  `Cro::HTTP::Cookie` no longer loads because of it (its line 58,
-  `token cookie-av:sym<samesite> { :i 'SameSite=' @same-site-opts }`), and
-  `use Cro::HTTP::Router` goes with it. Not bisected: 89ae59a3 (an unquoted
-  symbol is refused in every regex) is the likely cause. Not probed: the
-  siblings, a hyphen or an apostrophe in `$name`, `%name`, `&name`,
-  `<$name>`, `<@name>` and `$<name>`.
+- [ ] **A token declared inside a regex is not found by it** (found
+  2026-12-25 against Rakudo 2026.11, by RakuLaws' S05-modifier/cases):
+  `my regex num { :my token SIGN { <[+-]> }; <SIGN>? \d+ }; say '+12' ~~ &num`
+  prints `False`, where Rakudo prints the match. The declaration runs when
+  the match comes to it, and `<SIGN>` was looked up before. It was a parse
+  error until v6.0.0.
+- [ ] **`--exe` does not check a program's calls before it runs** (found
+  2026-12-25): `say 1; say foo(1)` is refused by the interpreter before it
+  starts, as in Rakudo, and compiles without a word; the binary prints 1 and
+  then dies. `checkUndeclaredCalls` needs the program's imports, which only a
+  run has. `type-before-declaration` on the compiled siblings' lists is this.
+- [ ] **`--exe` does not embed a module that only a block uses** (found
+  2026-12-25): `try { use M; f }; say $!.message`, built with `-I lib` and
+  run without it, prints `Could not find M in: lib`. A `use` at the top of
+  the file is embedded.
 - [ ] **`.raku` and `.gist` of a RakuAST node print only the class name**
   (found 2026-11-29 against Rakudo 2026.11):
   `say q{'abc'.rindex(<a b>, 1)}.AST` prints `RakuAST::StatementList.new`
@@ -1020,8 +1026,8 @@ with its tag, after the release run is green.
   cannot see a module we broke** (found 2026-11-29): `t/run.raku` skips a
   regression case when `use Module` exits non-zero. That is right when the
   module is not installed and wrong when it is installed and has stopped
-  parsing: `cro-live-server` is skipped today for the second reason (the
-  hyphenated array name in a regex, section 2), and the run stays green.
+  parsing: `cro-live-server` was skipped for the second reason until v6.0.0 (a
+  hyphenated array name in a regex did not parse), and the run stayed green.
   Next: tell "Could not find … in:" from any other failure of the probe, and
   fail on the other.
 - [ ] **`--sandbox`**: [SANDBOX-PLAN.md](SANDBOX-PLAN.md), 2026-10-08. S0–S2

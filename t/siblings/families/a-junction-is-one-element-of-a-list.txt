@@ -1,0 +1,23 @@
+# `sub f(*@a) { @a.elems }; f(1|2)` was 2: the slurpy took the junction for a list
+# and bound its parts. A junction is one value, and one element, wherever values
+# are collected into a list or a list is flattened.
+=== a-slurpy
+sub a(*@a) { @a.elems }; say a(1|2); say a(1|2, 3); my $j = 1|2; say a($j); sub k(*@a) { @a.raku }; say k(1|2, (3, 4|5))
+=== the-other-slurpies
+sub b(**@a) { @a.elems }; say b(1|2); sub c(+@a) { @a.elems }; say c(1|2); sub d(+a) { a.elems }; say d(1|2); sub e($x, *@a) { @a.elems }; say e(0, 1|2)
+=== a-block-and-a-method
+my &h = -> *@a { @a.elems }; say h(1|2); class C { method m(*@a) { @a.elems }; multi method n(*@a) { @a.elems }; multi method n(Str $a) { 's' } }; say C.m(1|2); say C.n(1|2)
+=== a-multi
+multi f(*@a) { @a.elems }; multi f(Str $s) { 's' }; say f(1|2); multi g(Int $x, *@r) { @r.elems }; multi g(Str $x) { 's' }; say g(1, 3|4)
+=== the-implicit-one
+sub q1 { @_.elems }; say q1(1|2); sub q2 { @_[0].raku ~ @_.elems }; say q2(1|2, [3,4])
+=== it-still-works-there
+sub y(*@a) { so @a[0] == 2 }; say y(1|2); say y(3|4)
+=== flat
+say flat(1|2, 3).elems; say flat((1, 2&3)).raku; say (1, 2&3).flat.raku; say (1, (2, 3|4)).flat.raku; say [1|2, 3].flat.raku; say (flat 1|2).raku; say flat([1, 2|3], 4).elems
+=== flatmap
+say (1|2, (3, 4)).flatmap({ $_ }).raku
+=== an-array-store
+my @v = 1|2; say @v.raku; my @w = 1|2, 3; say @w.elems; my @x; @x = 1|2; say @x.elems; my @s = |(1|2, 3); say @s.elems
+=== push-and-its-siblings
+my @t; @t.unshift(1|2); @t.prepend(3|4); say @t.raku; @t.splice(0, 1, 5|6); say @t.raku; append @t, 7|8; push @t, 9|0; say @t.raku

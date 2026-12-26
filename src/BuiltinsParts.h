@@ -512,6 +512,7 @@ static inline Value rtBMath1(Interpreter& I, const Value& v, const char* name, d
 // textual, matching Rakudo's $*CWD — symlinks stay as the program spelled them
 // (the real chdir has already validated the target), `.` and `..` collapse.
 std::string logicalJoin(const std::string& base, const std::string& p);
+std::string chdirJoin(const std::string& base, const std::string& p);
 
 // True if a line was read; false at EOF. `echoed` says whether the terminal
 // showed the keystrokes, which decides who has to supply the newline.

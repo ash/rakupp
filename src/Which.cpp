@@ -124,7 +124,9 @@ bool whichIsObjAt(const Value& v) {
            (v.isNumeric() && (v.hashKind == "Instant" || v.hashKind == "Duration")) ||
            v.t == VT::Code || v.t == VT::Match || (v.t == VT::Object && !userWhichIsValue(v));
 }
+// (a container is never the key or the identity: what it holds is)
 std::string whichOf(const Value& v) {
+    if (Value held; proxyHeld(v, held)) return whichOf(held);
     auto ratPart = [](const Value& r) {
         if (r.ratN() && r.ratD()) return r.ratN()->toString() + "/" + r.ratD()->toString();
         return r.toStr();
@@ -237,7 +239,7 @@ std::string whichOf(const Value& v) {
                                   if (e.t == VT::Pair && e.namedArg)
                                       named.push_back(":" + e.s + "(" +
                                                       (e.pairVal() ? whichOf(*e.pairVal()) : "") + ")");
-                                  else pos += "(" + whichOf(e) + ")";
+                                  else pos += (e.hashKind == "Proxy" ? "(Scalar|" : "(") + whichOf(e) + ")";   // (`\($a)` holds the container, `\(42)` the value)
                               }
                               std::sort(named.begin(), named.end());
                               for (auto& nm : named) pos += nm;
@@ -296,6 +298,7 @@ std::string strElemKey(std::string s) {
     return kElemMark + ("Str|" + s);
 }
 std::string baggyKeyStr(const Value& v) {
+    if (Value held; proxyHeld(v, held)) return baggyKeyStr(held);
     if (plainStrElem(v)) return strElemKey(v.s.copyText());
     // (what whichOf says of a machine Int, without the strings it builds)
     if (v.t == VT::Int && v.pk_ == PK::None && !v.x_ && v.hashKind.empty() && !v.natBits()) {
@@ -311,6 +314,7 @@ std::string pairElemKey(const Value& p) {
 // The element to keep beside its weight: null when the key is the element's
 // own text, as a plain Str's is.
 std::shared_ptr<Value> baggyKey(const Value& v) {
+    if (Value held; proxyHeld(v, held)) return baggyKey(held);
     if (plainStrElem(v) && (v.s.empty() || v.s.copyText()[0] != kElemMark)) return nullptr;
     auto cell = std::make_shared<Value>(v);
     cell->itemized = false;   // (the element, not the variable it came in)

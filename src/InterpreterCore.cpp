@@ -2383,11 +2383,13 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             // a body of plain Int / Str arithmetic runs as a loop kernel
             // (IntKernel.cpp), as a `for` over a Range does
             if (!col && bareCond && tryLoopKernel(s, std::string(), 0, 0)) return Value::nil();
+            bool again = !col && bareCond && loopKernelWaits(s);   // …or the rest of it, after one iteration
             // --cnp (CNP-PLAN.md). Everything below is unreachable without the
             // flag: jit::on() is a plain bool that is false in every default
             // run, so the loop pays one never-taken branch per iteration.
             jit::LoopGuard __jg(jit::on() ? jit::siteFor(s) : nullptr);
             for (;;) {
+                if (again && !firstIter) { again = false; if (tryLoopKernel(s, std::string(), 0, 0)) break; }
                 if (__jg.site) {
                     // A while loop keeps its whole state in variables, so the
                     // top of an iteration — before the condition — is a valid
@@ -2514,6 +2516,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 if (ls->init) eval(ls->init.get());
                 // …and so, from here, does a C-style loop (see WhileStmt)
                 if (!col && tryLoopKernel(s, std::string(), 0, 0)) { tctx().cur = saved; return Value::nil(); }
+                bool again = !col && loopKernelWaits(s);
                 bool firstIter = true;
                 std::shared_ptr<Env> scope; ScopeLetGo letGo{scope}; // reused across iterations unless captured
                 const bool flatB = flatLoopBody(ls->body.get());
@@ -2523,6 +2526,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 // variables it declared are bound as slots instead.
                 jit::LoopGuard __jg(jit::on() ? jit::siteFor(s) : nullptr);
                 for (;;) {
+                    if (again && !firstIter) { again = false; if (tryLoopKernel(s, std::string(), 0, 0)) break; }
                     if (__jg.site) {
                         if (jit::runIfReady(__jg.site, *this, tctx().cur.get())) break;
                         if (!jit::tick(__jg.site)) __jg.drop();
@@ -2860,6 +2864,38 @@ struct ForViewResync {
 static bool ownElements(const Value& v, const Value& raw) {
     return v.t == VT::Array && v.arr() && !v.isList && !v.ext() && !raw.itemized && !isJunction(v);
 }
+// A Seq that lands in an `@` name is the List it caches into (bindAtParam).
+static void seqAsItsList(Interpreter& I, Value& v, const std::string& name) {
+    static const Param plain;
+    if (!name.empty() && name[0] == '@' && v.t == VT::Array && v.isList && v.s == "Seq") I.bindAtParam(plain, v);
+}
+Value rtSeqAsList(Interpreter& I, Value v) { seqAsItsList(I, v, "@"); return v; }
+Interpreter* rtCbInterp() { return g_cbInterp; }
+// A subscript of a JUNCTION: a junction of each eigenstate's, `[*]`, `[1..*]`,
+// `[*-1]` and `<a b>` giving its slice; a LIST of positions is a list of
+// junctions, one a position. (Compiled code's too: rtIndexGet.)
+Value junctionSubscript(Interpreter& I, const Value& base, const Value& key, bool isHash) {
+    const bool list = key.t == VT::Array && !isJunction(key);
+    if (list && !isHash) {
+        Value each = Value::array(); each.isList = true;
+        for (auto& k : *key.arr()) each.arr()->push_back(junctionSubscript(I, base, k, false));
+        return each;
+    }
+    const bool one = !list && key.t != VT::Whatever && key.t != VT::Range && key.t != VT::Code;
+    Value out = Value::array(); out.setEnumName(base.enumName());
+    for (auto& el : *base.arr())
+        out.arr()->push_back(one ? I.methodCall(el, isHash ? "AT-KEY" : "AT-POS", ValueList{key}) : rtIndexGet(el, key, isHash));
+    return out;
+}
+// An `@` or `%` loop variable binds the array or hash ITSELF, not the item
+// container it came in: `for %h.kv -> $k, @rows` then iterates @rows' elements,
+// as a sub's `@rows` would. A Seq is the List it caches into (bindAtParam), so
+// the body may read it as often as it likes.
+static void loopListItself(Interpreter& I, Value& v, const std::string& name) {
+    if (name.empty() || (name[0] != '@' && name[0] != '%') || (v.t != VT::Array && v.t != VT::Hash)) return;
+    v.itemized = false;
+    seqAsItsList(I, v, name);
+}
 static bool atVar(const Expr* e) {
     return e->kind == NK::VarExpr && !static_cast<const VarExpr*>(e)->name.empty() && static_cast<const VarExpr*>(e)->name[0] == '@';
 }
@@ -3023,7 +3059,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     scope->define(fs->vars[0], std::move(k));
                     if (fs->varTraits.size() > 1 && (fs->varTraits[1] & ForStmt::VT_RW))
                         scope->define(fs->vars[1], Value::cellHolder(pv.pairValS()));
-                    else { Value v = *pv.pairVal(); v.readonly = true; scope->define(fs->vars[1], std::move(v)); }
+                    else { Value v = *pv.pairVal(); v.readonly = true; loopListItself(*this, v, fs->vars[1]); scope->define(fs->vars[1], std::move(v)); }
                     runLoopBody(fs->body.get(), scope, fs->label, true, true, col);
                     return forResult();
                 }
@@ -3056,7 +3092,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             const Value kvGuard = src->ofType().empty() && !src->elemDefault() ? Value::any()
                                 : elemAliasGuard(*src, false, containerNameOf(le, '@'));
             auto bindVar = [&](Env* sc, size_t k, Value v) {
-                if (!isRwVar(k)) v.readonly = true;
+                if (!isRwVar(k)) { v.readonly = true; loopListItself(*this, v, fs->vars[k]); }
                 else if (!kvMode || k == 1) nativeElemTag(natT, v);
                 sc->define(fs->vars[k], std::move(v));
             };
@@ -3293,7 +3329,18 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             auto arr = lv.arrS();
             const size_t n0 = arr->size();
             Value was;
-            for (size_t i = 0; pick ? pick->has(i) : reversed ? i < n0 : i < arr->size(); i++) {
+            // An `@` name may hold a list still being read (`my @a = lazy 1..3`, an
+            // `@v` parameter given a Seq): its elements are pulled as the loop walks
+            // off those there, as the block form's growTo does.
+            const auto lzst = lv.ext() && !pick && !reversed && arr == lv.arrS() && !isMultiDimShaped(lv)
+                                  ? std::static_pointer_cast<LazySeqState>(lv.ext()) : std::shared_ptr<LazySeqState>();
+            const bool live = lzst && lzst->walkedLive(), wantsLast = live && (loopPhaserMask(fs->body.get()) & 2);
+            auto growTo = [&](size_t want) -> bool {   // true = element `want` exists
+                while (live && arr->size() <= want && !lzst->exhausted)
+                    if (!lzst->appendNext(*arr)) lzst->exhausted = true;
+                return want < arr->size();
+            };
+            for (size_t i = 0; pick ? pick->has(i) : reversed ? i < n0 : growTo(i); i++) {
                 const size_t pi = pick ? pick->second[i] : reversed ? n0 - 1 - i : i;
                 {   // P3 no-crash contract: the element COPY takes the
                     // container's stripe (same key as the push/mutator
@@ -3309,7 +3356,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     if (takes == 2) { nativeElemTag(backNat, topic); was = topic; }
                 }
                 bool cont = runLoopBody(fs->body.get(), env, fs->label, i == 0, pick ? !pick->more &&
-                                        i + 1 == pick->second.size() : i + 1 == (reversed ? n0 : arr->size()), col);
+                                        i + 1 == pick->second.size() : live ? wantsLast && !growTo(i + 1) : i + 1 == (reversed ? n0 : arr->size()), col);
                 if (const Value* now = takes == 2 ? stored(was, pi) : nullptr) {
                     ParStripe es(*this, arr.get());
                     if (pi < arr->size()) (*arr)[pi] = *now;
@@ -3580,11 +3627,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         if (!nm.empty() && ((nm[0] == '$' && (arrayElemSrc || nm != "$_")) ||
                             (arrayElemSrc && (ascii::isalpha((unsigned char)nm[0]) || nm[0] == '_'))))
             itemizeScalar(v);
-        // …and an `@` or `%` parameter binds the array or hash ITSELF,
-        // not the item container it came in: `for %h.kv -> $k, @rows`
-        // then iterates @rows' elements, as a sub's `@rows` would
-        if (!nm.empty() && (nm[0] == '@' || nm[0] == '%') && (v.t == VT::Array || v.t == VT::Hash))
-            v.itemized = false;
+        loopListItself(*this, v, nm);
         // `$` only, as bindParams does: `-> @inner` binds the array
         // ITSELF, and `.push` through it mutates the object rather than
         // assigning to the container, so it stays legal.
@@ -3689,6 +3732,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             // whose ends are machine integers (one that carries its endpoint
             // objects, a BigInt among them, is not walked by lo/hi alone)
             if (!col && !listv.ext() && !listv.big() && tryLoopKernel(fs, var, lo, hi)) return forResult();
+            const bool again = !col && !listv.ext() && !listv.big() && loopKernelWaits(fs);
             // Flat body (see flatLoopBody): one scope, ONE topic map
             // node, overwritten in place — no clear and no re-emplace
             // per iteration. A closure capturing the scope bumps
@@ -3721,6 +3765,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             // exists to remove.
             std::shared_ptr<Env> kframe;
             for (k = lo; k <= hi; k++) {
+                if (again && k == lo + 1 && tryLoopKernel(fs, var, k, hi)) return forResult();   // (as in WhileStmt)
                 if (__jg.site && jit::isReady(__jg.site)) {
                     if (!kframe) {
                         kframe = makeSlabShared<Env>();
@@ -3943,7 +3988,10 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         // positions grep keeps (grepArrayView), found here, where the grep
         // itself is still unread — and stays so
         auto grepView = liveLazy && aliasVars ? grepArrayView(fs->list.get()) : nullptr;
-        if (listv.t == VT::Array && listv.arr() && (!liveLazy || grepView)) {
+        // …and so are a lazy ARRAY's (`my @a = lazy 1..3; $_ *= 2 for @a`), which
+        // keeps what the walk pulls: growTo, below
+        const bool lazyOwn = liveLazy && aliasVars && !listv.isList && atVar(fs->list.get());
+        if (listv.t == VT::Array && listv.arr() && (!liveLazy || grepView || lazyOwn)) {
             auto arr = listv.arrS(); // share, don't copy the elements
             // `$_` is rw-aliased to the elements when the source is a mutable
             // `@`-variable, so `for @a { $_ *= 10 }` writes back into @a.
@@ -5375,6 +5423,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 if (!p.coerce && !p.type.empty()) dv = coerceViaSubset(dv, p.type);
                 if (p.coerce && !p.type.empty())
                     coerceParam(p, dv); // `IO:D() :$cwd = $*CWD` coerces the DEFAULT too, as an argument is
+                seqAsItsList(*this, dv, p.name);   // (`:@a = SEQ`: the List of it, as an argument)
                 valueOnly(p, dv, false);
                 env->define(slotName(p, pidx), dv);
                 if (!p.captureName.empty())
@@ -5547,6 +5596,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             // …and a coercion type coerces it as it would an argument (`IO() $f = 'x'`
             // is an IO::Path, so a `where *.f` sees one); coerceParam checks the source type
             if (p.coerce && !p.type.empty() && p.sigil == '$') coerceParam(p, dv);
+            seqAsItsList(*this, dv, p.name);   // `@a = SEQ` holds the List of it, as an argument would
             valueOnly(p, dv, false);
             env->define(slotName(p, pidx), std::move(dv));
         } else {
@@ -6903,6 +6953,12 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         // down already knew the type relation; only the bind did not.)
         if (p->sigil == '$' && (p->type.empty() || p->type == "Any") &&
             !p->coerce && !p->subSig && !p->litVal && isJunction(pos[i])) return -1;
+        // …nor to an `@`, `%` or `&` parameter, nor to a type its array of
+        // eigenstates happens to pass for (Positional, Iterable, List, Array,
+        // Cool): `multi f(@n)` beside `multi f(Int $n)` died on `f(1|2)`.
+        if (RAKUPP_UNLIKELY(pos[i].t == VT::Array && !pos[i].enumName().empty()) && isJunction(pos[i]) &&
+            (p->sigil != '$' || (!p->type.empty() && p->type != "Mu" && p->type != "Junction" &&
+                                 !p->coerce && typeMatchesArg(pos[i], p->type)))) return -1;
         if (p->litVal) { // literal parameter: arg must equal the literal
             if (assume) {   // (an outcome the dispatch cache knows)
                 if (!((assume->bits >> assume->next++) & 1) || !literalKindFits(*p, pos[i])) return -1;
@@ -7058,7 +7114,9 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             // (return-type dispatch logged as a gap).
             // (a Regex is a Callable too: `rak(/ pattern /, :paths(…))` binds
             // `&pattern` in rak's multis)
-            if (pos[i].t != VT::Code && pos[i].t != VT::Regex && !isCallableTypeObj(pos[i])) return -1;
+            // (…and so is whatever else does Callable: a Format, an object of a class that does it)
+            if (pos[i].t != VT::Code && pos[i].t != VT::Regex && !isCallableTypeObj(pos[i]) &&
+                (!isDefined(pos[i]) || !typeOrSubsetMatches(pos[i], "Callable"))) return -1;
             // …and that implied Callable is a NOMINAL type: narrower than `Any:D
             // $obj`, whose smiley weighs only against another Any. Cro::RPC::JSON's
             // `json-rpc(&block, …)` lost a block to its `json-rpc(Any:D $obj, …)`
@@ -7140,12 +7198,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
         else if ((p->sigil == '@' || p->sigil == '%') &&
                  (p->type.empty() || p->type == "Any" || p->type == "Mu")) {
             const Value& av = pos[i];
-            bool ok = p->sigil == '@'
-                          ? (typeMatchesArg(av, "Positional") || av.t == VT::Range ||
-                             (av.t == VT::Type && (av.s == "Positional" || av.s == "Array" || av.s == "List")))
-                          : (typeMatchesArg(av, "Associative") || av.t == VT::Pair ||   // a Pair is Associative
-                             (av.t == VT::Type && (av.s == "Associative" || av.s == "Hash" || av.s == "Map")));
-            if (!ok) return -1;
+            if (!rtSigilFits(av, p->sigil)) return -1;
             // Outranks a coercion parameter, which scores 2 by accepting anything
             // convertible: `read(@paths)` must beat `read(IO() $path)` for a list.
             score += 6;
@@ -8496,8 +8549,15 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
         !tcx.pendingArgWriter && !tcx.noAutothread && !tcx.loopPhaserCtl && !tcx.forceRoutineFrame &&
         (!tcx.rwInvocantExpr || unlent || lentDeclined(tcx, codeVal)) && !loopBody && staticEnvs_.empty()) {
         Callable& pc = *codeVal.code();
-        if (pc.ci().isMultiDispatcher && !pc.ci().isMethod)
+        if (pc.ci().isMultiDispatcher && !pc.ci().isMethod) {
+            Value kv;   // (a multi of Ints that compiles whole, as a sub's kernel below)
+            if (pc.ci().intKernel.state.load(std::memory_order_relaxed) != 0 && tryIntKernel(pc, args, tcx.callDepth, kv)) {
+                t_fatalTry = false;
+                tcx.valContained = false;
+                return kv;
+            }
             return dispatchMultiSub(codeVal, std::move(args), rwArgs, /*lane=*/true);
+        }
         // A body of closed integer arithmetic runs as an integer kernel
         // (IntKernel.cpp), from the first call: the kernel's own shape test
         // is static, so it needs nothing a first call settles. Its arguments
@@ -8606,6 +8666,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
                 seen++;
             }
             if (p && (p->type == "Mu" || p->type == "Junction" || p->slurpy || paramNativeKind(*p) != NatKind::None)) continue;
+            if (!p) continue;   // (one too many, or the implicit `*@_` holds it)
             // a subset OF Mu takes the junction whole too: its `where` sees it
             if (p && !p->type.empty()) {
                 std::string t = p->type; int guard = 0;
@@ -11338,7 +11399,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 // (`$.method = $m.uc` with `has RequestMethod $.method is rw`
                 // must throw on a value outside the subset — HTTP::Request)
                 tcx.lastLvalueAttrType.clear();
-                tcx.lastLvalueAttrWhere = nullptr;
+                tcx.lastLvalueAttrWhere = tcx.lastLvalueAttrDefault = nullptr;
                 tcx.lastLvalueAttr = nullptr;
                 if (ve->name[0] == '$' && selfp->obj()->cls) {
                     // (`$!x` where two classes declare it: the declaration its own class makes)
@@ -11349,7 +11410,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                                 if (at.sigil == '$') tcx.lastLvalueAttr = &at;
                                 if (at.sigil == '$' && (nominalDeclType(at.type) || isNativeTypeName(at.type)))
                                     tcx.lastLvalueAttrType = at.type;
-                                if (at.sigil == '$') tcx.lastLvalueAttrWhere = at.where;
+                                if (at.sigil == '$') { tcx.lastLvalueAttrWhere = at.where; tcx.lastLvalueAttrDefault = at.defaultTrait; tcx.lastLvalueAttrCls = selfp->obj()->cls.get(); }
                                 goto selfAttrTypeDone;
                             }
                 }
@@ -11482,6 +11543,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             curPkgEnv_ && curPkgEnv_->packageFrame) {
             const std::string key = rawNm.substr(0, 1) + rawNm.substr(6);
             if (Value* p = curPkgEnv_->local(key)) return p;
+            if (key[0] != '&') if (Value* p = ourWriteSlot(key)) return p;   // `$OUR::x = …`'s slot: the frame publishes only the variables it declares
             return &curPkgEnv_->define(key, Value::any());
         }
         // `$CALLER::_++` / `CALLER::<$x> = …` write the CALLER's variable, in
@@ -12559,7 +12621,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                         if (target->sigil == '$') {
                             if (nominalDeclType(target->type))
                                 tcx.lastLvalueAttrType = target->type;
-                            tcx.lastLvalueAttrWhere = target->where;
+                            tcx.lastLvalueAttrWhere = target->where; tcx.lastLvalueAttrCls = d->obj()->cls.get();
                             tcx.lastLvalueAttr = target;
                         }
                         return &d->obj()->attrs[to];
@@ -13012,6 +13074,8 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
     if (RAKUPP_UNLIKELY(ratnum::recording) && ratnum::enter(a)) return ratnum::store(*this, a, sink);   // --rat=check
     // `$b := $b` binds a name to the container it already has: nothing
     // changes (an alias of an element made a Proxy of itself: X::Recursion)
+    if (opEq(a->op, ":=") && a->target && a->target->kind == NK::VarExpr)
+        if (auto* tv = static_cast<VarExpr*>(a->target.get()); tv->name.size() > 2 && tv->name[0] == '$' && tv->name[1] == '!') shareNamedAttr(tv);
     if (opEq(a->op, ":=") && a->target && a->target->kind == NK::VarExpr && a->value && a->value->kind == NK::VarExpr) {
         auto* tv = static_cast<VarExpr*>(a->target.get());
         if (!tv->declare && tv->name.size() > 1 && tv->name[0] == '$' &&
@@ -14930,6 +14994,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         }
         if (invE) {
             Value* bp = lvalue(invE);
+            // a name bound to a typed variable holds a Proxy over it (`Str $s is rw`):
+            // the text it reads is spliced, and stored back through it
+            Value* through = nullptr; Value throughText;
+            if (bp && bp->t == VT::Hash && bp->hashKind == "Proxy") { through = bp; throughText = deproxy(*bp); bp = &throughText; }
             // an allomorph edits its STRING face, and is a plain Str after
             // (`<42>.substr-rw(0, 1) = "3"` leaves "32", a Str — as Rakudo)
             // (…and any Cool number the same way: `<42+0i>` is a Complex)
@@ -14993,6 +15061,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 size_t b0 = byteAt(from), b1 = byteAt(from + len);
                 bp->s = bp->s.substr(0, b0) + rhs.toStr() + bp->s.substr(b1);
                 if (mixinSlot) *mixinSlot = spliceStr(*mixinSlot, 0, -1, *bp);
+                if (through) storeThrough(*through, throughText);
                 rwWriteThrough(invE);
                 return sink ? Value::any() : rhs;
             }
@@ -16481,6 +16550,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 else if (rhs.t == VT::Object && rhs.obj() && rhs.obj()->cls &&
                          rhs.obj()->cls->findMethod("pairs")) {
                     Value ps = methodCall(const_cast<Value&>(rhs), "pairs", ValueList{});
+                    forceLazy(ps);   // (Hash::Agnostic's `.pairs` is a `.map`, which has read nothing yet)
                     if (ps.t == VT::Array && ps.arr())
                         for (auto& p : *ps.arr()) sargs.push_back(p);
                     else
@@ -16568,7 +16638,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             tctx().lastLvalueAttrWhere) {
             const void* w = tctx().lastLvalueAttrWhere;
             tctx().lastLvalueAttrWhere = nullptr;
-            if (!attrWhereOk(w, rhs))
+            if (!attrWhereOk(w, rhs, tctx().lastLvalueAttrCls))
                 throwTypedV("X::TypeCheck::Assignment", {{"got", rhs}},
                             "Type check failed in assignment" + attrTarget() +
                             "; expected <anon> but got " + gotRepr(rhs));
@@ -16727,13 +16797,16 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                                 "Type check failed in binding; " + out);
                 }
             }
-            hashStore(*lv, rhs, opEq(a->op, "="), targetName('%'));   // (InterpreterCalls.cpp, beside arrayStore)
             // `my %h is Map = …` — the initialiser is the only fill a Map
-            // takes; from here on it is immutable (a re-assignment dies)
-            if (opEq(a->op, "=") && a->target->kind == NK::VarExpr && lv->t == VT::Hash) {
-                auto* tv = static_cast<VarExpr*>(a->target.get());
-                if (tv->declare && tv->d().containerIs == "Map") lv->hashKind = "Map";
-            }
+            // takes; from here on it is immutable (a re-assignment dies). Its
+            // values are no containers: the list in `w => <a b>` stays a list
+            // (`@.w` filled from `%h<w>` has two items), as Map.new keeps it
+            const bool newMap = opEq(a->op, "=") && a->target->kind == NK::VarExpr && lv->t == VT::Hash &&
+                static_cast<VarExpr*>(a->target.get())->declare && static_cast<VarExpr*>(a->target.get())->d().containerIs == "Map";
+            Value made = newMap ? methodCall(Value::typeObj("Map"), "new", ValueList{rhs}) : Value::any();
+            if (made.t == VT::Hash && made.hash()) lv->setHash(made.hashS());
+            else hashStore(*lv, rhs, opEq(a->op, "="), targetName('%'));   // (InterpreterCalls.cpp, beside arrayStore)
+            if (newMap) lv->hashKind = "Map";
         }
         else if (rhs.t == VT::Nil && opEq(a->op, "=") && a->target->kind == NK::Index) {
             // Storing Nil into an ELEMENT restores that element's default, the
@@ -17463,6 +17536,19 @@ Value setCoerceOne(const std::string& op, const Value& v) {
     SetReps reps; auto w = setWeights(v, tier, reps);
     return setWrap(w, tier, keepsFlavour && isMutableQuantHash(v), reps);
 }
+// What an untyped `@`, `%` or `&` parameter takes: the interpreter's candidates
+// and a compiled dispatcher's guards ask the same question.
+bool rtSigilFits(const Value& av, char sigil) {
+    if (isJunction(av)) return false;
+    if (sigil == '@')
+        return typeMatchesArg(av, "Positional") || av.t == VT::Range ||
+               (av.t == VT::Type && (av.s == "Positional" || av.s == "Array" || av.s == "List"));
+    if (sigil == '%')
+        return typeMatchesArg(av, "Associative") || av.t == VT::Pair ||   // a Pair is Associative
+               (av.t == VT::Type && (av.s == "Associative" || av.s == "Hash" || av.s == "Map"));
+    return sigil != '&' || rtTypeMatch(av, "Callable");
+}
+
 bool isJunction(const Value& v) {
     return v.t == VT::Array && (v.enumName() == "any" || v.enumName() == "all" || v.enumName() == "one" || v.enumName() == "none");
 }
@@ -21156,8 +21242,11 @@ Value Interpreter::junctionMatcher(const std::string& op, const Value& lTopic, c
 // `$s.subst-mutate(…)` on the invocant's slot: substitutes IN PLACE and
 // answers the Match. The MethodCall eval and --exe's compiled call share it.
 Value Interpreter::substMutate(Value* lv, ValueList sargs) {
+    // (a name bound to a typed variable — `Str $s is rw`, `$r := $x` — holds a
+    // Proxy of it: the text is read and stored through that)
+    const Value held = deproxy(*lv);
     // an object's own method: `class A { method subst-mutate($x) {…} }`
-    if (lv->t == VT::Object) return methodCall(*lv, "subst-mutate", std::move(sargs));
+    if (held.t == VT::Object) return methodCall(held, "subst-mutate", std::move(sargs));
     // the adverbs are NAMED, wherever they are written: `:g` or a
     // slipped `|(nth => 1..3)` may come before the pattern
     ValueList posArgs, adv;
@@ -21175,10 +21264,10 @@ Value Interpreter::substMutate(Value* lv, ValueList sargs) {
     else if (!posArgs.empty()) { pat = posArgs[0].toStr(); literal = true; }
     Value replArg = posArgs.size() > 1 ? posArgs[1] : Value::str("");
     long nsub = 0; Value mres;
-    std::string out = substSelect(lv->toStr(), pat, &replArg, adv, nsub, literal, nullptr, &mres);
+    std::string out = substSelect(held.toStr(), pat, &replArg, adv, nsub, literal, nullptr, &mres);
     // nothing matched, nothing changed: the container keeps what
     // it held (an Int stays an Int, as in Rakudo)
-    if (nsub) raceW(lv) = Value::str(out);
+    if (nsub) storeThrough(*lv, Value::str(out));
     return mres;
 }
 
@@ -23477,8 +23566,9 @@ Value Interpreter::evalBinary(Binary* b) {
         !reverseWordOp(op) && tctx().cur) {
         size_t i = 0; while (i < op.size() && op[i] == 'R') i++;
         if (i < op.size() && tctx().cur->find("&infix:<" + op.substr(i) + ">")) {
+            if (i % 2) { Value r = eval(b->rhs.get()), l = eval(b->lhs.get()); return applyBinOp(op.substr(i), r, l); }
             Value l = eval(b->lhs.get()), r = eval(b->rhs.get());
-            return (i % 2) ? applyBinOp(op.substr(i), r, l) : applyBinOp(op.substr(i), l, r);
+            return applyBinOp(op.substr(i), l, r);
         }
     }
     if (op.size() > 1 && op[0] == 'R' && (!ascii::isalnum((unsigned char)op[1]) || reverseWordOp(op))) {
@@ -23501,8 +23591,10 @@ Value Interpreter::evalBinary(Binary* b) {
         if (kThunking.count(base))
             return swap ? shortCircuitOp(base, b->rhs.get(), b->lhs.get())
                         : shortCircuitOp(base, b->lhs.get(), b->rhs.get());
+        // (…and the right side runs first: `a() R- b()` is `b() - a()`)
+        if (swap) { Value r = eval(b->rhs.get()), l = eval(b->lhs.get()); return applyBinOp(base, r, l); }
         Value l = eval(b->lhs.get()), r = eval(b->rhs.get());
-        return swap ? applyBinOp(base, r, l) : applyBinOp(base, l, r);
+        return applyBinOp(base, l, r);
     }
   armCat:
     if (opEq(op, "~")) {
@@ -25554,7 +25646,7 @@ Value Interpreter::evalUnary(Unary* u) {
                     if (has) {
                         Value bv = *bp;                 // methodCall may invalidate bp
                         Value k = eval(ix->index.get());
-                        Value old = methodCall(bv, gm, ValueList{k});
+                        Value old = deproxy(methodCall(bv, gm, ValueList{k}));   // (what a Proxy holds now: the store changes it)
                         Value nv = old.t == VT::Bool ? Value::boolean(opEq(u->op, "++"))
                                  : old.t == VT::Str  ? (opEq(u->op, "++") ? Value::str(strSucc(old.s)) : old)
                                  : applyArith(opEq(u->op, "++") ? "+" : "-",
@@ -26251,6 +26343,10 @@ Value Interpreter::evalCall(Call* c) {
         if (v.t == VT::Array) v.b = true;   // .is-lazy
         return v;
     }
+    // what is called is found before its arguments run: `g()(t())` calls `g`
+    // first. (A plain variable is read after them, below.)
+    const bool calleeFirst = c->callee && (c->callee->kind == NK::Call || c->callee->kind == NK::MethodCall || c->callee->kind == NK::Index) && !c->args.empty();
+    Value called; if (calleeFirst) called = eval(c->callee.get());
     ValueList args = [&] { RaceQuiet rq(special && (c->name == "cas" || c->name.rfind("atomic-", 0) == 0)); return evalArgs(c->args); }();
     // Whatever-curry over USER-DEFINED infixes: `* quack 5` / `5 quack *` /
     // `* quack *` build a WhateverCode, exactly like built-in binaries
@@ -26350,12 +26446,13 @@ Value Interpreter::evalCall(Call* c) {
             if (!cu->operand && (opEq(cu->op, "next") || opEq(cu->op, "last") || opEq(cu->op, "redo")))
                 loopControlWith(opEq(cu->op, "next") ? 1 : opEq(cu->op, "last") ? 2 : 3, evalArgs(c->args));
         }
-        Value f = eval(c->callee.get());
+        Value f = calleeFirst ? std::move(called) : eval(c->callee.get());
         // `&*chdir(…)` — PROCESS's chdir, which moves the process as well as
         // $*CWD; the built-in chdir already does both
         if (!isDefined(f) && c->callee->kind == NK::VarExpr &&
             static_cast<VarExpr*>(c->callee.get())->name == "&*chdir" && !tctx().cur->find("&*chdir")) {
             ValueList args = evalArgs(c->args);
+            if (!args.empty() && args[0].t == VT::Str && args[0].s.empty()) methodCall(args[0], "IO", ValueList{});   // (it dies on '')
             return builtins_["chdir"](*this, args);
         }
         // `&name(…)` where `&name` was never declared is an UNDECLARED ROUTINE,
@@ -26954,6 +27051,7 @@ Value Interpreter::evalIndex(Index* idx) {
             else if (base.t == VT::Range) walk(base);
             else {
                 Value l = methodCall(base, "list", ValueList{});
+                forceLazy(l);
                 if (l.t == VT::Array && l.arr()) for (auto& e : *l.arr()) out.arr()->push_back(e);
             }
             return out;
@@ -27146,7 +27244,8 @@ Value Interpreter::evalIndex(Index* idx) {
             // a plain, fully materialised Array: no lazy/extended state, no
             // Failure or other kinded value, nothing with its own AT-POS
             if (bp->t == VT::Array && bp->arr() && !bp->ext() && bp->hashKind.empty() &&
-                !bp->elemDefault()) { // `is default(v)` arrays take the general path (a hole answers v)
+                !bp->elemDefault() && // `is default(v)` arrays take the general path (a hole answers v)
+                !isJunction(*bp)) {   // …and a junction threads the subscript, below
                 long long i = idx->litIdx;
                 bool have = idx->fastShape == 2;
                 if (!have) {
@@ -27258,15 +27357,19 @@ Value Interpreter::evalIndex(Index* idx) {
                 // a Match's are its named captures under {}, positional ones under []
                 bool isM = node.t == VT::Match, mH = isM && idx->isHash;
                 Value dv = dimKey(de);
+                // (a Seq, or a list still being made, is read as far as this dim asks, and keeps what it gave)
+                if (node.t == VT::Array && !idx->isHash) { seqUse(node, SeqUse::Cache); readLazyForIndex(node, dv, false); }
                 if (dv.t == VT::Whatever) {
                     anyMulti = true;
                     if (node.t == VT::Array || (isM && !mH)) { if (node.arr()) for (auto& el : *node.arr()) walk(el, d + 1); }
                     else if (node.t == VT::Range) for (auto& el : node.flatten()) walk(el, d + 1);
-                    else if ((node.t == VT::Hash || mH) && node.hash()) for (auto& kv : *node.hash()) walk(kv.second, d + 1);
+                    else if ((idx->isHash && node.t == VT::Hash) || mH) { if (node.hash()) for (auto& kv : *node.hash()) walk(kv.second, d + 1); }
+                    else if (!idx->isHash) walk(node, d + 1);   // (`(1, 2)[*;*]`: a value is a list of itself)
                     return;
                 }
                 // a Callable dim resolves against this level (arrays: called with elems)
                 if (dv.t == VT::Code && dv.code()) {
+                    if (!sixE()) anyMulti = true;   // (`@a[*-1;0]` answers a list, as a slice does; in 6.e the element)
                     if (node.t == VT::Array && node.arr())
                         dv = whateverPos(dv, (long long)node.arr()->size());
                     else dv = callCallable(dv, ValueList{node});
@@ -27292,12 +27395,13 @@ Value Interpreter::evalIndex(Index* idx) {
                         long long i = k.toInt(), n = (long long)node.arr()->size();
                         if (i < 0) { walk(negIndexFailure(i), d + 1); continue; }
                         shapedBoundsCheck(shape, d, i);
-                        walk(i < n ? (*node.arr())[i] : Value::any(), d + 1);
+                        walk(i < n ? (*node.arr())[i] : node.isList ? Value::nil() : Value::any(), d + 1);   // (a List has no containers)
                     }
                     else if (node.t == VT::Hash && node.hash()) {
                         auto it = node.hash()->find(k.toStr());
                         walk(it != node.hash()->end() ? it->second : Value::any(), d + 1);
                     }
+                    else if (node.t == VT::Range) walk(rtIndexGet(node, k, false), d + 1);
                     // Indexing a SCALAR element again is the element itself —
                     // a non-Iterable is a one-item list, so `@a[0;0]` on
                     // `my @a = 1, 2` is 1, not Any (sheet LA-19).
@@ -27403,14 +27507,12 @@ Value Interpreter::evalIndex(Index* idx) {
     // A Junction BASE autothreads the subscript (Rakudo): `@rows.all.<age> > 30`
     // is a junction of the per-row lookups. Each eigenstate goes through the
     // AT-KEY/AT-POS protocol, so user classes with their own AT-KEY (JSONL's
-    // Line) thread the same as plain Hashes. Adverbed/slice subscripts on a
-    // junction stay unsupported rather than half-threaded.
+    // Line) thread the same as plain Hashes. `[*]`, `[1..*]`, `[*-1]` and
+    // `<a b>` thread whole, each eigenstate giving its slice; a LIST of positions
+    // (`[0, 1]`) is a list of junctions, one a position. An adverb is not threaded.
     if (isJunction(base) && idx->index && idx->adverb.empty()) {
         Value iv = subscriptKey(idx->index.get());
-        Value out = Value::array(); out.setEnumName(base.enumName());
-        for (auto& el : *base.arr())
-            out.arr()->push_back(methodCall(el, idx->isHash ? "AT-KEY" : "AT-POS", ValueList{iv}));
-        return out;
+        return junctionSubscript(*this, base, iv, idx->isHash);
     }
     // IO::Path::Parts is Positional AS WELL AS Associative: `$parts<volume>` is the
     // string, `$parts[0]` the volume PAIR, and `$parts[]` all three in DECLARATION
@@ -29706,6 +29808,7 @@ struct RatLitParts {
                 if ((opEq(n, "Format") || opEq(n, "Formatter") || opEq(n, "Formatter::Syntax")) && !sixE())
                     throw RakuError{Value::typeObj("X::Undeclared::Symbols"),
                                     "Undeclared name '" + n + "' (it arrived with 6.e)"};
+                if (Value member; !known && enumMemberThrough(n, member)) return member;
                 if (!known) {
                     // Known PARSE gaps stay lenient: constructs the parser does
                     // not yet understand leak their keyword as a bare term, and
@@ -30443,7 +30546,8 @@ Value Interpreter::eval(Expr* e) {
                 if (v.t == VT::Array) { for (auto& x : *v.arr()) items.arr()->push_back(x); }
                 // `{ a => 1, %more }` — a hash operand spreads its pairs into the literal
                 // (but NOT a typed/kind hash — Set/Bag/Map keep their identity as a value)
-                else if (v.t == VT::Hash && v.hash() && v.hashKind.empty()) { for (auto& kv : *v.hash()) items.arr()->push_back(Value::pair(kv.first, kv.second)); }
+                // (an OBJECT hash's under the Str of each key: this composes a plain one)
+                else if (v.t == VT::Hash && v.hash() && v.hashKind.empty()) { if (v.objKeyed) { Value h = Value::makeHash(); mergeHash(h, v); v = h; } for (auto& kv : *v.hash()) items.arr()->push_back(Value::pair(kv.first, kv.second)); }
                 else items.arr()->push_back(v);
             }
             return coerceHash(items, /*store=*/true);   // `%(1, 2, 3)` is the odd-number error
@@ -30973,6 +31077,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
                 if (sit != it->second->end()) return sit->second;
             }
         }
+        if (Value member; enumMemberThrough(nm, member)) return member;   // `E::<Member>` of an imported enum
         return Value::any(); // an unset slot is undefined, not an error
     }
     // An ATTRIBUTE (`$!x`, `@.y`) is answered here, ahead of the hundred-odd

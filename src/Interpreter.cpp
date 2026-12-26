@@ -324,6 +324,7 @@ bool exprNamesContainer(const Expr* e) {
 // Str key simply does not find an Int one, so `%h<1>:exists` is False.
 // The payload index for one key of an object hash. See hashSubKey below.
 std::string objHashIndex(const Value& k) {
+    if (Value held; proxyHeld(k, held)) return objHashIndex(held);
     if (k.t == VT::Type) return "(" + k.s + ")";
     if (k.t == VT::Array && !k.enumType().empty() && k.enumName().empty())
         return "(" + std::string(k.enumType().str()) + ")";
@@ -1612,6 +1613,7 @@ Value rtNativeNeg(const Value& v) {
 // compiled arithmetic on one is: the warning prefixNumeric gives would name
 // "line 0", since compiled code carries no line.
 Value rtNegSlow(Interpreter& I, const Value& v) {
+    if (v.t == VT::Hash && v.hashKind == "Failure") return I.methodCall(v, "Numeric", ValueList{});   // (NaN once handled, else it throws)
     if (v.t == VT::Any || v.t == VT::Type || v.t == VT::Nil) return applyArith("-", Value::integer(0), v);
     if (isJunction(v)) {
         Value out = Value::array(); out.setEnumName(v.enumName());
@@ -1630,6 +1632,7 @@ Value rtPlus(Interpreter& I, const Value& v) {
         if (v.t == VT::Num) return Value::number(v.n);
     }
     if (v.t == VT::Any || v.t == VT::Type || v.t == VT::Nil) return applyArith("+", Value::integer(0), v);
+    if (v.t == VT::Hash && v.hashKind == "Failure") return I.methodCall(v, "Numeric", ValueList{});
     if (isJunction(v)) {
         Value out = Value::array(); out.setEnumName(v.enumName());
         for (auto& e : *v.arr()) out.arr()->push_back(I.prefixNumeric("+", e));
@@ -3299,6 +3302,8 @@ Value rtRangeVal(const Value& from, const Value& toIn, bool exFrom, bool exTo) {
     // `'A'..∞` is `'A'..*`: a string range with no top
     Value to = toIn;
     if (from.t == VT::Str && to.t == VT::Num && std::isinf(to.n) && to.n > 0) to.t = VT::Whatever;
+    // …and `10**20..Inf` is `10**20..*`, whose start the integer fields do not hold
+    if (from.t == VT::Int && (from.big() || rangeRunawayZone(from.i)) && to.t == VT::Num && std::isinf(to.n) && to.n > 0) to = Value::whatever();
     if (from.t == VT::Str && to.t == VT::Str) {
         if (u8CpLen(from.s) == 1 && u8CpLen(to.s) == 1) {
             Value rr = Value::range(u8FirstCp(from.s), u8FirstCp(to.s), exFrom, exTo);
@@ -3397,6 +3402,7 @@ Value rtRangeVal(const Value& from, const Value& toIn, bool exFrom, bool exTo) {
 Value rtSliceFrom(const Value& base, long long from, bool exFrom) {
     Value out = Value::array(); out.isList = true;
     if (from < 0) return out;
+    if (g_cbInterp && isJunction(base)) return junctionSubscript(*g_cbInterp, base, Value::range(from, INT64_MAX, exFrom, false), false);
     if (base.t == VT::Array && base.arr() && !base.ext()) {   // (a lazy one is read as far as it goes, below)
         long long n = (long long)base.arr()->size();
         for (long long i = from + (exFrom ? 1 : 0); i < n; i++) out.arr()->push_back((*base.arr())[i]);
@@ -3535,6 +3541,24 @@ bool rtMutName(const std::string& n) {
 // $b unbound. The same tally and wording: a Pair passed positionally counts
 // toward the too-few test, a named one toward neither; `words` is whether a
 // real slurpy makes the expectation "at least N".
+// The named arguments of a compiled routine, as the interpreter's binder and
+// refuseUnknownNamed judge them: a required one first, then a name nobody takes.
+void rtNamesFail(const ValueList& a, const char* takes, const char* must) {
+    auto passed = [&](std::string_view k) {
+        return std::any_of(a.begin(), a.end(), [&](const Value& v) { return v.t == VT::Pair && v.namedArg && v.s.str() == k; });
+    };
+    for (std::string_view m(must); !m.empty();) {   // `name=key,key,;`
+        const size_t eq = m.find('='), end = m.find(';');
+        bool got = false;
+        for (std::string_view ks = m.substr(eq + 1, end - eq - 1); !ks.empty() && !got; ks.remove_prefix(ks.find(',') + 1))
+            got = passed(ks.substr(0, ks.find(',')));
+        if (!got) throw RakuError{Value::typeObj("X::AdHoc"), "Required named parameter '" + std::string(m.substr(0, eq)) + "' not passed"};
+        m.remove_prefix(end + 1);
+    }
+    for (auto& v : a)
+        if (v.t == VT::Pair && v.namedArg && !std::strstr(takes, ("," + std::string(v.s.str()) + ",").c_str()))
+            throw RakuError{Value::typeObj("X::AdHoc"), "Unexpected named argument '" + std::string(v.s.str()) + "' passed"};
+}
 void rtArityFail(const ValueList& a, int req, int max, bool unbounded, bool words) {
     int posStrict = 0, pairish = 0;
     for (auto& v : a) { if (v.t == VT::Pair && v.namedArg) continue; if (v.t == VT::Pair) pairish++; else posStrict++; }
@@ -3856,6 +3880,7 @@ Value Interpreter::rtNameTerm(const std::string& n) {
     // (`G.parse($s, :actions(A))` in a native routine): built now, as the
     // NameTerm eval builds it — the stub type object had no methods
     if (!classes_.count(n)) materializePendingType(n);
+    if (Value member; enumMemberThrough(n, member)) return member;
     return Value::typeObj(n);
 }
 // A site of a core type name the program binds nowhere (Codegen::stableNameTerm)
@@ -4455,7 +4480,7 @@ void Interpreter::runDestroyChain(const PRef<ObjectData>& od) {
 // Slip to splice, a lazy tail, shape, or a shared buffer takes the copying
 // path, whose semantics stay authoritative.
 Value rtArrayVal(Value&& v) {
-    if (v.t == VT::Nil || v.pk_ == PK::Packed || holdsSlip(v)) return rtArrayVal(static_cast<const Value&>(v));
+    if (v.t == VT::Nil || v.pk_ == PK::Packed || holdsSlip(v) || isJunction(v)) return rtArrayVal(static_cast<const Value&>(v));   // (a junction is one element)
     return coerceArrayTake(v, false, /*storeNil=*/true);   // (its buffer, when nothing else holds it)
 }
 bool isNativeScalarName(const std::string& t) {
@@ -4505,7 +4530,7 @@ static Value coerceArrayAs(const Value& v, bool nativeTarget, bool storeNil, boo
         Value r = Value::array(v.blobList()); r.isList = false; return r;
     }
     if (v.t == VT::Array) {
-        if (v.itemized) { // an itemized Array is ONE element: `my @row = @m[0]` is [[...],]
+        if (v.itemized || isJunction(v)) { // an itemized Array is ONE element: `my @row = @m[0]` is [[...],] (a junction too)
             Value r = Value::array(); r.arr()->push_back(v); return r;
         }
         if (v.ext()) { // a lazy seq stays lazy; a finite gather does not
@@ -4637,6 +4662,41 @@ static void itemizeHashValues(Value& h) {
             e.itemized = true;
     }
 }
+// The Str a key is in a plain hash: an object's own `.Str`, and a type object's
+// is the empty one
+static std::string plainKeyText(const Value& k) {
+    std::string own;
+    if (g_userStr && g_userStr(k, own)) return own;
+    return k.t == VT::Any || k.t == VT::Type ? std::string() : k.toStr();
+}
+// A pair that came out of an object hash has the identity of its key for `s`
+std::string pairKeyText(const Value& p) {
+    if (p.hasPairKey() && std::string_view(p.s.str()).find_first_of("|(<") != std::string_view::npos) {   // (every identity has one)
+        const Value k = p.pairKeyV();
+        if (k.t == VT::Object || (k.t != VT::Str && p.s == objHashIndex(k))) return plainKeyText(k);
+    }
+    return p.s.copyText();
+}
+// …and its value has the key beside it, which a plain hash would answer from `.keys`
+Value pairPlainValue(const Value& p) {
+    Value v = p.pairVal() ? *p.pairVal() : Value::any();
+    if (v.t != VT::Pair && v.hasPairKey()) v.pairKeyRawM().reset();
+    return v;
+}
+// `from`'s entries go into `plain`, a hash whose keys are Strs. An OBJECT hash's
+// (`my %o{Any}`) are stored under the identity of the key, "Int|0", with the
+// key beside the value; they go in under the key's Str.
+void mergeHash(Value& plain, const Value& from) {
+    if (!from.hash()) return;
+    auto& to = *plain.hash();
+    for (auto& kv : *from.hash()) {
+        if (!from.objKeyed) { to[kv.first] = kv.second; continue; }
+        Value val = kv.second;
+        std::string k = plainKeyText(hashEntryKey(from, kv.first, val));   // (the hash or the value remembers it)
+        val.pairKeyRawM().reset();
+        to[k] = std::move(val);
+    }
+}
 Value coerceHash(const Value& v, bool store, bool objKeyed) {
     forceLazy(v);   // `my %h = gather { take … }`: the gather's pairs
     // a CAPTURE's hash is its NAMED part only: `%(\( (:a(2)) ))` is empty
@@ -4661,14 +4721,7 @@ Value coerceHash(const Value& v, bool store, bool objKeyed) {
             }
             // an OBJECT hash stored into a plain one: its keys become Strs
             // (`my %n = %obj-hash` — Rakudo stringifies them)
-            else if (store && v.objKeyed && !objKeyed) {
-                for (auto& kv : *v.hash()) {
-                    Value val = kv.second;
-                    std::string k = val.hasPairKey() ? val.nonStrKey().toStr() : kv.first;
-                    val.pairKeyRawM().reset();
-                    (*h.hash())[k] = std::move(val);
-                }
-            }
+            else if (store && v.objKeyed && !objKeyed) mergeHash(h, v);
             else {
                 *h.hash() = *v.hash();
                 if (store) for (auto& kv : *h.hash()) decontCopied(kv.second);
@@ -4700,7 +4753,7 @@ Value coerceHash(const Value& v, bool store, bool objKeyed) {
     };
     for (size_t i = 0; i < items.size(); i++) {
         if (items[i].t == VT::Pair) {
-            Value pv = items[i].pairVal() ? *items[i].pairVal() : Value::any();
+            Value pv = pairPlainValue(items[i]);
             const std::shared_ptr<Value> pk = items[i].pairKeyShared();
             // a JUNCTION key autothreads: `'W'|'W*' => X` stores X under BOTH
             // 'W' and 'W*', as Rakudo does when a Junction is assigned as a key
@@ -4716,23 +4769,15 @@ Value coerceHash(const Value& v, bool store, bool objKeyed) {
             // remembers the key's own spelling)
             Value realK = pk ? *pk : Value::str(items[i].s);
             if (objKeyed) pv.setPairKey(realK);
-            (*h.hash())[keyStr(realK, items[i].s)] = pv;
+            (*h.hash())[objKeyed ? objHashIndex(realK) : pairKeyText(items[i])] = pv;
         } else if (items[i].t == VT::Hash && items[i].hash() &&
                    (items[i].hashKind.empty() || items[i].hashKind == "Map") && !items[i].itemized) {
             // a plain (non-itemized) Hash or Map in the list MERGES its pairs (a
             // Set or a Bag stays one item, its Str the key, as in Rakudo)
             // (`%( $<authority>.ast, path => … )` in Cro::Uri) — it is not a key.
             // An ITEMIZED $hashitem stays whole (S02 assigning-refs).
-            for (auto& kv : *items[i].hash()) {
-                // (an OBJECT hash's entries go in under their keys' Str form)
-                if (items[i].objKeyed && !objKeyed) {
-                    Value val = kv.second;
-                    std::string k = val.hasPairKey() ? val.nonStrKey().toStr() : kv.first;
-                    val.pairKeyRawM().reset();
-                    (*h.hash())[k] = std::move(val);
-                }
-                else (*h.hash())[kv.first] = kv.second;
-            }
+            if (!objKeyed) mergeHash(h, items[i]);
+            else for (auto& kv : *items[i].hash()) (*h.hash())[kv.first] = kv.second;
         } else if (i + 1 < items.size()) {
             // flat k,v pairing — an OBJECT hash keys type objects by "(Name)"
             // here too (`my %type2allo{Any} = Int, IntStr, …` in roast's val.t)
@@ -7397,22 +7442,26 @@ const std::vector<std::string>& rakuRepoPrefixes() {
     // site and vendor stores:
     //   /usr/local/Cellar/rakudo/<ver>/share/perl6/…      Homebrew (Intel)
     //   /opt/homebrew/Cellar/rakudo/<ver>/share/perl6/…   Homebrew (arm64)
-    //   ~/.rakubrew/versions/<ver>/install/share/perl6/…  rakubrew (issue #21)
-    // rakubrew nests an extra `install/` level, which is why its stores are named
-    // separately rather than folded into the Cellar loop.
+    //   ~/.rakubrew/versions/<ver>/install/share/perl6/…  rakubrew, built there
+    //   ~/.rakubrew/versions/<ver>/share/perl6/…          rakubrew, without the install/ level
+    // Only a store that exists is listed: a version has one rakubrew layout or the other.
     std::vector<std::pair<std::string, std::string>> roots = {
         {"/usr/local/Cellar/rakudo", "/share/perl6/"},
         {"/opt/homebrew/Cellar/rakudo", "/share/perl6/"},
     };
     if (std::string home = platHomeDir(); !home.empty())
-        roots.push_back({home + "/.rakubrew/versions", "/install/share/perl6/"});
+        for (const char* tail : {"/install/share/perl6/", "/share/perl6/"})
+            roots.push_back({home + "/.rakubrew/versions", tail});
     for (auto& [root, tail] : roots) {
         if (DIR* d = opendir(root.c_str())) {
             while (struct dirent* e = readdir(d)) {
                 std::string v = e->d_name;
                 if (v == "." || v == "..") continue;
-                repos.push_back(root + "/" + v + tail + "site");
-                repos.push_back(root + "/" + v + tail + "vendor");
+                for (const char* kind : {"site", "vendor"}) {
+                    const std::string store = root + "/" + v + tail + kind;
+                    struct ::stat st;
+                    if (::stat(store.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) repos.push_back(store);
+                }
             }
             closedir(d);
         }

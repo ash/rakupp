@@ -35,6 +35,9 @@ use Digest::Native;
 
 my constant REPO    = 'ash/rakupp';
 my constant RECEIPT = 'rakupp-install.json';
+my constant ONE-LINER = $*DISTRO.is-win
+    ?? 'irm https://raku.online/install-windows.ps1 | iex'
+    !! 'curl -fsSL https://raku.online/install.sh | sh';
 
 # Every archive a release publishes. The receipt names one of these, and an
 # entry that is NOT one of them -- the receipt an `--archive` install leaves
@@ -124,6 +127,12 @@ sub foreign-advice(IO::Path $prefix, IO::Path $exe) {
     return "Homebrew installed this one.\n    brew upgrade rakupp"
         if $p.contains('/Cellar/') || $p.contains('/homebrew/') || $p.contains('/linuxbrew/');
 
+    # The wizard's uninstaller: Add/Remove Programs knows this install, and the
+    # version it lists there is the wizard's to change.
+    return "The setup wizard installed this one; run the new release's:\n"
+         ~ "    https://github.com/{REPO}/releases/latest/download/rakupp-setup-windows-x64.exe"
+        if $*DISTRO.is-win && $prefix.add('unins000.exe').e;
+
     # A build tree, not an install: the binary sits beside its own CMake cache.
     for $exe.parent, $exe.parent.parent -> $d {
         return "This is a build tree, not an install.\n    git pull && cmake --build {$d.basename}"
@@ -195,15 +204,44 @@ sub fetch(Str $url, IO::Path $to --> Nil) {
     die "download failed: $url\n    {$err.trim}" unless $p.exitcode == 0 && $to.e;
 }
 
+# The archive did not come. When GitHub answers and says there is no such file,
+# that is worth a better sentence than curl's: a release can be missing one
+# platform's archive, and nothing on this machine is wrong or has changed.
+sub there-is(Str $url --> Bool) {
+    my $p = run 'curl', '-fsSIL', '--proto', '=https', '--max-time', '30',
+                '-o', ($*DISTRO.is-win ?? 'NUL' !! '/dev/null'), $url, :out, :err;
+    $p.out.slurp(:close);
+    $p.err.slurp(:close);
+    return $p.exitcode == 0;
+}
+
+sub why-no-archive(Str $url, Str $tag, Str $asset, Str $current --> Str) {
+    my $releases = "https://github.com/{REPO}/releases";
+    return Str if !there-is($releases) || there-is($url);
+    return "there is no release $tag. rakupp $current is still installed.\n"
+         ~ "    The releases are listed at $releases"
+        unless there-is("$releases/tag/$tag");
+    return "$tag has no $asset.\n"
+         ~ "    It may still be on its way. rakupp $current is still installed;\n"
+         ~ "    try again later.";
+}
+
 sub unpack(IO::Path $archive, IO::Path $into --> Nil) {
     $into.mkdir;
     # bsdtar reads a zip as happily as a tarball, and Windows has shipped it as
     # tar.exe since 1803 — so one command covers both assets. -z only for the
     # tarball: a GNU tar old enough to need the flag is also one that will not
     # be handed a zip.
+    # Windows' own by its full path: in Git Bash the first `tar` is GNU's, which
+    # reads no zip and takes the C: of a path for a host name.
+    my $tar = 'tar';
+    if $*DISTRO.is-win {
+        my $own = "{%*ENV<SystemRoot> // 'C:/Windows'}/System32/tar.exe".IO;
+        $tar = $own.absolute if $own.e;
+    }
     my @cmd = $archive.extension eq 'zip'
-        ?? ('tar', '-xf', $archive.absolute, '-C', $into.absolute)
-        !! ('tar', '-xzf', $archive.absolute, '-C', $into.absolute);
+        ?? ($tar, '-xf', $archive.absolute, '-C', $into.absolute)
+        !! ($tar, '-xzf', $archive.absolute, '-C', $into.absolute);
     my $p = run |@cmd, :out, :err;
     my $err = $p.err.slurp(:close);
     $p.out.slurp(:close);
@@ -243,10 +281,26 @@ sub move(IO::Path $from, IO::Path $to --> Bool) {
     return $ok;
 }
 
-sub swap(IO::Path $prefix, IO::Path $root --> IO::Path) {
-    my $aside = $prefix.add('.rakupp-old-' ~ $*PID);
+# What the swap moves: each entry of the payload, and bin/ file by file, what is
+# in it now as well as what is to come. Windows lets the running .exe be
+# renamed, but not a directory that holds it, so bin/ itself has to stay.
+sub swap-names(IO::Path $prefix, IO::Path $root --> List) {
+    my @names;
+    for $root.dir.map(*.basename).sort -> $n {
+        if $n eq 'bin' && $prefix.add($n).d {
+            my %in = ($root.add($n), $prefix.add($n)).map({ |.dir.map(*.basename) }).map({ $_ => True });
+            @names.append(%in.keys.sort.map({ "$n/$_" }));
+        }
+        else { @names.push($n) }
+    }
+    return @names.List;
+}
+
+sub there(IO::Path $p --> Bool) { so $p.e || $p.l }     # .e is False for a DANGLING link
+
+sub swap(IO::Path $prefix, IO::Path $root, IO::Path $aside, @names --> Nil) {
     $aside.mkdir;
-    my @names = $root.dir.map(*.basename).sort;
+    $aside.add('bin').mkdir if @names.first(*.starts-with('bin/'));
 
     # Two passes, not one interleaved: everything the new payload will replace
     # moves out first, then everything new moves in. That is what makes the
@@ -258,12 +312,13 @@ sub swap(IO::Path $prefix, IO::Path $root --> IO::Path) {
 
     for @names -> $n {
         my $live = $prefix.add($n);
-        next unless $live.e || $live.l;      # .e is False for a DANGLING link
+        next unless there($live);
         if move($live, $aside.add($n)) { @stashed.push($n) }
         else { $failed = "could not move {$live.absolute} aside"; last }
     }
     unless $failed {
         for @names -> $n {
+            next unless there($root.add($n));     # in the old bin/ only
             if move($root.add($n), $prefix.add($n)) { @placed.push($n) }
             else { $failed = "could not put {$prefix.add($n).absolute} in place"; last }
         }
@@ -274,9 +329,9 @@ sub swap(IO::Path $prefix, IO::Path $root --> IO::Path) {
         # and the staging tree back to a payload that can simply be discarded.
         move($prefix.add($_), $root.add($_))  for @placed.reverse;
         move($aside.add($_), $prefix.add($_)) for @stashed.reverse;
+        rmtree($aside);
         die "$failed; the install was left as it was";
     }
-    return $aside;
 }
 
 # Any .rakupp-old-* a previous run could not delete. On Windows the running
@@ -391,8 +446,10 @@ sub MAIN(
     # not a bug report: a backtrace through a tool they cannot edit, and did
     # not know was Raku, tells them nothing they can act on. The message is
     # what matters, and exit 1 is what a script reads.
+    my $stage;      # out here because `exit` below runs no LEAVE
     CATCH {
         default {
+            rmtree($stage);
             oops("rakupp upgrade: {.message}");
             exit 1;
         }
@@ -410,7 +467,7 @@ sub MAIN(
             // ("This rakupp was not installed by the rakupp installer, so there is\n"
               ~ "    no record of how to replace it. The one-liner sets up an install\n"
               ~ "    that `rakupp upgrade` can keep current:\n"
-              ~ "    curl -fsSL https://raku.online/install.sh | sh");
+              ~ "    {ONE-LINER}");
         note "rakupp $current at {$prefix.absolute}";
         note '';
         note $advice;
@@ -421,7 +478,7 @@ sub MAIN(
         note "rakupp $current at {$prefix.absolute}";
         note '';
         note 'That prefix is not writable by you. Re-run as its owner, or install';
-        note 'a copy of your own with:  curl -fsSL https://raku.online/install.sh | sh';
+        note "a copy of your own with:  {ONE-LINER}";
         exit 1;
     }
 
@@ -458,19 +515,24 @@ sub MAIN(
     die "no release archive for {$*KERNEL.name}/{$*KERNEL.hardware} — build from source instead"
         without $asset;
 
-    my $down = $version ?? "download/$tag" !! "latest/download";
-    my $url  = "https://github.com/{REPO}/releases/$down/$asset";
+    # From the tag it was told about, never from latest/download: that would ask
+    # GitHub a second time, and a release published in between would be
+    # installed under the name of the one before it.
+    my $url  = "https://github.com/{REPO}/releases/download/$tag/$asset";
 
     sweep-old($prefix);
 
-    my $stage = $prefix.add('.rakupp-upgrade');
+    $stage = $prefix.add('.rakupp-upgrade');
     rmtree($stage);
     $stage.mkdir;
     LEAVE rmtree($stage);
 
     step "downloading $url";
     my $archive = $stage.add($asset);
-    fetch($url, $archive);
+    unless try { fetch($url, $archive); True } {
+        my $why = $!.message;
+        die why-no-archive($url, $tag, $asset, $current) // $why;
+    }
 
     # The engine's own SHA-256 — no shasum, no sha256sum, no certutil, and so
     # nothing that can be missing on the machine being upgraded.
@@ -493,7 +555,9 @@ sub MAIN(
     # The second name, before the swap: an upgrade keeps what the install had.
     my $want-alias = ?($receipt<raku_symlink> // False);
 
-    my $aside = swap($prefix, $root);
+    my $aside = $prefix.add('.rakupp-old-' ~ $*PID);
+    my @names = swap-names($prefix, $root);
+    swap($prefix, $root, $aside, @names);
 
     # It has to RUN. A verified archive can still be the wrong architecture, and
     # a prefix that was replaced with something that does not start is the one
@@ -511,10 +575,10 @@ sub MAIN(
         # Put the previous install back. Every entry the swap moved aside is in
         # $aside; what is standing in the prefix now is the payload that does
         # not run, and it goes first or the rename has nowhere to land.
-        for $aside.dir -> $old {
-            my $live = $prefix.add($old.basename);
+        for @names -> $n {
+            my $live = $prefix.add($n);
             if $live.d && !$live.l { rmtree($live) } else { try $live.unlink }
-            move($old, $live);
+            move($aside.add($n), $live) if there($aside.add($n));
         }
         rmtree($aside);   # emptied by the loop above; do not leave it to be swept
         die "the new binary did not run (it answered [$answer]); the previous one is back in place";

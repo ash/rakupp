@@ -109,7 +109,11 @@ my %tsan-parallel-racy =
 # That is how the relaxed liveWorkers_ gate showed (f13d2620: the owner's
 # `$v = …` with no stripe, against the worker's locked store). The program
 # must still print PASS.
-my %tsan-parallel-reads = <bind eval eval-value for-rw map-seq nested-sub pair
+#
+# hyper-for joined 2026-12-24. Up to v5.12.0 a `hyper for` in a routine ran on
+# one thread, so the program was clean because it staged nothing. It runs on
+# several now, and reports the same reads as the others and no unlocked store.
+my %tsan-parallel-reads = <bind eval eval-value for-rw hyper-for map-seq nested-sub pair
                            rw-link rw-param start-capture stash take-rw>.map({
     "private-$_" => 'reads a slot before the stripe (the ub-torn-values sites)' });
 

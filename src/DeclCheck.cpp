@@ -561,14 +561,20 @@ struct Checker {
     }
 };
 
-bool identChar(char c) {
-    return ascii::isalnum((unsigned char)c) != 0 || c == '_' || c == '-' || c == '\'';
+// Is the place before `s[at]` inside a name? `-` and `'` join two parts of one
+// only when a letter follows them: `'&foo'` in quotes names `foo`.
+bool inName(std::string_view s, size_t at) {
+    if (!at || at >= s.size()) return false;
+    const auto word = [](char c) { return ascii::isalnum((unsigned char)c) || c == '_'; };
+    const auto joins = [&](size_t i) {
+        return (s[i] == '-' || s[i] == '\'') && i && word(s[i - 1]) && i + 1 < s.size() &&
+               (ascii::isalpha((unsigned char)s[i + 1]) || s[i + 1] == '_');
+    };
+    return (word(s[at - 1]) && (word(s[at]) || joins(at))) || joins(at - 1);
 }
 bool wordAt(const std::string& hay, const std::string& word) {
     for (size_t p = hay.find(word); p != std::string::npos; p = hay.find(word, p + 1)) {
-        if (p && identChar(hay[p - 1])) continue;
-        size_t e = p + word.size();
-        if (e < hay.size() && identChar(hay[e])) continue;
+        if (inName(hay, p) || inName(hay, p + word.size())) continue;
         return true;
     }
     return false;
@@ -579,7 +585,7 @@ bool wordAt(const std::string& hay, const std::string& word) {
 bool nameIn(const std::string& hay, const std::string& name) {
     for (size_t p = hay.find(name); p != std::string::npos; p = hay.find(name, p + 1)) {
         size_t e = p + name.size();
-        if (e >= hay.size() || !identChar(hay[e])) return true;
+        if (!inName(hay, e)) return true;
     }
     return false;
 }
@@ -590,7 +596,7 @@ bool nameIn(const std::string& hay, const std::string& name) {
 bool exportedIn(const std::string& hay, const std::string& name) {
     for (size_t p = hay.find(name); p != std::string::npos; p = hay.find(name, p + 1)) {
         size_t e = p + name.size();
-        if (e < hay.size() && identChar(hay[e])) continue;
+        if (inName(hay, e)) continue;
         size_t stop = hay.find_first_of(";={}", e);
         if (hay.substr(e, (stop == std::string::npos ? hay.size() : stop) - e).find("is export") != std::string::npos)
             return true;
@@ -619,7 +625,7 @@ bool textDeclares(const std::string& src, const std::string& name) {
     if (nameIn(src, "::" + bare)) return true;
     for (size_t p = src.find(name); p != std::string::npos; p = src.find(name, p + 1)) {
         size_t e = p + name.size();
-        if (e < src.size() && identChar(src[e])) continue;      // a longer name
+        if (inName(src, e)) continue;      // a longer name
         // What stands before it, back to the nearest statement or block
         // boundary — far enough to cover `my Int $x`, `sub f(Str $x where …`
         // and a signature that wrapped onto its own line. Comments are not
@@ -645,7 +651,7 @@ bool textDeclares(const std::string& src, const std::string& name) {
         };
         for (std::string_view kw : {"my", "our", "state", "has", "constant"})
             for (size_t k = pre.find(kw); k != std::string::npos; k = pre.find(kw, k + 1))
-                if ((!k || !identChar(pre[k - 1])) && (k + kw.size() == pre.size() || !identChar(pre[k + kw.size()])) &&
+                if (!inName(pre, k) && !inName(pre, k + kw.size()) &&
                     !assigns(std::string_view(pre).substr(k + kw.size())))
                     return true;
     }
@@ -681,14 +687,16 @@ bool clearedByImports(std::vector<UndeclaredVar>& cands,
         if (!rakuppFindModuleSource(mod, searchPath, path, src, sixE)) return false;
         // (an EXPORT:: package, written out by hand, exports what it holds)
         if (src.find("sub EXPORT") != std::string::npos || src.find("EXPORT::") != std::string::npos) return false;
-        // A `unit` package keeps its `our` names to itself; a file with NO
-        // package of its own declares them in GLOBAL, which the importer sees,
-        // so there any mention still clears the name
-        bool ownPackage = false;
-        for (const char* kw : {"unit module", "unit package", "unit class", "unit role", "unit grammar"})
-            if (wordAt(src, kw)) { ownPackage = true; break; }
+        // A `unit` package keeps its `our` names to itself; what stands before
+        // it, or in a file with NO package of its own, is declared in GLOBAL,
+        // which the importer sees, so there any mention still clears the name
+        size_t own = std::string::npos;
+        for (const char* kw : {"unit module", "unit package", "unit class", "unit role", "unit grammar", "unit monitor"})
+            for (size_t p = src.find(kw); p != std::string::npos && p < own; p = src.find(kw, p + 1))
+                if (!inName(src, p) && !inName(src, p + std::strlen(kw))) { own = p; break; }
+        const std::string before = src.substr(0, own);
         cands.erase(std::remove_if(cands.begin(), cands.end(),
-                                   [&](const UndeclaredVar& c) { return ownPackage ? exportedIn(src, c.name) : nameIn(src, c.name); }),
+                                   [&](const UndeclaredVar& c) { return nameIn(before, c.name) || (own != std::string::npos && exportedIn(src, c.name)); }),
                     cands.end());
         if (cands.empty()) return true;
     }
@@ -727,6 +735,9 @@ bool importsMaySupplyName(const std::set<std::string>& imports, const std::vecto
         std::string path, src;
         if (!rakuppFindModuleSource(mod, searchPath, path, src, sixE)) return true;
         if (src.find("sub EXPORT") != std::string::npos || wordAt(src, name) || spellsOperator(src, name)) return true;
+        // (an EXPORT:: package filled under computed names: `OUR::{"&$_"} := …`)
+        if (src.find("EXPORT::") != std::string::npos)
+            for (const char* fill : {"OUR::{", "OUR::.", ".WHO", "BIND-KEY"}) if (src.find(fill) != std::string::npos) return true;
         // an exported enum's COMPUTED members are named nowhere in its text (#297):
         // `enum Square is export (1..8 X[R~] "a".."h")` supplies `e1`
         for (size_t at = src.find("enum"); at != std::string::npos; at = src.find("enum", at + 4)) {

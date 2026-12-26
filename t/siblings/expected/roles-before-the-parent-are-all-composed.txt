@@ -1,0 +1,44 @@
+=== two-roles-then-parent
+| abp
+| (C P Any Mu)
+| (R2 R1)
+[exit 0]
+=== one-role-then-parent
+| ap
+| (C P Any Mu)
+[exit 0]
+=== parent-first
+| abp
+[exit 0]
+=== parent-between
+| abp
+[exit 0]
+=== own-method-wins
+| ownbp
+[exit 0]
+=== one-role-calls-the-other
+| mk
+| mk
+[exit 0]
+=== a-role-inside-the-class-s-name
+| nap
+[exit 0]
+=== required-method
+| zaa
+[exit 0]
+=== attributes
+| 34a
+[exit 0]
+=== a-parameterized-role
+| Intap
+[exit 0]
+=== a-role-doing-a-role
+| s1
+[exit 0]
+=== also
+| abp
+| abp
+[exit 0]
+=== multis-in-a-role
+| is
+[exit 0]

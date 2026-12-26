@@ -798,6 +798,10 @@ Value coerceArray(const Value& v, bool nativeTarget = false, bool storeNil = fal
 Value coerceArrayTake(Value& v, bool nativeTarget = false, bool storeNil = false);   // …taking a uniquely owned buffer
 Value coerceArrayBare(const Value& v, bool nativeTarget = false, bool storeNil = false);   // …for a List: no element is itemized
 Value coerceHash(const Value& v, bool store = false, bool objKeyed = false);
+Value pairPlainValue(const Value& pair);           // …and its value there
+std::string pairKeyText(const Value& pair);       // the Str a pair's key is in a plain hash (Interpreter.cpp)
+bool enumMemberThrough(const std::string& name, Value& out);   // `E::Member` by what E is here (InterpreterCalls.cpp)
+void mergeHash(Value& plain, const Value& from);   // `from`'s entries into a hash with Str keys (Interpreter.cpp)
 extern Interpreter* g_cbInterp;
 
 // the live interpreter's class registry, for free-function smartmatch on user
@@ -872,14 +876,26 @@ static inline std::string repoSpecDir(const std::string& entry) {
     if (entry.compare(0, 5, "file#") == 0) return entry.substr(5);
     return entry;
 }
-// The store prefixes one lookup consults: inst# entries from the search path
-// first (an explicit `use lib` / -I outranks the machine's defaults), then
-// the default repos (~/.raku, the Rakudo Cellar stores).
+// A plain directory entry that is itself an installation store (it holds the
+// three directories every CURI has) is one without the inst# too. It stays a
+// directory as well: ~/.raku may have a lib/ of its own. `file#` says "only a
+// directory", so it never gets here.
+static inline bool dirIsStore(const std::string& dir) {
+    for (const char* sub : {"/short", "/sources", "/dist"}) {
+        struct ::stat st;
+        if (::stat((dir + sub).c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return false;
+    }
+    return true;
+}
+// The store prefixes one lookup consults: the stores on the search path first
+// (an explicit `use lib` / -I / RAKULIB outranks the machine's defaults), then
+// the default repos (~/.raku, the Rakudo installs' stores).
 static inline std::vector<std::string> repoPrefixesFor(const std::vector<std::string>& searchPath) {
     std::vector<std::string> repos;
     std::string pre;
     for (auto& e : searchPath)
         if (repoSpecStore(e, pre)) repos.push_back(pre);
+        else if (e.compare(0, 5, "file#") != 0 && dirIsStore(e)) repos.push_back(e);
     for (auto& r : rakuRepoPrefixes()) repos.push_back(r);
     return repos;
 }

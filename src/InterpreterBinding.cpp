@@ -3858,6 +3858,7 @@ Value Interpreter::whateverKeySlice(const Value& base) {
 }
 
 Value Interpreter::idxW(const Value& base, Value key, bool isHash) {
+    if (RAKUPP_UNLIKELY(base.t == VT::Array && !base.enumName().empty()) && isJunction(base)) return junctionSubscript(*this, base, key, isHash);
     if (!isHash && base.t == VT::Array) seqUse(base, SeqUse::Cache); readLazyForIndex(base, key, isHash);
     // a `but`/`does` mixin over a Hash/Array delegates subscripting to the box
     if (base.t == VT::Object && base.obj() && base.obj()->hasBoxed)
@@ -4997,23 +4998,6 @@ Value* Interpreter::findDynamicLenient(const std::string& name) {
     return nullptr;
 }
 
-// Evaluate an attribute's `where {…}` constraint against a candidate value:
-// a Code is called with the value (and $_ bound), anything else smartmatches.
-bool Interpreter::attrWhereOk(const void* whereExpr, const Value& v) {
-    if (!whereExpr) return true;
-    auto env = makeSlabShared<Env>(); env->parent = tctx().cur;
-    env->define("$_", v);
-    auto saved = tctx().cur; tctx().cur = env;
-    bool ok = true;
-    try {
-        Value cv = eval(const_cast<Expr*>(static_cast<const Expr*>(whereExpr)));
-        if (cv.t == VT::Code && cv.code()) ok = boolify(callCallable(cv, ValueList{v}));
-        else ok = boolify(smartmatchValue("~~", v, cv));
-    } catch (...) { tctx().cur = saved; throw; }
-    tctx().cur = saved;
-    return ok;
-}
-
 Value& Interpreter::dynVarRef(const std::string& name) {
     if (name.size() == 14 && name == "$*RAT-OVERFLOW") ratnum::overflowNamed = true;   // compiled code names it (RatNum.h)
     if (isMagical(name)) return ownMagical(name);   // compiled code's `$!`, and an assignment to `$/`
@@ -5393,8 +5377,10 @@ Value rtUndefBoundIndex(const Value& base, const Value& key) {
         return g_cbInterp->scalarAsListIndex(base, key, "", false);
     return rtIndexGet(base, key, false);
 }
+bool rtNestedSlice(Interpreter& I, const Value& base, const Value& key, Value& out);   // SubscriptCurry.cpp
 Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     detonateFailureKeyAt(key);
+    if (RAKUPP_UNLIKELY(base.t == VT::Array && !base.enumName().empty()) && g_cbInterp && isJunction(base)) return junctionSubscript(*g_cbInterp, base, key, isHash);
     if (RAKUPP_UNLIKELY(base.isList && !isHash) && base.t == VT::Array && base.seqTok()) rtSeqUse(base, Interpreter::SeqUse::Cache);   // (`$s[0]` keeps a Seq's values)
     if (RAKUPP_UNLIKELY(base.t == VT::Hash && !base.hashKind.empty()) && base.hashKind == "Failure") return base;   // a Failure indexed is the Failure, as evalIndex has it (`@a[-1][0]`)
     if (base.t == VT::Type && !isHash && (key.t == VT::Type || isTypeParamList(key))) return rtParameterizeType(base, key);   // `CArray[$T]` (#261)
@@ -5431,6 +5417,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         nativeSlice(out);
         return out;
     }
+    if (Value nested; key.t == VT::Array && key.ext() && !isHash && g_cbInterp && rtNestedSlice(*g_cbInterp, base, key, nested)) return nested;
     // a key that is a list still to be read — `0, 1 ... *`, a gather, a lazy
     // map — is read as the interpreter's subscript reads it, as far as the base
     // goes: flattened, it was what had been read so far
@@ -5441,6 +5428,7 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         // (a scalar's slice is its one-item list's: it fails as a whole — scalarAsListIndex)
         if (!isHash && g_cbInterp && rtScalarAsListBase(base)) return g_cbInterp->scalarAsListIndex(base, key, "", false);
         Value out = Value::array(); out.isList = true;
+        if (Value nested; !isHash && g_cbInterp && rtNestedSlice(*g_cbInterp, base, key, nested)) return nested;   // `@a[1, (2, 3)]` (SubscriptCurry.cpp)
         const ValueList ks = key.flatten(); const long long lazyEnd = key.b && !isHash && base.t == VT::Array && base.arr() ? (long long)base.arr()->size() : -1;
         for (auto& k : ks) { if (lazyEnd >= 0 && k.t == VT::Int && !k.big() && k.i >= lazyEnd) break;
                              // (a star among several keys is one key, as evalIndex's slice has it)
@@ -5472,11 +5460,11 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
         }
         return out;
     }
-    // An object with its OWN AT-POS / AT-KEY answers its subscripts, as the
-    // interpreter's does: a native module body reading `$o[1]` got Nil.
+    // An object answers by its OWN AT-POS / AT-KEY, else (`class C is Hash`) by the Hash or Array it is
     if (base.t == VT::Object && base.obj() && base.obj()->cls && g_cbInterp &&
         base.obj()->cls->findMethod(isHash ? "AT-KEY" : "AT-POS"))
         return g_cbInterp->methodCall(base, isHash ? "AT-KEY" : "AT-POS", ValueList{key});
+    if (base.t == VT::Object && base.obj() && base.obj()->hasBoxed) return rtIndexGet(base.obj()->boxed(), key, isHash);
     if (isHash) {
         if ((base.t == VT::Hash || base.t == VT::Match) && base.hash()) { // Match: named captures
             // type-object keys follow the object-keyed rule (hashSubKey)
@@ -5534,7 +5522,8 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
             // `(1.5..Inf)[2]` 3.5, `("a"..*)[3]` "d", `(-Inf..0)[1]` -Inf
             const RangeEnds* re = rangeEnds(base);
             const bool arith = !base.rNum() && base.ofType() != "Str" && degenRange(base) == DegenRange::No &&
-                               (!re || re->from.t == VT::Int);
+                               (!re || (re->from.t == VT::Int && !re->from.big())) &&
+                               base.rFrom() < 9223372036854775807LL;   // (a start past int64 is counted by `.list`)
             const long long lo = base.rFrom() + (base.rExFrom() ? 1 : 0);
             if (arith && key.isNumeric() && !key.big()) {
                 long long i = key.toInt();
@@ -5692,6 +5681,7 @@ bool rtTypeMatch(const Value& v, const std::string& type) {
     // …and a Failure IS a Nil (that is why `$f // $default` works on one), so it
     // matches Nil and Nil's own ancestors (Nil-Any sheet NA-10).
     if (v.hashKind == "Failure" && (type == "Nil" || type == "Cool")) return true;
+    if (v.hashKind == "Format") for (auto& a : typeAncestry("Format")) if (a == type) return true;   // (a Str that can be called)
     // …and the QuantHash roles: a Set is Setty, a Bag Baggy, a Mix Mixy (CBOR::Simple
     // encodes a Set with the set tag by exactly this test)
     if (v.t == VT::Hash && !v.hashKind.empty()) {

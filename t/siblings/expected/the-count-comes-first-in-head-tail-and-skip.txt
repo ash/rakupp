@@ -1,0 +1,38 @@
+=== no-values
+| ().Seq
+| ().Seq
+| ().Seq
+| ().Seq
+[exit 0]
+=== values
+| (5,).Seq
+| (6,).Seq
+| (6,).Seq
+[exit 0]
+=== a-list
+| (1, 2).Seq
+| (2, 3).Seq
+| (3,).Seq
+| (1, 2, 3).Seq
+[exit 0]
+=== two-lists
+| ([1, 2, 3], [4]).Seq
+| ([4],).Seq
+[exit 0]
+=== from-the-end
+| (1, 2).Seq
+| (2, 3).Seq
+| ().Seq
+| (3,).Seq
+[exit 0]
+=== an-array
+| (1, 2).Seq
+| (4, 5).Seq
+| (3, 4, 5).Seq
+[exit 0]
+=== with-test
+| ok 1 - # SKIP why
+| ok 2 - # SKIP why
+| ok 3 - # SKIP why
+| 1..3
+[exit 0]

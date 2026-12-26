@@ -189,6 +189,8 @@ bool argIsNeverContainer(const Expr* e) {
 // `DEFINITE` and `so` are NOT routed here — Rakudo keeps both on the
 // representation, and the probe in t/regression/lizmat-nqp-ops.raku pins that.
 bool Interpreter::topicDefined(const Value& v) {
+    // (a container is asked for what it holds: `with $!a` where `$!a` has an alias)
+    if (v.t == VT::Hash && v.hashKind == proxyKind() && v.hash()) return topicDefined(deproxy(v));
     // A junction answers by collapsing: `with (1, Any).all` is not taken, and
     // `(Any, Any).any // 5` is 5 (Rakudo).
     if (v.t == VT::Array && v.arr() &&
@@ -2970,31 +2972,38 @@ bool Interpreter::bindAttrAlias(Assign* a, bool sigilDeclBind) {
         (nameLetterAt(tv->name, 1) || tv->name[1] == '_');
     if (!(sn.size() > 2 && sn[0] == '$' && sn[1] == '!' && (lexTarget || sigilDeclBind) && !sv->declare))
         return false;
+    PRef<Value> cell;
+    Value* const srcSlot = attrContainer(sv, cell);
+    if (!cell && srcSlot && ncIsPlace(*srcSlot)) { Value p = *srcSlot; *lvalue(tv) = p; return true; }   // (a CStruct's number field)
+    if (!cell) return false;
+    const Value alias = keptTyped(*srcSlot) ? *srcSlot : Value::cellHolder(cell);
+    Value* blv = lvalue(tv);
+    Value* traw = tctx().cur->findRaw(tv->name);
+    if (traw && traw->deref() == blv) *traw = alias;
+    else *blv = alias.isCell() ? makeSharedCellProxy(cell) : alias;
+    return true;
+}
+// The slot of the attribute `$!a`, made to hold a container others can share:
+// a Proxy over `cell`, with the type it was declared. (`cell` stays empty for
+// one that has a Proxy of its own, or is a CStruct's field.)
+Value* Interpreter::attrContainer(VarExpr* sv, PRef<Value>& cell) {
     Value* srcSlot = nullptr;
     try { srcSlot = lvalue(sv); } catch (RakuError&) { srcSlot = nullptr; }
     tctx().rwMirror.clear();
     tctx().rwMirrorSigil = 0;
-    const std::string attrType = tctx().lastLvalueAttrType;   // `has Int $.a`: the alias checks it too
+    const ClassAttr* const at = tctx().lastLvalueAttr;   // `has Int $.a`: the alias checks it too
+    ClassInfo* const cls = tctx().lastLvalueAttrCls;
     tctx().lastLvalueAttr = nullptr;
     tctx().lastLvalueAttrType.clear();
     tctx().lastLvalueAttrDefault = nullptr;
-    PRef<Value> cell = srcSlot ? cellOfProxy(srcSlot) : nullptr;
-    if (!cell && srcSlot && ncIsPlace(*srcSlot)) { Value p = *srcSlot; *lvalue(tv) = p; return true; }   // (a CStruct's number field)
-    if (!cell && srcSlot && !srcSlot->isCell() && !(srcSlot->t == VT::Hash && srcSlot->hashKind == "Proxy")) {
+    cell = srcSlot ? cellOfProxy(srcSlot) : nullptr;
+    if (!cell && srcSlot && !ncIsPlace(*srcSlot) && !srcSlot->isCell() && !(srcSlot->t == VT::Hash && srcSlot->hashKind == "Proxy")) {
         cell = makePayload<Value>(*srcSlot);
-        *srcSlot = makeSharedCellProxy(cell);
+        Value shared = makeSharedCellProxy(cell);
+        if (at) keptAttrTags(*at, cls, shared);
+        *srcSlot = std::move(shared);
     }
-    if (!cell) return false;
-    Value* blv = lvalue(tv);
-    Value* traw = tctx().cur->findRaw(tv->name);
-    if (traw && traw->deref() == blv) *traw = Value::cellHolder(cell);
-    else *blv = makeSharedCellProxy(cell);
-    if (!attrType.empty() && attrType != "Mu" && attrType != "Any") {
-        Env* own = nullptr;
-        if (tctx().cur->findRaw(tv->name, &own) && own)
-            own->x().varDefault[tv->name] = Value::typeObj(attrType);
-    }
-    return true;
+    return srcSlot;
 }
 
 // `$x := my $c` / `@b[1] := my $c = 4`: the right side DECLARES the container it
@@ -3525,6 +3534,41 @@ bool Interpreter::keptVarTags(Env* own, const std::string& nm, Value& proxy) {
     proxy.hash()->addFresh(kKeptKey().s, kKeptKey().h, std::move(g));
     return true;
 }
+// …and the record of an ATTRIBUTE's container: `has Int $.a` handed out by
+// `method a is rw { $!a }`, or bound by `my $x := $!a`, stays what it was
+// declared, whoever stores into it and by which name. (A native attribute's
+// type rides on its value, as a native variable's does.)
+bool Interpreter::keptAttrTags(const ClassAttr& at, ClassInfo* cls, Value& proxy) {
+    const Expr* const dflt = at.defaultTrait;
+    if (at.sigil != '$' || !proxy.hash() || isNativeTypeName(at.type)) return false;
+    const std::string type = at.type == "Any" || at.type == "Mu" ? std::string() : at.type;
+    if (type.empty() && !dflt && !at.where && !at.defConstraint) return false;
+    Value wc = Value::any();
+    if (at.where) {
+        const std::string nm = "$!" + at.name;
+        const Expr* we = at.where;
+        wc.t = VT::Code; wc.setCode(makePayload<Callable>());
+        std::weak_ptr<ClassInfo> home;   // (not the class itself: the alias may outlive it)
+        if (cls) if (auto it = classes_.find(cls->name); it != classes_.end() && it->second.get() == cls) home = it->second;
+        wc.code()->ciM().builtin = [we, nm, home](Interpreter& I, ValueList& a) -> Value {
+            if (!a.empty() && !I.attrWhereOk(we, a[0], home.lock().get())) I.rtWhereRefused(a[0], nm.c_str());
+            return Value::any();
+        };
+    }
+    Value g = Value::array();
+    ValueList& l = *g.arr();
+    l.reserve(8);
+    l.push_back(Value::str("$!" + at.name));
+    l.push_back(dflt ? evalAttrDefaultIn(dflt, cls) : type.empty() ? Value::any() : Value::typeObj(type));
+    l.push_back(Value::str(type));
+    l.push_back(Value::str(at.defConstraint == 1 ? "D" : at.defConstraint == 2 ? "U" : ""));
+    l.push_back(Value::str(at.coerce ? type : std::string()));
+    l.push_back(Value::str(""));
+    l.push_back(Value::boolean(type == "Int" || type == "Num" || type == "Rat" || type == "Complex" || type == "Str" || type == "Bool"));
+    l.push_back(std::move(wc));
+    proxy.hash()->addFresh(kKeptKey().s, kKeptKey().h, std::move(g));
+    return true;
+}
 void Interpreter::noteKeptVarType(const Expr* it, Value& proxy) {
     if (it->kind == NK::Assign) it = static_cast<const Assign*>(it)->target.get();
     if (!it || it->kind != NK::VarExpr || !proxy.hash()) return;
@@ -3720,7 +3764,7 @@ Value Interpreter::substrRwProxy(std::shared_ptr<Env> owner, const std::string& 
     store.code()->ciM().builtin = [owner, vname, cur, from, len](Interpreter& I, ValueList& sa) -> Value {
         Value nv = sa.empty() ? Value::str("") : sa.back();
         Value out = I.spliceStr(cur(I), from, len, nv);
-        if (Value* p = owner->local(vname)) { ParStripe ws(I, p); I.raceW(p) = out; }
+        if (Value* p = owner->local(vname)) { ParStripe ws(I, p); I.storeThrough(*p, out); }
         return nv;
     };
     (*proxy.hash())["FETCH"] = fetch;
@@ -4438,6 +4482,7 @@ std::vector<ValueList> Interpreter::expandDimTuples(const Value& root, const Val
             kb = callCallable(k0, ValueList{Value::integer(
                      node.t == VT::Array && node.arr() ? (long long)node.arr()->size() : 0)});
         const Value& k = isSliceBlock(k0) ? kb : k0;
+        if (node.t == VT::Array) { seqUse(node, SeqUse::Cache); readLazyForIndex(node, k, false); }   // (a Seq, as the plain read has it)
         if (k.t == VT::Whatever) {
             if (node.t == VT::Array && node.arr())
                 for (long long i = 0; i < (long long)node.arr()->size(); i++) emit1(Value::integer(i));
@@ -5375,6 +5420,29 @@ const Value* Interpreter::enumMemberNamed(const std::string& type, const std::st
     return coreEnumValueRef(type + "::" + key);
 }
 
+// `E::Member` where E is an enum this scope was GIVEN: a module's importer has
+// the type object and the bare members, not a name for each `E::Member`, and
+// the enum's own names are its module's. The type object lists its members.
+bool enumMemberThrough(const std::string& name, Value& out) {
+    const size_t at = name.rfind("::");
+    if (at == std::string::npos || at == 0 || !g_revInterp || !g_revInterp->tctx().cur) return false;
+    const Value* e = g_revInterp->tctx().cur->find(name.substr(0, at));
+    if (!e || !isEnumTypeObject(*e)) return false;
+    const std::string key = name.substr(at + 2), type = std::string(e->enumType().str());
+    long long idx = 0;
+    for (auto& p : *e->arr()) {
+        if (p.t != VT::Pair || p.s.str() != key) { idx++; continue; }
+        if (const Value* m = g_revInterp->enumMemberNamed(type, key)) { out = *m; return true; }
+        const Value val = p.pairVal() ? *p.pairVal() : Value::integer(idx);
+        if (val.t == VT::Int && val.big()) { out = val; out.setEnumName(key); }
+        else out = Value::enumVal(key, val.t == VT::Int ? val.toInt() : idx);
+        if (val.t != VT::Int) out.setPairVal(makePayload<Value>(val));   // (as declareEnum makes it)
+        out.setEnumType(type);
+        return true;
+    }
+    return false;
+}
+
 // A method on an enum's TYPE OBJECT that is not Enumeration's own (`.keys`,
 // `.pairs`, `.pick`… read the members, in MethodCallPart2.cpp): it is Any's
 // on a type object, as in Rakudo. Empty when the method is not one of these.
@@ -6062,6 +6130,8 @@ void Interpreter::dispatchCacheRecord(Callable& c, uint32_t pattern, const Value
     e->win[pattern].store((int8_t)(best - c.cold().candidates.data()), std::memory_order_relaxed);
 }
 
+int Interpreter::dispatchByShape(Callable& c) { return dispatchCandidatesCacheable(c, classes_, subsets_); }
+
 void Interpreter::dispatchCacheStore(Callable& c, const Value* self, const ValueList& as, const Value* best) {
     const uint32_t ncand = (uint32_t)c.cold().candidates.size();
     if (c.ci().dispatchCacheable < 0 || c.ci().dispatchCacheN != ncand) {
@@ -6669,11 +6739,13 @@ signed char Interpreter::decideStateFrame(Callable& c) {
     c.ci().stateFrameNeed = v;
     return v;
 }
+// (declared here and not in the function: MSVC gives a block-scope declaration
+// the global namespace, and the link fails)
+bool ownsWhen(const std::vector<StmtPtr>& ss);   // InterpreterCore.cpp
 bool Interpreter::runsInPlace(BlockExpr* be) {
     signed char v = be->inPlace;
     if (v >= 0) return v == 1;
     // (a body with a `when` of its own is where a `succeed` ends: the call takes it)
-    bool ownsWhen(const std::vector<StmtPtr>& ss);   // InterpreterCore.cpp
     const bool ok = be->params.empty() && !be->isSub && !be->isPointy && be->phaser.empty() &&
                     !ownsWhen(be->body) && !stmtsMayUseState<true>(be->body);
     // the layout the call would have attached (attachPads, same arguments, so
@@ -9187,9 +9259,9 @@ static bool spreadsToPairs(const Value& e) {
 // its own Scalar container: `f([[1,2],[3,4]])` binds two Arrays, not four
 // Ints, while `f((1,(2,3)))` binds three Ints. A SLIP flattens even when
 // itemized — that is the whole of what a Slip is for. Every other itemized
-// value is left whole.
+// value is left whole, and so is a JUNCTION, whose eigenstates are not elements.
 void slurpySpread(const Value& x, ValueList& out) {
-    if (!(isSlipValue(x) || spreadsToPairs(x) || (!x.itemized && (x.t == VT::Array || x.t == VT::Range)))) {
+    if (isJunction(x) || !(isSlipValue(x) || spreadsToPairs(x) || (!x.itemized && (x.t == VT::Array || x.t == VT::Range)))) {
         out.push_back(x);
         return;
     }
@@ -9216,7 +9288,7 @@ void slurpySpread(const Value& x, ValueList& out) {
         const bool containers = !v.isList && !isSlipValue(v);
         for (auto& e : *v.arr()) {                   // one level, then decide
             if (!containers && (isSlipValue(e) || spreadsToPairs(e) ||
-                                (!e.itemized && (e.t == VT::Range || (e.t == VT::Array && e.arr())))))
+                                (!e.itemized && (e.t == VT::Range || (e.t == VT::Array && e.arr() && !isJunction(e))))))
                 spread(e);
             else out.push_back(e);
         }
@@ -9229,7 +9301,8 @@ void slurpySpread(const Value& x, ValueList& out) {
 // iterating is not flattening — and a lone Hash its Pairs. Anything else, or
 // more than one argument, binds as it came.
 bool slurpyLoneIterable(const Value& x) {
-    return isSlipValue(x) || spreadsToPairs(x) || (!x.itemized && (x.t == VT::Array || x.t == VT::Range));
+    return isSlipValue(x) || spreadsToPairs(x) ||
+           (!x.itemized && ((x.t == VT::Array && !isJunction(x)) || x.t == VT::Range));   // (a junction is one value)
 }
 void slurpyLoneElements(const Value& only, ValueList& out) {
     forceLazy(only);   // a gather: its elements
@@ -9316,6 +9389,7 @@ Value Interpreter::varNamed(const std::string& name, unsigned marks, const std::
 // interpreter's store does, so the other name sees it. A Hash no one else
 // holds takes the new one.
 Value rtHashAssignTo(Value& lv, Value h) {
+    if (lv.t == VT::Hash && !lv.ofType().empty() && g_cbInterp && h.t == VT::Hash) { g_cbInterp->hashStore(lv, h, true, "%"); return lv; }   // (each value checked against its type)
     if (lv.t != VT::Hash || lv.payloadUnique() || !lv.hash() || h.t != VT::Hash || !h.hash() || lv.hash() == h.hash()) return h;
     auto c = h.payloadUnique() ? std::move(*h.hash()) : *h.hash();   // (a fresh one is moved, not copied)
     *lv.hash() = std::move(c);
@@ -9380,6 +9454,7 @@ Value rtSmartmatch(Interpreter& I, const char* op, const Value& l, const Value& 
     return I.smartmatchValue(op, l, r);
 }
 bool rtWhenMatch(Interpreter& I, const Value& topic, const Value& cond) {
+    if (Value held; proxyHeld(topic, held)) return rtWhenMatch(I, held, cond);   // (a topic that is a container: `given $!size { when Callable { … } }`)
     if (int m = plainLiteralMatch(topic, cond); m >= 0) return m;   // (no Bool to make and read back)
     return rtSmartmatch(I, "~~", topic, cond).truthy();
 }

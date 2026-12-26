@@ -14,7 +14,7 @@ namespace rakupp {
 bool codegenHasWhatever(Expr* e) {
     if (!e) return false;
     switch (e->kind) {
-        case NK::Whatever: return true;
+        case NK::Whatever: return !e->inParens;   // (`(*)` is the Whatever itself: `5 ~~ (*)` is True)
         // The sequence op CONSUMES its own `*` (seed generators, an infinite or
         // predicate endpoint), so it is never part of a surrounding curry —
         // `say (1 ... * > 5).List` is a say of a Seq, not a say of a closure.
@@ -47,7 +47,9 @@ bool codegenHasWhatever(Expr* e) {
             if (o.size() >= 6 && hyperSide(o.substr(0, 2)) && hyperSide(o.substr(o.size() - 2)) &&
                 o.substr(2, o.size() - 4) == "~~")   // (not `»!~~»`: curried, as Rakudo has it)
                 o = "~~";
-            if (o.size() >= 2 && o.substr(o.size() - 2) == "~~") return b->lhs->kind == NK::Whatever || b->rhs->kind == NK::Whatever;
+            if (o.size() >= 2 && o.substr(o.size() - 2) == "~~") return (b->lhs->kind == NK::Whatever && !b->lhs->inParens) || (b->rhs->kind == NK::Whatever && !b->rhs->inParens);
+            // (the run-time operator would curry over a `(*)` it is handed)
+            if ((b->lhs->kind == NK::Whatever && b->lhs->inParens) || (b->rhs->kind == NK::Whatever && b->rhs->inParens)) throw CodegenError{"`(*)` as an operand"};
             return codegenHasWhatever(b->lhs.get()) || codegenHasWhatever(b->rhs.get()); }
         case NK::Unary:  return static_cast<Unary*>(e)->op != "capture" && codegenHasWhatever(static_cast<Unary*>(e)->operand.get());   // (`\(*)` holds the star)
         case NK::Ternary: { auto* t = static_cast<Ternary*>(e); return codegenHasWhatever(t->cond.get()) || codegenHasWhatever(t->then.get()) || codegenHasWhatever(t->els.get()); }

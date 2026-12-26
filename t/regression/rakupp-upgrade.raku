@@ -25,6 +25,9 @@
 #     Nix, Guix or distribution rakupp is that package manager's business, and
 #     a refusal that exited 0 would let a script believe it had upgraded.
 #
+#  4. A MISSING ARCHIVE IS EXPLAINED, and the install stays as it was. A curl
+#     of our own on PATH plays GitHub for those rows.
+#
 # Contract: exit 0 + last line PASS.
 my @fail;
 my $rakupp = $*EXECUTABLE.absolute;
@@ -108,6 +111,104 @@ if $managed {
 }
 else {
     say '# skip: could not hard-link a fixture (a $TMPDIR on another filesystem?)';
+}
+
+# ---- a release that lacks this archive -------------------------------------
+# The curl here knows the addresses in $web and answers 404 (exit 22) to every
+# other. It also writes down what it was asked for: the download has to come
+# from the tag the tool was told about, not from latest/download.
+my $lacking = $*DISTRO.is-win ?? Nil
+    !! fixture('lacking', receipt => managed-receipt($tmp.add('lacking').absolute));
+if $lacking {
+    my $GH    = 'https://github.com/ash/rakupp/releases';
+    my $asset = 'rakupp-macos-universal.tar.gz';
+    my $web   = $tmp.add('web');
+    my $asked = $tmp.add('asked');
+    my $fake  = $tmp.add('fakebin');
+    my $served = $tmp.add('served');
+    $served.mkdir;
+    $fake.mkdir;
+    $fake.add('curl').spurt(q:to/SH/.subst('WEB', $web.absolute, :g).subst('ASKED', $asked.absolute, :g).subst('SERVED', $served.absolute, :g));
+        #!/bin/sh
+        fmt= out=
+        while [ $# -gt 0 ]; do
+            case $1 in
+                -o) out=$2; shift ;;
+                --proto|--max-time) shift ;;
+                -w) fmt=$2; shift ;;
+                https://*) url=$1 ;;
+            esac
+            shift
+        done
+        echo "$url" >> "ASKED"
+        grep -qxF "$url" "WEB" || { echo "curl: (22) error: 404" >&2; exit 22; }
+        file=SERVED/${url##*/}
+        [ ! -f "$file" ] || [ "$out" = /dev/null ] || cp "$file" "$out"
+        [ -z "$fmt" ] || printf 'https://github.com/ash/rakupp/releases/tag/v99.1.0'
+        SH
+    $fake.add('curl').chmod(0o755);
+
+    my $old-path = %*ENV<PATH>;
+    %*ENV<PATH> = $fake.absolute ~ ':' ~ $old-path;
+    LEAVE %*ENV<PATH> = $old-path if $old-path;
+
+    $web.spurt(($GH, "$GH/latest", "$GH/tag/v99.1.0").join("\n") ~ "\n");
+    my ($rc, $out) = upgrade($lacking);
+    check($rc != 0, 'a release without the archive fails the upgrade', "exit $rc");
+    check($out.contains("v99.1.0 has no $asset"), 'and says what is missing', $out.trim);
+    check($out.contains("rakupp $running is still installed"), 'and that nothing changed', $out.trim);
+    check($asked.lines.first("$GH/download/v99.1.0/$asset").defined,
+          'the download is from the tag it was told about', $asked.slurp);
+    check(!$asked.slurp.contains('latest/download'), 'and not from latest/download', $asked.slurp);
+    check($lacking.e && !$tmp.add('lacking').add('.rakupp-upgrade').e,
+          'the engine is there and the staging directory is not');
+
+    ($rc, $out) = upgrade($lacking, '--version', 'v98.0.0');
+    check($rc != 0 && $out.contains('there is no release v98.0.0'),
+          'a version that does not exist is called that', $out.trim);
+
+    $web.spurt('');
+    ($rc, $out) = upgrade($lacking, '--version', 'v99.1.0');
+    check($rc != 0 && $out.contains('download failed') && !$out.contains('has no'),
+          'no network is a failed download, not a missing archive', $out.trim);
+
+    # ---- the swap: bin/ goes file by file, the rest entry by entry ----------
+    # An archive whose engine does not run, then one whose engine does.
+    my $prefix = $tmp.add('lacking');
+    my $bin    = $prefix.add('bin');
+    sub publish($engine) {
+        my $pay = $tmp.add('pay');
+        rmtree($pay);
+        $pay.add('rakupp/bin').mkdir;
+        $pay.add('rakupp/lib').mkdir;
+        $pay.add('rakupp/lib/marker').spurt('new');
+        $engine($pay.add('rakupp/bin/rakupp'));
+        run 'tar', '-czf', $served.add($asset).absolute, '-C', $pay.absolute, 'rakupp';
+        use Digest::Native;
+        $served.add("$asset.sha256").spurt(sha256-hex($served.add($asset).slurp(:bin)));
+    }
+    sub leftovers() { $prefix.dir.map(*.basename).grep(*.starts-with('.rakupp')).join(' ') }
+    $web.spurt(($GH, "$GH/tag/v99.1.0", "$GH/download/v99.1.0/$asset",
+                "$GH/download/v99.1.0/$asset.sha256").join("\n") ~ "\n");
+    $prefix.add('lib').mkdir;
+    $prefix.add('lib/marker').spurt('old');
+    $bin.add('old-tool').spurt('old');
+
+    publish(-> $to { $to.spurt("#!/bin/sh\necho no\n"); $to.chmod(0o755) });
+    ($rc, $out) = upgrade($lacking, '--version', 'v99.1.0');
+    check($rc != 0 && $out.contains('the previous one is back'), 'an engine that does not run is refused', $out.trim);
+    check($bin.add('old-tool').e && $prefix.add('lib/marker').slurp eq 'old', 'and everything is back');
+    check((run $lacking.absolute, '-e', 'print 42', :out).out.slurp(:close) eq '42', 'and the old engine runs');
+    check(leftovers() eq '', 'and nothing is left behind', leftovers());
+
+    publish(-> $to { run 'cp', '-p', $rakupp, $to.absolute });
+    ($rc, $out) = upgrade($lacking, '--version', 'v99.1.0');
+    check($rc == 0, 'an engine that runs is installed', $out.trim);
+    check($prefix.add('lib/marker').slurp eq 'new', 'with its lib/');
+    check(!$bin.add('old-tool').e, 'and what only the old bin/ had is gone');
+    check($bin.add('raku++').l, 'and raku++ is made');
+    check($prefix.add('rakupp-install.json').slurp.contains('99.1.0'), 'and the receipt says so');
+    check(leftovers() eq '', 'with nothing left behind', leftovers());
 }
 
 # ---- no receipt: refuse, and say what WOULD work ---------------------------

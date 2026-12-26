@@ -10,18 +10,20 @@ two ever disagree.
 
 ## Current standing
 
-**Headline: 100.00% of Roast's tests pass** — 219,395 of 219,395 with the tests Roast marks skip or todo left out, and all declared tests (221,034 / 221,034) with those counted as passes, as TAP counts them. **Every one of the 1,425 files passes.**
+**Headline: 100.00% of Roast's tests pass** — 219,402 of 219,402 with the tests Roast marks skip or todo left out, and all declared tests (221,040 / 221,040) with those counted as passes, as TAP counts them. **Every one of the 1,425 files passes.**
 
-Measured 2026-12-09 for v5.12.0, on `6a1dd90f` (the tag less the release's
-own documents), on an Apple M4, against Roast `cf28a323c` (2026-10-13) and
+Measured 2026-12-24 for v5.13.0, on `c71445f3` (the tag less the release's
+own documents), on an Apple M4, against Roast `f0516eb8a` (2026-11-27) and
 the 1,425 files its `spectest.data` lists: one run, with the same file list as
-v5.11.0's.
+v5.12.0's.
 
-On Roast `f0516eb8a` (2026-11-27) v5.12.0 passes 1,421 of the 1,425 files and
-219,396 of 219,402 tests. The other four files fail on tests added since
-`cf28a323c`, and v5.11.0 fails them too: `S06-operator-overloading/infix.t`,
-`S09-multidim/XX-POS-on-undimensioned.t`, `S12-attributes/clone.t` and
-`S32-io/io-path-unix.t`.
+Roast moved between the two releases, from `cf28a323c` (2026-10-13), and
+declares six more tests in all. v5.12.0 was measured on 2026-12-09, on `6a1dd90f`: it
+passes all 1,425 files and 219,395 / 219,395 tests at `cf28a323c`, and 1,421
+files and 219,396 of 219,402 tests at `f0516eb8a`. The other four files fail
+there on tests added since `cf28a323c`, and pass in v5.13.0:
+`S06-operator-overloading/infix.t`, `S09-multidim/XX-POS-on-undimensioned.t`,
+`S12-attributes/clone.t` and `S32-io/io-path-unix.t`.
 
 v5.11.0 was measured on 2026-11-23, on `07905d50`, and v5.10.0 was measured the same way on 2026-11-19, on `8ee0378b`,
 with the same figures. v5.9.0 was measured on 2026-11-17, on `2dfa37bf`, in three runs
@@ -111,16 +113,16 @@ and todo left out, from the by-synopsis table the harness prints.
 | Section | Theme | Files | All declared | Without skip/todo |
 |---|---|---:|---:|---:|
 | S01 | Overview | 14 / 14 | 89 / 89 | 2 / 2 |
-| S02 | Literals, types, magicals | 146 / 146 | 10,978 / 10,978 | 10,593 / 10,593 |
+| S02 | Literals, types, magicals | 146 / 146 | 10,970 / 10,970 | 10,585 / 10,585 |
 | S03 | Operators | 125 / 125 | 26,333 / 26,333 | 26,215 / 26,215 |
-| S04 | Blocks, statements, phasers | 75 / 75 | 1,710 / 1,710 | 1,626 / 1,626 |
-| S05 | Regexes & grammars | 85 / 85 | 5,628 / 5,628 | 5,520 / 5,520 |
-| S06 | Subroutines & signatures | 90 / 90 | 2,361 / 2,361 | 2,269 / 2,269 |
+| S04 | Blocks, statements, phasers | 75 / 75 | 1,711 / 1,711 | 1,627 / 1,627 |
+| S05 | Regexes & grammars | 85 / 85 | 5,629 / 5,629 | 5,521 / 5,521 |
+| S06 | Subroutines & signatures | 90 / 90 | 2,368 / 2,368 | 2,276 / 2,276 |
 | S07 | Iterators | 6 / 6 | 268 / 268 | 263 / 263 |
-| S09 | Data structures | 22 / 22 | 4,817 / 4,817 | 4,713 / 4,713 |
+| S09 | Data structures | 22 / 22 | 4,820 / 4,820 | 4,716 / 4,716 |
 | S10 | Packages | 8 / 8 | 191 / 191 | 190 / 190 |
 | S11 | Modules | 21 / 21 | 320 / 320 | 306 / 306 |
-| S12 | Objects & classes | 97 / 97 | 1,989 / 1,989 | 1,843 / 1,843 |
+| S12 | Objects & classes | 97 / 97 | 1,990 / 1,990 | 1,844 / 1,844 |
 | S13 | Overloading | 5 / 5 | 82 / 82 | 76 / 76 |
 | S14 | Roles | 24 / 24 | 413 / 413 | 407 / 407 |
 | S15 | Unicode / strings / NFG | 82 / 82 | 92,521 / 92,521 | 92,452 / 92,452 |
@@ -132,15 +134,15 @@ and todo left out, from the by-synopsis table the harness prints.
 | S26 | Documentation (POD) | 27 / 27 | 832 / 832 | 771 / 771 |
 | S28 | Special variables | 3 / 3 | 8 / 8 | 8 / 8 |
 | S29 | Builtins & context | 14 / 14 | 465 / 465 | 462 / 462 |
-| S32 | Standard types (str/list/num/…) | 261 / 261 | 46,719 / 46,719 | 46,553 / 46,553 |
+| S32 | Standard types (str/list/num/…) | 261 / 261 | 46,720 / 46,720 | 46,555 / 46,555 |
 | integration | Cross-feature programs | 119 / 119 | 1,401 / 1,401 | 1,382 / 1,382 |
 | 6.c | v6.c language snapshot | 18 / 18 | 1,041 / 1,041 | 964 / 964 |
 | 6.d | v6.d language snapshot | 18 / 18 | 20,310 / 20,310 | 20,310 / 20,310 |
 | APPENDICES | — | 6 / 6 | 57 / 57 | 53 / 53 |
 | MISC / t | — | 3 / 3 | 9 / 9 | 9 / 9 |
-| Total | — | 1,425 / 1,425 | 221,034 / 221,034 | 219,395 / 219,395 |
+| Total | — | 1,425 / 1,425 | 221,040 / 221,040 | 219,402 / 219,402 |
 
-S15 (Unicode, grapheme and normalization tables) holds 92,521 of the 221,034
+S15 (Unicode, grapheme and normalization tables) holds 92,521 of the 221,040
 declared tests, and the `sprintf` conversion files hold most of 6.d's 20,310,
 so the whole-suite percentage is dominated by those two; every other row is
 now at 100% as well.

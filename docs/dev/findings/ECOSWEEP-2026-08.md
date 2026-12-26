@@ -66,6 +66,7 @@ the `- YYYY-MM-DD: N of M` shape in every sweep write-up):
 - 2026-09-15: 989 of 2,529
 - 2026-09-17: 1,006 of 2,529
 - 2026-11-18: 1,182 of 2,584
+- 2026-12-25: 1,313 of 2,629 (1,283 earlier that day, before its regressions were fixed)
 
 The points from 2026-09-12 on are **boards** rather than fresh whole-ecosystem
 runs: every distribution carries a verdict, but only the dists a cycle touched
@@ -655,3 +656,101 @@ take options only before their positional, as `sweep-fresh.raku` does.
 The Rakudo figure to compare against is unchanged: 1,791 of 2,529 on
 2026-09-16 ([RAKUDO-BASELINE-2026-09-16](ecosweep/RAKUDO-BASELINE-2026-09-16.md));
 the baseline was not re-run.
+
+## Sitting nine (2026-12-25, main before v6.0.0): 1,283 of 2,629
+
+The whole index on `5.13.0-12-g8469172f`, a plain Release build without the
+release's profile. The REA index of 2026-12-24 lists **2,637 dists**. Eight are
+not counted: Test::Selector, quarantined as in every sitting, and the seven that
+need DuckDB's source build (Alien::Libduckdb, DB::DuckDB, Red::Driver::DuckDB,
+App::DuckETL, Arrow::IPC, Duckula, Rakuish), so 2,629 were measured. Method as
+in sitting eight: two shards, two stores, each seeded with 488 modules (462
+installed), 120 s per dist, `nice -n 10`. Seeding took 14 minutes and the sweep
+64. Per-dist results: [ecosweep/sweep-2637.tsv](ecosweep/sweep-2637.tsv); the
+31 that had stopped passing, tested again alone:
+[ecosweep/rerun-2637.tsv](ecosweep/rerun-2637.tsv). Two of them passed then
+(LocalTime, App::Rak::Markdown), and the table counts them as passing.
+
+| verdict | dists | 2026-11-18 |
+|---|---:|---:|
+| **pass** | **1,283** | 1,182 |
+| self-fail | 994 | 1,050 |
+| dep-fail | 189 | 198 |
+| other | 68 | 67 |
+| dep-build-fail | 44 | 34 |
+| build-fail | 31 | 32 |
+| timeout | 19 | 20 |
+| fetch-fail | 1 | 1 |
+
+**1,182 → 1,283 is 104 conversions, 29 regressions and 26 passes among the
+46 measured dists new to the index.** Some of the conversions are this machine:
+the eleven Homebrew libraries sitting eight missed were installed first.
+FreeType, fontconfig, HarfBuzz and GTK are still absent here, and the dists that
+need them fail for that.
+
+**24 of the 29 regressions are the engine's.** The 29 were run on builds of
+v5.9.0, v5.11.0, v5.12.0 and v5.13.0 against copies of the same store. These 24
+pass on v5.11.0:
+
+- broken by v5.12.0 (18): Air::Plugin::Hilite, Air::Plugin::Rakudoc,
+  Config::DataLang::Refine, Cro::HTTP, Dist::META, EBNF::Grammar, File::file,
+  FunctionalParsers, GTK::Simple, Github::PublicKeys, Hilite, Hilite::Simple,
+  Inline::BASIC, OpenRouter::API, RPi::Device::PiGlow,
+  Rakuast::RakuDoc::Render, Test::Coverage, fornax.
+- broken by v5.13.0 (6): AccountableBagHash, JSON::Native, Kubernetes,
+  Math::SparseMatrix, Template::Mustache, URI.
+
+Inline::BASIC and AccountableBagHash fail by a wrong value, not an error. The
+other five do not pass on any of the builds tried, or only time out: Bits and
+Sparky::Minimal have new releases, LWP::Simple, HexDump::Tiny and Cro::RPC::JSON
+do not. The Gnome:: family stopped building for a reason of its own: the build
+script of Gnome::N 0.1.57 runs `ldconfig`, which macOS lacks, and a Rakudo
+running the same step dies the same way.
+
+The Rakudo baseline (1,791 of 2,529, 2026-09-16) was not re-run.
+
+### The same day, with the regressions fixed: 1,313 of 2,629
+
+All 24 were fixed (the commits `2b10c6ed` to `69104daa`), and the whole index
+was swept again: the same lists, method and machine, new stores. That sweep
+found that one of the fixes had broken Trap: `with $!tee { $!tee := $_ }` bound
+the attribute to itself. No gate had the shape. Trap was fixed, five modules
+that had failed for older reasons were fixed with it, and the index was swept a
+third time, on `5.13.0-29-gfa9f3531`. Per-dist results of the third sweep:
+[ecosweep/sweep-2637-fixed.tsv](ecosweep/sweep-2637-fixed.tsv).
+
+| verdict | third sweep | first |
+|---|---:|---:|
+| **pass** | **1,312** | 1,281 |
+| self-fail | 962 | 995 |
+| dep-fail | 182 | 190 |
+| other | 68 | 68 |
+| dep-build-fail | 44 | 44 |
+| build-fail | 31 | 31 |
+| timeout | 29 | 19 |
+| fetch-fail | 1 | 1 |
+
+Both columns are as swept, before anything was tested again. 34 dists were
+gained: the 24, and App::Gitstatus, App::Rak::Markdown, Date::Discordian,
+ECMA262Regex, Geo::WellKnownBinary, JSON::Tiny, Locale::Dates,
+MoarVM::Bytecode, Scientist and Today. Three were lost:
+
+- **P5each** ran into the time limit. Its suite takes more than a minute on any
+  build, and over two with other work on the machine. Tested alone it passes:
+  1,313 ([ecosweep/rerun-2637-fixed.tsv](ecosweep/rerun-2637-fixed.tsv)).
+- **OpenSSL::Socket** passes in about half of the runs, on the builds from
+  before the fixes as well. Its thread stress test loses a connection at times.
+  It is not counted.
+- **MinG** passes in some runs and fails in others, also on the older builds: a
+  `start` block at times does not find the type `Priority`. It is not counted.
+
+Two more depend on something besides the engine. LocalTime, which sitting nine
+counted from its second run, is not counted here: it evaluates a class under a
+name it draws at random, and some names do not parse. Tika needs a server on
+port 9998; it passed in the second sweep only.
+
+The 24, Trap, the five fixed with it, the lost ones named above except MinG, and
+one passing dist in 22, 88 in all, were tested again on the build with the last fixes, `5.13.0-35-g07d4499b`. All pass but
+OpenSSL::Socket, and Cro::HTTP, whose http2-request-parser test races with its
+own plan: it failed once there, then passed 25 runs of 25. The build of the
+sweep failed it once in 25.

@@ -902,7 +902,7 @@ struct CodeInfo : RefCounted {
     // Code the program wrote: interpreted, or compiled by --exe, whose body is a
     // builtin carrying the signature rtSig gave it, a block's flag or
     // placeholders, or compiledMethod. (A `*` curry is the engine's either way.)
-    bool programCode() const { return !builtin || compiledMethod || params || isBlock || !placeholders.empty(); }
+    bool programCode() const { return !builtin || compiledMethod || params || isBlock || implicitArgs || !placeholders.empty(); }
     std::vector<std::string> placeholders;         // $^a auto-params (sorted), then $:n nameds (source order)
     // A compiled block whose body is ONE `<=>`/`cmp`/`leg` between its two
     // parameters: 1/2/3 for the operator, negative when they are named the
@@ -2180,6 +2180,7 @@ bool valueEq(const Value& a, const Value& b);   // numeric/str smart equality
 bool objectStructEqv(const Value& a, const Value& b,
                      bool (*eq)(const Value&, const Value&));
 int valueCmp(const Value& a, const Value& b);   // for <=> / cmp
+bool proxyHeld(const Value& v, Value& out);      // what a Proxy container holds; false for any other value
 // The text of a NativeCall Pointer / live CArray: `Pointer[int32]<0x1f4>`, and
 // `<NULL>` for the null one. Hex, as Rakudo prints it and as every C debugger
 // does — this is an ADDRESS, and it is read to be compared with one.
@@ -2759,13 +2760,21 @@ struct ClassInfo {
         auto put = [&](ClassInfo* k) { if (k && std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k); };
         for (ClassInfo* k : c3ClassMro(this)) {
             put(k);
-            for (ClassInfo* r = k->parent.get(); r && r->isRole; r = r->parent.get()) put(r);
-            for (auto& r : k->extraParents)
-                if (r && r->isRole) for (ClassInfo* q = r.get(); q && q->isRole; q = q->parent.get()) put(q);
+            k->eachRole([&](ClassInfo* r) { put(r); return false; });
         }
         return out;
     }
-    // The C3 search behind both lookups: each class past this one, with the
+    // The roles this class or role does, theirs right after each, until `f`
+    // answers true. The first `does` sits in the parent slot, the others among
+    // the extra parents, whatever classes are there with them.
+    template <class F> bool eachRole(const F& f) {
+        auto visit = [&](ClassInfo* r) { return r && r->isRole && (f(r) || r->eachRole(f)); };
+        if (visit(parent.get())) return true;
+        for (auto& r : extraParents) if (visit(r.get())) return true;
+        return false;
+    }
+    // The C3 search behind both lookups: this class's roles (a method of its own
+    // the caller has looked for), then each class past this one, with the
     // roles it does, for a method of its own (its parents come later in the
     // order). `forCall`: findMethodForCall's rules, a class's submethods not
     // inherited and its public attribute's accessor passed over.
@@ -2787,6 +2796,9 @@ struct ClassInfo {
             if (owner) *owner = k;
             return r;
         };
+        Value* found = nullptr;
+        auto inRole = [&](ClassInfo* r) { return (found = take(r, true)) != nullptr; };
+        if (eachRole(inRole)) return found;
         const std::vector<ClassInfo*> lin = c3ClassMro(this);
         for (size_t i = 1; i < lin.size(); i++) {
             ClassInfo* k = lin[i];
@@ -2796,10 +2808,7 @@ struct ClassInfo {
                 if (accessor) continue;
             }
             if (Value* r = take(k, false)) return r;
-            for (ClassInfo* rl = k->parent.get(); rl && rl->isRole; rl = rl->parent.get())
-                if (Value* r = take(rl, true)) return r;
-            for (auto& rl : k->extraParents)
-                if (rl && rl->isRole) if (Value* r = take(rl.get(), true)) return r;
+            if (k->eachRole(inRole)) return found;
         }
         if (owner) *owner = nullptr;
         return nullptr;

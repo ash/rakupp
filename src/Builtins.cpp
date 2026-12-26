@@ -213,6 +213,7 @@ const std::vector<std::string>& typeAncestry(const std::string& t) {
         {"Real",    {"Real","Numeric","Cool","Any","Mu"}},
         {"Numeric", {"Numeric","Cool","Any","Mu"}},
         {"Str",     {"Str","Stringy","Cool","Any","Mu"}},              // Str does Stringy
+        {"Format",  {"Format","Str","Stringy","Cool","Callable","Any","Mu"}},   // a Str that formats when called
         {"Bool",    {"Bool","Int","Real","Numeric","Cool","Any","Mu"}}, // Bool IS an Int (an Int-backed enum): True.isa(Int), Bool.^mro
         {"Cool",    {"Cool","Any","Mu"}},
         // Nil is a Cool — which is what makes its inherited list and string
@@ -2316,6 +2317,12 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                 BigInt q, r; BigInt::divmod(v.ratN()->abs(), v.ratD()->abs(), q, r);
                 return BigInt::ratioToDouble(r, v.ratD()->abs()) == 1.0;
             };
+            auto numSpells = [&](const std::string& decimals) {
+                BigInt q, r; BigInt::divmod(v.ratN()->abs(), v.ratD()->abs(), q, r);
+                double f = BigInt::ratioToDouble(r, v.ratD()->abs()), t = 0;
+                for (char c : decimals) { t = f * 10; f = t - std::floor(t); if (std::floor(t) != c - '0') return false; }
+                return f == 0;
+            };
             if (v.ratN() && v.ratD() && !v.ratD()->isZero() && !nearWhole()) {
                 BigInt den = *v.ratD(); int p2 = 0, p5 = 0; BigInt q, r;
                 while (true) { BigInt::divmod(den, BigInt(2), q, r); if (!r.isZero()) break; den = q; p2++; }
@@ -2332,7 +2339,8 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                     std::string out = digits.substr(0, digits.size() - k) + "." +
                                       (k ? digits.substr(digits.size() - k) : "0");
                     if (!k) out = digits + ".0";
-                    return (neg ? "-" : "") + out;
+                    // …and past 64 bits that fraction IS a Num: its digits must spell this very Rat (1/2**70 does, 1/10**20 not)
+                    if (v.ratD()->fitsU64() || numSpells(digits.substr(digits.size() - k))) return (neg ? "-" : "") + out;
                 }
             }
             return "<" + n + "/" + d + ">";
@@ -8250,14 +8258,12 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         // `(any 0, "").defined` is True while `.Bool` is False.
         if (m == "defined") {
             Value j = Value::array(); j.setEnumName(inv.enumName());
-            j.setArr(makePayload<ValueList>());
             for (auto& el : *inv.arr()) j.arr()->push_back(Value::boolean(defined(el)));
             return Value::boolean(j.truthy());
         }
         if (m == "THREAD" && !args.empty()) {
             // shallow map: the block sees each eigenstate whole (junctions included)
             Value out = Value::array(); out.setEnumName(inv.enumName());
-            out.setArr(makePayload<ValueList>());
             for (auto& el : *inv.arr()) {
                 ValueList one{el};
                 tctx().noAutothread = true;
@@ -8265,9 +8271,10 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             }
             return out;
         }
+        // `.map` is a map over ONE item, the junction, which the block gets whole
+        if (m == "map" && !args.empty()) return methodCall(Value::list(ValueList{inv}), m, args, rwArgs);
         if (junctionInvocantThreads(inv, m)) {
             Value out = Value::array(); out.setEnumName(inv.enumName());
-            out.setArr(makePayload<ValueList>());
             for (auto& el : *inv.arr()) out.arr()->push_back(methodCall(el, m, args, rwArgs));
             return out;
         }

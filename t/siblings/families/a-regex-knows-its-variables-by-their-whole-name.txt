@@ -1,0 +1,43 @@
+# Regex::varNameStart and Regex::declEnd: `:my @*c-l;`, `/@*a-b/`, `<<$name>>` (Template::Mustache, Rakuast::RakuDoc::Render, Inline::BASIC).
+# The class: a variable in a regex is read by the whole of its name, twigil and hyphens too, wherever an atom may stand; a `:my` runs to its own `;`; and `<<$x>>` is the variable between word boundaries, where `<$x>` calls it.
+=== dynamic-array-in-a-lookahead
+grammar H { token e { :my @*c-l; { @*c-l = ")", ","; } [ <!before @*c-l> . ]* } }; say H.subparse("ab,c", :rule<e>);
+=== dynamic-array-from-outside
+my @*cl = ")", ","; grammar H { token e { [ <!before @*cl> . ]* } }; say H.parse("ab", :rule<e>); say H.subparse("ab,c", :rule<e>);
+=== declared-with-words
+grammar H { token f { :my @c-m = <x yy>; @c-m+ } }; say H.parse("xyyx", :rule<f>);
+=== declared-dynamic-scalar
+grammar H { token g { :my $*q-r = "x"; $*q-r+ } }; say H.parse("xx", :rule<g>);
+=== declared-with-a-semicolon-inside
+grammar H { token g { :my $x = "a;b"; :my %h = (a => 1); :my &f = { 1; 2 }; $x } }; say H.parse("a;b", :rule<g>);
+=== a-hyphened-parameter
+grammar H { token TOP { <h("x")> }; token h($a-b) { $a-b+ } }; say H.parse("xx");
+=== match-dynamic-array
+my @*a-b = <q r>; say "qr" ~~ /@*a-b+/; say "qr" ~~ /<@*a-b>+/;
+=== match-lexical-array
+my @w-z = <q r>; say "qr" ~~ /@w-z+/; say "qr" ~~ / <@w-z>+ /;
+=== match-scalars
+my $d-e = "q"; my $*f-g = "r"; say "qr" ~~ /$d-e/; say "qr" ~~ /$*f-g/; say "qr" ~~ /<$*f-g>/;
+=== subst-method
+my $*f-g = "r"; my @*a-b = <q r>; say "qr".subst(/$*f-g/, "X"), "qr".subst(/@*a-b/, "X");
+=== subst-operator
+my $*f-g = "r"; my @*a-b = <q r>; my $s = "qr"; $s ~~ s/$*f-g/Y/; say $s; $s = "qr"; $s ~~ s/@*a-b/Y/; say $s;
+=== bounded-in-subst
+my %v = A => 5, B => 3; my $e = "A + B"; for %v.sort>>.kv.flat -> $name, $value { $e ~~ s:g/<<$name>>/$value/ }; say $e;
+=== bounded-in-match
+my $n = "ab"; say "xab ab abx" ~~ m:g/<<$n>>/; say "ab-ab".subst(/<<$n>>/, "Z", :g); my $t = "ab cd"; say $t ~~ S:g/<<$n>>/K/;
+=== one-boundary
+my $n = "ab"; my $t = "ab cab"; $t ~~ s:g/<<$n/Q/; say $t; $t = "ab cab"; $t ~~ s:g/$n>>/Q/; say $t; $t = "abc"; $t ~~ s/«$n/Q/; say $t;
+=== bounded-array
+my @a = <x y>; my $t = "x xy"; $t ~~ s:g/<<@a>>/Q/; say $t;
+=== called-in-angles
+my $rx = /b/; my $t = "abc"; $t ~~ s/<$rx>/Q/; say $t; say "abc" ~~ /a<$rx>/;
+=== an-apostrophe-in-the-name
+my $don't = "q"; my @is'nt = <a b>; say "q" ~~ /$don't/; say "b" ~~ /@is'nt/; say "b" ~~ /<@is'nt>/; say "q" ~~ /<$don't>/;
+=== inside-a-proto-token
+my @same-site = <Lax Strict>; grammar G { token t { @same-site+ }; token c:sym<x> { :i 'S=' @same-site } }; say G.parse('LaxStrict', :rule<t>); say G.parse('s=lax', :rule('c:sym<x>'));
+=== a-declaration-ended-by-its-line
+grammar G { token u { :my &f = { 7 }
+ { say f() } a }; token v { :my @a = map { $_ + 1 }, 1, 2; { say @a } a } }; say G.parse("a", :rule<u>); say G.parse("a", :rule<v>);
+=== a-token-declared-inside
+my regex n1 { :my token SIGN { <[+-]> }; <SIGN>? \d+ }; say so "+12" ~~ &n1;

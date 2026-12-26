@@ -3423,6 +3423,27 @@ std::string logicalJoin(const std::string& base, const std::string& p) {
     return out.empty() ? "/" : out;
 }
 
+// Where `chdir`, `indir` and `IO::Path.chdir` go from `base`, spelled as Rakudo
+// spells it: `..` takes a part off and `.` adds none, but an empty part is kept,
+// so `chdir ''` stays where it was, as `/there/`, and `a//b/` keeps its slashes.
+std::string chdirJoin(const std::string& base, const std::string& p) {
+    if (!p.empty() && p[0] == '/') return p;
+    auto split = [](const std::string& s) {
+        std::vector<std::string> out(1);
+        for (char c : s) { if (c == '/') out.emplace_back(); else out.back() += c; }
+        return out;
+    };
+    std::vector<std::string> dirs = split(base);
+    dirs.erase(std::remove(dirs.begin(), dirs.end(), std::string()), dirs.end());   // (`/there/` is `/there`)
+    for (auto& d : split(p)) {
+        if (d == "..") { if (!dirs.empty()) dirs.pop_back(); }
+        else if (d != ".") dirs.push_back(d);
+    }
+    std::string out;
+    for (auto& d : dirs) out += "/" + d;
+    return out.empty() ? "/" : out;
+}
+
 // A relative IO::Path belongs to its own captured :CWD, and file operations
 // must resolve against it: `IO::Path.new('x.txt', :CWD($dir)).e` used to stat
 // x.txt wherever the PROCESS happened to stand (TAP::Harness runs whole suites

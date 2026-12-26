@@ -2553,6 +2553,7 @@ public:
     bool tryIntKernel(Callable& c, ValueList& args, int callDepth, Value& out);
     // …and a loop statement as a loop kernel (a `for` over lo..hi, a `while`,
     // a C-style `loop` past its init); false = nothing ran, run the loop
+    bool loopKernelWaits(Stmt* loop);
     bool tryLoopKernel(Stmt* loop, const std::string& var, long long lo, long long hi, const struct ChainPlan* chain = nullptr);
     // SPEED-PLAN S3a: a `.map`/`.grep` chain over a Range, read whole, as one
     // loop kernel (ChainKernel.cpp); false: run it the ordinary way
@@ -3119,7 +3120,7 @@ public:
     // IO::Path.new($f, :CWD($dir)).e to the wrong directory (BuiltinsSupply.cpp).
     std::string ioFsPath(const Value& v);
     std::string logicalCwd_; // chdir/indir's logical cwd; empty = getcwd rules
-    bool attrWhereOk(const void* whereExpr, const Value& v); // `has $.x where {…}` constraint
+    bool attrWhereOk(const void* whereExpr, const Value& v, ClassInfo* cls = nullptr); // `has $.x where {…}` constraint
     bool mainNamedAnywhere(); // %*SUB-MAIN-OPTS<named-anywhere> in force at MAIN dispatch (used by codegen)
     Value mainOption(const std::string& key);
     // Resolve one command-line word against the PROGRAM's scope: true (with the
@@ -3743,12 +3744,14 @@ public:
     void noteKeptVarType(const struct Expr* item, Value& proxy);     // …a typed variable's, with its type
     Value keptTypedStore(const Value& proxy, Value v);               // …which a store through it checks
     bool keptTyped(const Value& proxy) const;                         // …does it carry one?
+    bool keptAttrTags(const struct ClassAttr& at, ClassInfo* cls, Value& proxy);   // …or with an attribute's
     bool keptVarTags(Env* own, const std::string& nm, Value& proxy);  // …tag it with `nm`'s, if typed
     Value scalarAliasOf(Env* own, const std::string& nm, const PRef<Value>& cell);   // an alias of `nm`: its cell, or a kept Proxy
     Value keptScalarRecord(const Value& proxy, const Value& value);  // …and its `.VAR` (Nil: none)
     struct Expr* listLiteralItem(struct Index* ix); // `($a, 42)[k]`'s item k, or null
     PRef<Value> exprVarCell(const struct Expr* e, bool* boundToValue = nullptr, Env* scope = nullptr); // the cell of the variable `e` names (in `scope`)
     bool bindAttrAlias(struct Assign* a, bool sigilDeclBind); // `my $x := $!a` / `my \x = $!a` (InterpreterCalls.cpp)
+    Value* attrContainer(struct VarExpr* sv, PRef<Value>& cell); void shareNamedAttr(struct VarExpr* ve); // `$!a`'s slot, to share; before `$!a := …` (NamedContainers.cpp)
     bool bindToDeclared(struct Assign* a, bool sink, Value& out); // `@b[1] := my $c`: declare, then bind (InterpreterCalls.cpp)
     const void* containerId(const Value* slot); // what `=:=` compares (see InterpreterCalls.cpp)
     void assignContainerPrologue(struct Assign* a, bool isBind); // evalAssign's `:=` / `f() =` arms
@@ -4840,6 +4843,8 @@ public:
         const std::string& n = c->name;
         return !n.empty() && (unsigned char)n[0] - 'A' < 26u && f.t == VT::Code && f.code() && !f.code()->ci().builtin && settingTypeName(n);
     }
+    // the name an EXPORT map's key goes by here: a term `&term:<today>` is called by `&today`
+    static std::string importedName(const std::string& k) { return k.size() > 8 && k.compare(0, 7, "&term:<") == 0 && k.back() == '>' ? "&" + k.substr(7, k.size() - 8) : k; }
     const std::string& resolveClassAlias(const std::string& n) { const std::string* a = classAliasOf(n); return a ? *a : n; }
     std::string_view resolveClassAlias(std::string_view n) { const std::string* a = classAliasOf(n); return a ? std::string_view(*a) : n; }
     // what resolveClassAlias answers when that is not `n` itself, else null
@@ -5696,6 +5701,17 @@ public:
     struct ProtoCtx { std::function<Value(ValueList)> dispatch; ValueList args; };
     // the group's bodied proto, when it has real candidates to dispatch to (else null)
     const Value* protoBodyOf(const Callable& c);
+    int dispatchByShape(Callable& c);   // 1: the arguments' types alone decide a dispatch of `c`; 2: with the outcomes of its candidates' `where`s and literals; else 0
+    // What decides a dispatch for arguments of one shape: the `where`s and
+    // literals of the candidates that fit it, in declaration order, and the
+    // winner for each pattern of their outcomes (bit i: tests[i] passed; null: no candidate, or an ambiguous call).
+    struct MultiTests {
+        struct Test { const Value* cand; const Param* p; size_t arg; };
+        std::vector<Test> tests;
+        std::vector<const Value*> win;   // 1 << tests.size() of them
+        bool died = false;               // some null in `win` is a call that dies, not one no candidate takes
+    };
+    bool multiPickByShape(Callable& c, const ValueList& as, MultiTests& out);   // (MultiDispatch.cpp)
     Value protoRedispatch(); // the `{*}` dispatch point inside a proto body
     Value callProtoBody(const Value& proto, const std::function<Value(ValueList)>& dispatch,
                         ValueList args, const std::vector<ExprPtr>* rwArgs);
@@ -7152,8 +7168,20 @@ Value nativeArrayAtWidth(Interpreter& I, Value v);       // …and a native arra
 // What a `for` iterates (native codegen): an ITEMIZED list — `for $x` with an
 // array in $x — is ONE item, as the interpreter's `for` has it.
 Value rtListVal(const Value& v);   // (the copy that leaves the elements as the source has them)
+// What an `@` name BOUND to a value holds (a loop's or a block's parameter): the
+// list itself, out of its item, and a Seq as the List it caches into (bindAtParam)
+Value rtSeqAsList(Interpreter& I, Value v);   // (InterpreterCore.cpp)
+Interpreter* rtCbInterp();
+inline Value rtListItself(Value v) {
+    if (v.t != VT::Array && v.t != VT::Hash) return v;
+    v.itemized = false;
+    return RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.s == "Seq") ? rtSeqAsList(*rtCbInterp(), std::move(v)) : v;
+}
+bool isJunction(const Value& v);   // (InterpreterCore.cpp)
+bool rtSigilFits(const Value& av, char sigil);   // may an untyped `@`/`%`/`&` parameter take it?
 inline Value rtForList(const Value& v) {
-    if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil)   // (`for Nil { }` runs once, as interpreted)
+    if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil ||   // (`for Nil { }` runs once, as interpreted)
+        RAKUPP_UNLIKELY(v.t == VT::Array && !v.enumName().empty() && isJunction(v)))        // (…and over a junction, which is one value)
         { Value a = Value::array(); a.arr()->push_back(v); return a; }
     if (RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.seqTok())) rtSeqUse(v, Interpreter::SeqUse::Iterate);
     // A source the interpreter's `for` iterates LIVE (execForStmt's liveSt,
@@ -7329,6 +7357,8 @@ Value  rtCapture(ValueList parts, bool many);   // `\(…)` of values, compiled
 bool   rtMutName(const std::string& n);   // a mutator rtMutMethod takes
 [[noreturn]] void rtArityFail(const ValueList& a, int req, int max, bool unbounded, bool words);   // a compiled routine's arity, checked inline: a named Pair is no positional
 inline void rtArityCheck(const ValueList& a, int req, int max, bool unbounded, bool words) { int pos = 0, pr = 0; for (auto& v : a) if (v.t != VT::Pair) pos++; else pr += !v.namedArg; if (pos + pr < req || (!unbounded && pos > max)) rtArityFail(a, req, max, unbounded, words); }
+void rtNamesFail(const ValueList& a, const char* takes, const char* must);   // …its named arguments (codegenNamesCheck): an unknown one, a required one missing
+inline void rtNamesCheck(const ValueList& a, const char* takes, const char* must) { bool ask = *must; for (size_t i = 0; !ask && i < a.size(); i++) ask = a[i].t == VT::Pair && a[i].namedArg; if (ask) rtNamesFail(a, takes, must); }
 inline Value rtTailContained(Value v) { Interpreter::tctx().valContained = true; return v; }   // a block's value read from a container: not sunk
 inline Value rtTailBare(Value v) { Interpreter::tctx().valContained = false; return v; }   // a routine's value: the caller sinks it
 // …a subscript that REFUSED in this statement never reached a container (evalStmt's refusalsBefore): its Failure is sunk
@@ -7686,6 +7716,7 @@ inline void rtIndexStore(Interpreter& I, Value& base, const Value& key, Value v)
 // long way; anything else as rtIndexGet. (Codegen asks for these two only
 // for an array declared native: an ordinary one pays nothing for them.)
 Value rtIndexGet(const Value& base, const Value& key, bool isHash);
+Value junctionSubscript(Interpreter& I, const Value& base, const Value& key, bool isHash);   // (InterpreterCore.cpp)
 bool  rtScalarAsListBase(const Value& base);   // (InterpreterBinding.cpp)
 Value rtUndefBoundIndex(const Value& base, const Value& key);   // (InterpreterBinding.cpp)
 // …of a subscript whose base is a variable or an element: an undefined type

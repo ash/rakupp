@@ -1,0 +1,51 @@
+=== a-list
+| ("A", "B")
+| [1, 2]
+| 5
+| 2
+[exit 0]
+=== loops-over-it
+| A
+| B
+| (("A", "B"))
+[exit 0]
+=== pairs-in-parentheses
+| ("A", "B")
+| [3, 4]
+[exit 0]
+=== from-a-hash
+| $("A", "B")$[1]
+| Map
+[exit 0]
+=== from-pairs
+| $("A", "B")
+| $("A", "B")
+[exit 0]
+=== from-a-seq
+| (1, 1)
+| 3
+[exit 0]
+=== keys-and-values
+| (a => 1 b => 2)
+[exit 0]
+=== an-odd-one
+[exit 1 X::Hash::Store::OddNumber]
+=== empty
+| 0
+| Map.new
+[exit 0]
+=== no-second-store
+[exit 1 X::AdHoc]
+=== into-an-attribute
+| 2
+| 1
+| 2
+[exit 0]
+=== into-a-slurpy
+| 2
+| 1
+| 2
+[exit 0]
+=== into-a-parameter
+| ("A", "B")
+[exit 0]

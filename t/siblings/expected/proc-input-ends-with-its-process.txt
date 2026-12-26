@@ -1,0 +1,61 @@
+=== no-handle-stays-when-the-input-is-never-closed
+| True
+[exit 0]
+=== no-handle-stays-in-a-react
+| True
+[exit 0]
+=== no-handle-stays-with-the-output-tapped
+| True
+[exit 0]
+=== no-handle-stays-after-writes
+| xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+| True
+[exit 0]
+=== no-handle-stays-when-the-process-fails
+[exit 1 X::Proc::Unsuccessful]
+=== no-handle-stays-when-it-is-killed
+[exit 1 X::Proc::Unsuccessful]
+=== the-start-of-a-program-that-is-not-there-breaks
+| Broken X::OS+{X::Await::Died}
+[exit 0]
+=== a-write-after-the-end-breaks
+| print Broken X::AdHoc: Cannot write to process that has already terminated
+| say Broken X::AdHoc: Cannot write to process that has already terminated
+| put Broken X::AdHoc: Cannot write to process that has already terminated
+| write Broken X::AdHoc: Cannot write to process that has already terminated
+[exit 0]
+=== a-write-after-the-close-breaks
+| print Broken X::AdHoc: Cannot write to process after close-stdin
+| a
+| say Broken X::AdHoc: Cannot write to process after close-stdin
+| a
+| put Broken X::AdHoc: Cannot write to process after close-stdin
+| a
+| write Broken X::AdHoc: Cannot write to process after close-stdin
+| a
+[exit 0]
+=== close-twice-while-it-runs
+| a
+[exit 0]
+=== close-after-the-end-and-again
+| fine
+[exit 0]
+=== close-before-the-start-is-still-an-error
+| X::Proc::Async::MustBeStarted
+| X::Proc::Async::MustBeStarted
+[exit 0]
+=== without-w-is-still-an-error
+| X::Proc::Async::OpenForWriting
+[exit 0]
+=== a-large-write-closed-while-it-is-under-way
+| 1000000
+| Kept
+[exit 0]
+=== the-process-still-reads-to-the-end
+| l0
+| l1
+| l2
+| l3
+| l4
+| 0
+[exit 0]
