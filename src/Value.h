@@ -2831,6 +2831,20 @@ struct ClassInfo {
         return nullptr;
     }
     Value* findMethod(const std::string& m) { return findMethod(m, nullptr); }
+    // Is `m` answered by a `handles` (an attribute's or a method's) named here or
+    // above, before any class that declares `m` itself? Such a method is in no
+    // table: an operator that asks an object for `Numeric`, `Bool`, `Stringy` or
+    // `gist` asks this too, and then calls it by name. (`handles *` is only a
+    // fallback, which an operator does not reach.)
+    bool delegates(const std::string& m) const {
+        for (auto& a : attrs)
+            for (auto& h : a.handles) if (h == m) return true;
+        if (methodHandles.count(m)) return true;
+        if (methods.count(m)) return false;
+        if (parent && parent->delegates(m)) return true;
+        for (auto& p : extraParents) if (p && p->delegates(m)) return true;
+        return false;
+    }
     // `owner` (if given) receives the ClassInfo the method was found in — used to seed
     // the next method (that class's parent) for callsame/nextsame.
     Value* findMethod(const std::string& m, ClassInfo** owner) {

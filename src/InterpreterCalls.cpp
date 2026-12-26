@@ -5660,6 +5660,10 @@ bool objMethodStrHook(const Value& v, const char* method, std::string& out) {
         return true;
     }
     if (!g_revInterp || v.t != VT::Object || !v.obj() || !v.obj()->cls) return false;
+    if (v.obj()->cls->delegates(method)) {   // (a `handles <gist>`)
+        try { out = g_revInterp->strOf(g_revInterp->methodCall(v, method, ValueList{})); return true; }
+        catch (...) { return false; }
+    }
     // (a method `--exe` compiled is a builtin Code, and a user's: compiledMethod)
     Value* m = v.obj()->cls->findMethod(method);
     if (!m || m->t != VT::Code || !m->code() || (m->code()->ci().builtin && !m->code()->ci().compiledMethod)) return false;

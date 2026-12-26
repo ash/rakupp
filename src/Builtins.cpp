@@ -6900,7 +6900,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
     static const std::string kStr = "Str";
     const bool userStringy = opEq(mName, "Stringy") &&
                              invIn.t == VT::Object && invIn.obj() && invIn.obj()->cls &&
-                             invIn.obj()->cls->findMethod("Stringy");
+                             (invIn.obj()->cls->findMethod("Stringy") || invIn.obj()->cls->delegates("Stringy"));
     MName m{(opEq(mName, "perl") && !userPerl)      ? kRaku
           : (opEq(mName, "Stringy") && !userStringy) ? kStr
                                                  : mName};
@@ -10476,7 +10476,7 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
     if (inv.t == VT::Object || inv.t == VT::Code || inv.t == VT::Regex) {
         // …and Any's mutators and `.sum` (its `.Numeric`), whose candidates take no defined object, in Rakudo's words
         if (m == "push" || m == "append" || m == "unshift" || m == "prepend" || m == "splice" || (m == "sum" && args.empty())) {
-            if (m == "sum" && inv.t == VT::Object && inv.obj()->cls->findMethod("Numeric")) return methodCall(inv, "Numeric", {});
+            if (m == "sum" && inv.t == VT::Object && (inv.obj()->cls->findMethod("Numeric") || inv.obj()->cls->delegates("Numeric"))) return methodCall(inv, "Numeric", {});
             const std::string prof = noMatchProfile(inv, args, m != "splice");
             throw RakuError{Value::typeObj("X::Multi::NoMatch"), m == "splice"
                 ? "Cannot resolve caller splice(" + inv.typeName() + ":D" + (prof.empty() ? "" : ", " + prof) + "); Routine does not have any candidates.  Is only the proto defined?"

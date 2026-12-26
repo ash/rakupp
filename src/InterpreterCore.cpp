@@ -7978,6 +7978,8 @@ bool Interpreter::boolify(const Value& v) {
         ClassInfo& ci = *v.obj()->cls;
         const uint64_t none = (g_symbolGen.load(std::memory_order_relaxed) + 1) << 1 | 1;   // (neither: asked once)
         if (ci.plainBoolKey != none) {
+            if (ci.delegates("Bool"))
+                return const_cast<Interpreter*>(this)->methodCall(v, "Bool", ValueList{}).truthy();
             if (Value* b = ci.findMethod("Bool"))
                 return invokeMethod(*b, v, {}).truthy();
             if (Value* br = ci.findMethod("Bridge")) // a Real bridges to its numeric value

@@ -783,7 +783,11 @@ Value Interpreter::prefixNumeric(const std::string& op, const Value& v) {
     // numeric prefix on an object uses its .Numeric (or .Bridge/.Int): `+$o`, `-$o`
     if ((op == "+" || op == "-") && v.t == VT::Object && v.obj() && v.obj()->cls) {
         for (const char* nm : {"Numeric", "Bridge", "Int"})
-            if (Value* m = v.obj()->cls->findMethod(nm)) {
+            if (nm[0] != 'I' && v.obj()->cls->delegates(nm)) {
+                Value n = methodCall(v, nm, ValueList{});
+                return op == "-" ? negOf(n) : n;
+            }
+            else if (Value* m = v.obj()->cls->findMethod(nm)) {
                 ValueList none; Value n = invokeMethod(*m, v, none);
                 if (op == "-") return negOf(n);
                 return n;
@@ -2370,6 +2374,7 @@ std::string Interpreter::gistOf(const Value& v, bool skipUser) {
         // that defers (`nextsame`/`callsame`) needs the candidate under it —
         // a parent's gist, or the built-in one — and invokeMethod alone
         // establishes neither.
+        if (!skipUser && v.obj()->cls->delegates("gist")) return methodCall(v, "gist", ValueList{}).toStr();
         if (!skipUser && v.obj()->cls->findMethod("gist"))
             return invokeMethodChain("gist", v.obj()->cls.get(), v, {}, nullptr).toStr();
         // exceptions gist to their message (`say $!` prints "boom", not X::AdHoc<obj>)
@@ -2618,13 +2623,9 @@ std::string Interpreter::strOf(const Value& v) {
         // `$obj.Str` was fine.
         // (never .gist: an object with only a gist still stringifies as Type<id>)
         for (const char* nm : {"Str", "Stringy"}) // ~$o uses .Stringy, print uses .Str
-            if (v.obj()->cls->findMethod(nm))
+            if (v.obj()->cls->delegates(nm)) return strOf(methodCall(v, nm, ValueList{}));   // (a `handles <Str>`)
+            else if (v.obj()->cls->findMethod(nm))
                 return invokeMethodChain(nm, v.obj()->cls.get(), v, {}, nullptr).toStr();
-        // …or an attribute that `handles <Str>` answers it
-        for (ClassInfo* c = v.obj()->cls.get(); c; c = c->parent.get())
-            for (auto& a : c->attrs)
-                for (auto& h : a.handles)
-                    if (h == "Str") return methodCall(v, "Str", ValueList{}).toStr();
         // an Exception stringifies to its .message (Raku: Exception.Str is .message),
         // whether message is a method or a plain attribute.
         if (Value* m = v.obj()->cls->findMethod("message")) { ValueList none; return invokeMethod(*m, v, none).toStr(); }
@@ -4129,7 +4130,8 @@ Value Interpreter::postfixI(Value v) {
         else if (v.t == VT::Type) { auto it = classes_.find(v.s); if (it != classes_.end()) ci = it->second.get(); }
         if (ci)
             for (const char* nm : {"Numeric", "Bridge"})
-                if (Value* m = ci->findMethod(nm)) { ValueList none; v = invokeMethod(*m, v, none); break; }
+                if (v.t == VT::Object && ci->delegates(nm)) { v = methodCall(v, nm, ValueList{}); break; }
+                else if (Value* m = ci->findMethod(nm)) { ValueList none; v = invokeMethod(*m, v, none); break; }
         if (v.t == VT::Complex) return Value::complex(-v.im(), v.n);
     }
     return Value::complex(0.0, v.toNum());

@@ -56,6 +56,7 @@ std::string classRefusal(const ClassDecl* cd, const std::set<std::string>& progr
     // (a native `is rw` method hands back a copy of the container it returns)
     for (auto& md : cd->methods)
         if (md->retRw) return "an `is rw` method, whose result is a container";
+        else if (!md->handles.empty()) return "`handles` on the method `" + md->name + "`";
     return "";
 }
 
@@ -67,17 +68,19 @@ namespace rakupp {
 // attribute's own accessor? `$.name` is `self.name`: a subclass's `method
 // name`, its own `has $.name`, a role's method or the class's own method of
 // that name answer it, as the interpreter's call asks. Only when the program
-// declares `name` once — the one accessor — is it the attribute read.
+// declares `name` once — the one accessor — is it the attribute read. (A name
+// that is a method alone is a call: `method g { $.f }`.)
 bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>& classes, const std::string& name) {
     int seen = 0;
+    bool attr = false;
     for (auto& [cn, cd] : classes) {
         (void)cn;
         if (!cd) continue;
-        for (auto& a : cd->attrs) if (a.pub && a.name == name) seen++;
+        for (auto& a : cd->attrs) if (a.pub && a.name == name) { seen++; attr = true; }
         for (auto& m : cd->methods) if (m && m->name == name) seen++;
         if (seen > 1) return true;
     }
-    return false;
+    return !attr;
 }
 
 // The attribute a method of `cls` names as `var`, as the runtime (rtAttrGet and

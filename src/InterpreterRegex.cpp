@@ -4851,20 +4851,14 @@ bool valueSmartmatchHook(const std::string& op, const Value& l, const Value& r, 
 // through it, so numeric operators work on `class F does Real` instances.
 Value bridgeReal(Interpreter& I, const Value& v) {
     if (v.t == VT::Object && v.obj() && v.obj()->cls) {
-        if (Value* br = v.obj()->cls->findMethod("Bridge"))  { ValueList none; return I.invokeMethod(*br, v, none); }
-        if (Value* nu = v.obj()->cls->findMethod("Numeric")) { ValueList none; return I.invokeMethod(*nu, v, none); }
-        // …or a DELEGATED one. `has FatRat $.fatrat handles <Numeric …>` gives
-        // the object the method without putting it in the class's table, so the
-        // lookups above missed it and every numeric comparison against such an
-        // object fell back to comparing addresses — FatRatStr is written exactly
-        // that way and `$x.FatRatStr == $x` was False for every value.
-        for (ClassInfo* c = v.obj()->cls.get(); c; c = c->parent.get())
-            for (auto& at : c->attrs)
-                for (auto& h : at.handles)
-                    if (h == "Bridge" || h == "Numeric" || h == "*") {
-                        ValueList none;
-                        return I.methodCall(v, h == "Bridge" ? "Bridge" : "Numeric", none);
-                    }
+        // …declared, or DELEGATED: `has FatRat $.fatrat handles <Numeric …>` gives
+        // the object the method without putting it in the class's table
+        // (FatRatStr is written that way).
+        for (const char* nm : {"Bridge", "Numeric"}) {
+            if (v.obj()->cls->delegates(nm) || (nm[0] == 'N' && v.obj()->cls->delegates("*")))
+                return I.methodCall(v, nm, ValueList{});
+            if (Value* m = v.obj()->cls->findMethod(nm)) return I.invokeMethod(*m, v, ValueList{});
+        }
     }
     return v;
 }

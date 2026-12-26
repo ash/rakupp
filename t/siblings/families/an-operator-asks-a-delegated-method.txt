@@ -1,0 +1,48 @@
+# `has $.v handles <Numeric Bool Stringy gist>`: the operator that asks an
+# object for that method gets the delegate's answer, as the method call does.
+=== bool
+class A { has $.v handles <Bool> = 0 }; my $a = A.new; say ?$a; say !$a; say so $a; say "x" if $a; say $a ?? 1 !! 2; say $a && 7; say not $a
+=== bool-as-a-condition
+class A { has $.v handles <Bool> = 0 }; my $a = A.new; say ($a || 5); say $a.Bool; say (A.new, 1).grep(?*).elems; say "u" unless $a; while $a { say "loop"; last }
+=== stringy
+class A { has $.v handles <Stringy> = "s" }; my $a = A.new; say $a ~ "x"; say "$a" eq "s"
+=== gist
+class A { has $.v handles <gist> = "s" }; my $a = A.new; say $a; say [$a]; say $a.gist
+=== star-does-not-give-bool
+class A { has $.v handles * = 0 }; my $a = A.new; say ?$a
+=== numeric-of-a-list
+class A { has $.v handles <Numeric> = <a b c> }; my $a = A.new; say +$a; say -$a; say $a.Numeric
+=== by-a-method
+class A { method x handles <Numeric Bool> { 0 } }; my $a = A.new; say +$a; say ?$a
+=== renamed
+class A { has $.v handles (Numeric => "elems") }; my $a = A.new(v => (1,2)); say +$a; say $a == 2
+=== inherited
+class A { has $.v handles <Numeric> = 6 }; class B is A { }; say +B.new; say sqrt(A.new + 3); say (A.new, A.new).sum
+=== sum-of-itself
+class A { has $.v handles <Numeric> = 6 }; say A.new.sum
+=== child-delegates-over-a-parent-s-method
+class P { method Bool { True }; method Numeric { 1 } }; class A is P { has $.v handles <Bool Numeric> = 0 }; say ?A.new; say +A.new; say A.new.Bool; say A.new.Numeric
+=== child-declares-over-a-parent-s-delegation
+class P { has $.v handles <Bool Numeric> = 0 }; class A is P { method Bool { True }; method Numeric { 5 } }; say ?A.new; say +A.new; say A.new.Bool; say A.new.Numeric
+=== from-a-role
+role R { has $.v handles <Bool Numeric> = 0 }; class A does R { }; say ?A.new; say +A.new
+=== over-a-role-s-method
+role R { method Bool { True }; method Numeric { 7 } }; class A does R { has $.v handles <Bool Numeric> = 0 }; say ?A.new; say +A.new
+=== role-beside-a-role
+role Q2 { }; role R { has $.v handles <Bool Numeric Str> = 0 }; class A does Q2 does R { }; say ?A.new; say +A.new; say ~A.new
+=== from-a-hash
+class A { has %.v handles <Bool Numeric> }; say ?A.new; say ?A.new(v => {a => 1}); say +A.new(v => {a => 1})
+=== keeps-its-type
+class A { has $.v handles <Numeric> = 1/3 }; say (+A.new).^name; say (-A.new).raku
+=== bool-is-not-numeric
+class A { has $.v handles <Numeric Str> = "0" }; my $a = A.new; say ?$a; say ~$a
+=== str
+class A { has $.v handles <Str> = 5 }; say ~A.new; say A.new.Str.^name; say (A.new ~ 1)
+=== from-an-array
+class A { has @.v handles <Bool Numeric elems> }; say ?A.new; say ?A.new(v => (1,2)); say +A.new(v => (1,2)); say A.new(v => 1..5) + 1
+=== gist-and-raku-in-a-list
+class A { has $.v handles <gist raku> = "s" }; my $a = A.new; say (1, $a); say [$a].raku; say {a => $a}; say [[$a],]
+=== str-in-a-list
+class A { has $.v handles <gist raku Str> = "s" }; my $a = A.new; say $a.raku; put (1, $a); print $a, "\n"; put [$a].join("-")
+=== equality-and-assignment
+class A { has $.v handles <Numeric> = 6 }; my $x = A.new; say $x == 6; $x += 2; say $x; say 2 ** A.new; say 10 - A.new
