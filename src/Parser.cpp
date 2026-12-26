@@ -8106,16 +8106,25 @@ ExprPtr Parser::parsePrimary() {
                 mc->line = ln;
                 mc->inv = std::make_unique<SelfTerm>();
                 mc->method = raw.substr(2) + symSuffix;
-                if (paren ? !isKind(Tok::RParen) : dotColonCall)
+                // One expression whose top-level commas separate the arguments,
+                // as `self.a: …` reads its own: so a trailing comma closes the
+                // list (`$.a(2, 3,)`, `$.a: 2, 3, if $x`), a list infix takes
+                // both sides of it whole (`2, 3 Z 4, 5`), and colonpairs may
+                // follow one another without a comma (`:a :b, 1`). Inside `( )`
+                // a block is an argument, even in a condition.
+                if (paren ? !isKind(Tok::RParen) : dotColonCall) {
+                    struct CondRestore { bool& f; bool v; ~CondRestore() { f = v; } } cr{stmtCond_, stmtCond_};
+                    if (paren) stmtCond_ = false;
                     for (;;) {
-                        // BP_COMMA + 1: stop AT the comma so each argument is its
-                        // own. At BP_COMMA the comma is swallowed and `$.a(2, 3)`
-                        // arrives as one list argument, which numifies to its
-                        // element count — `2`, quietly, instead of 5.
-                        mc->args.push_back(parseExpr(BP_COMMA + 1));
-                        if (isKind(Tok::Comma)) { advance(); continue; }
-                        break;
+                        ExprPtr arg = parseExpr(BP_ZIP - 1);
+                        if (arg->kind == NK::ListExpr && !static_cast<ListExpr*>(arg.get())->parenned)
+                            for (auto& it : static_cast<ListExpr*>(arg.get())->items) mc->args.push_back(std::move(it));
+                        else mc->args.push_back(std::move(arg));
+                        if (!isOp(":") || peek().spaceBefore ||
+                            !(peek().kind == Tok::Ident || peek().kind == Tok::IntLit || peek().kind == Tok::Var ||
+                              (peek().kind == Tok::Op && peek().text == "!"))) break;
                     }
+                }
                 if (paren) expectKind(Tok::RParen, ")");
                 if (raw[0] == '@' || raw[0] == '%') {
                     auto u = std::make_unique<Unary>();

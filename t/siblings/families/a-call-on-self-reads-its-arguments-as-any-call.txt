@@ -1,0 +1,58 @@
+# `$.f(…)`, `@.f(…)`, `%.f(…)`, `&.f(…)` and `$.f: …` take what `self.f(…)`
+# takes: a trailing comma, colonpairs in a row, a list infix over the whole
+# list, a block inside a condition.
+=== trailing-comma
+class A { method f(*@a, *%h) { @a.elems ~ %h.keys.sort.join }; method g { $.f(1, 2,) } }; say A.g
+=== trailing-comma-after-named
+class A { method f(*@a, *%h) { @a.elems ~ %h.keys.sort.join }; method g { $.f(1, :a(3), b => 2,) } }; say A.g
+=== trailing-comma-one-list
+class A { method f(**@a) { @a.raku }; method g { $.f((1, 2),) } }; say A.g
+=== trailing-comma-over-lines
+class A {
+    method f(*@a) { @a.elems }
+    method g {
+        $.f(
+            1,   # one
+            2,   # two
+        )
+    }
+}
+say A.g
+=== trailing-comma-colon-form
+class A { method f(*@a) { @a.elems }; method g { my $r = $.f: 1, 2,; $r }; method h { $.f: 1, 2, 3, } }; say A.g; say A.h
+=== trailing-comma-colon-form-in-brackets
+class A { method f(*@a) { @a.elems }; method g { [$.f: 1, 2,] }; method h { ($.f: 1, 2, 3,) } }; say A.g; say A.h
+=== trailing-comma-before-a-modifier
+class A { method f(*@a) { say @a.elems }; method g { $.f: 1, 2, if 1; $.f: 1, 2, unless 1; self.f: 5, if 1; } }; A.g
+=== list-context
+class A { method f(*@a) { |@a }; method g { @.f(1, 2,).raku } }; say A.g
+=== hash-context
+class A { method f(*@a) { |@a }; method g { %.f(1, 2,).raku } }; say A.g
+=== callable-context
+class A { method f(*@a) { -> $x { @a.elems + $x } }; method g { &.f(1, 2,)(3) } }; say A.g
+=== sym-candidate
+class A { method f:sym<x>(*@a) { @a.elems }; method g { $.f:sym<x>(1, 2,) } }; say A.g
+=== in-a-string
+class A { method f(*@a) { @a.elems }; method g { "<$.f(1, 2,)>" } }; say A.g
+=== colonpairs-in-a-row
+class A { method f(*@a, *%h) { @a.elems ~ %h.keys.sort.join }; method g { $.f(:a:b) }; method h { $.f(:a :b, 1) }; method i { $.f(1, :a :!b,) } }; say A.g; say A.h; say A.i
+=== list-infix-over-the-whole-list
+class A { method f(**@a) { @a.raku }; method g { $.f(1, 2 Z 3, 4) }; method h { $.f(1 xx 2, 4 Z 5) } }; say A.g; say A.h
+=== assignment-in-an-argument
+class A { method f(**@a) { @a.raku }; method g { my $y; $.f($y = 1, 2,) ~ $y } }; say A.g
+=== a-block-in-a-condition
+class A { method f(&c) { c() }; method g { if $.f({ 5 }) { "y" } } }; say A.g
+=== calls-among-operators
+class A { method f($x) { $x + 1 }; method g { $.f(1) + $.f(2) }; method h { my @r = $.f(1), $.f(2),; @r }; method i { 0 ?? $.f(1) !! $.f(2) } }; say A.g; say A.h; say A.i
+=== no-arguments
+class A { method f(*@a) { @a.elems }; method g { $.f() ~ $.f( ) ~ $.f } }; say A.g
+=== two-commas
+class A { method f(*@a) { @a.elems }; method g { $.f(1,,) } }; say A.g
+=== only-a-comma
+class A { method f(*@a) { @a.elems }; method g { $.f(,) } }; say A.g
+=== a-semicolon
+class A { method f(*@a) { @a.elems }; method g { $.f(1; 2) } }; say A.g
+=== a-method-named-without-parentheses
+class A { method f(*@a) { @a.elems }; method g { $.f }; method h { $.f ~ "x" }; method i { "<$.f>" }; method j { my $x = $.f; $x.raku } }; say A.g; say A.h; say A.i; say A.j
+=== a-role-s-method-named-without-parentheses
+role R { method f { 5 } }; class A does R { method g { $.f + 1 } }; class B is A { }; say A.g; say B.new.g
