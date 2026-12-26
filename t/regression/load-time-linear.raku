@@ -52,4 +52,16 @@ for @cases -> $c {
     note "  $name: {$short.fmt('%.1f')} ms at 2k, {$long.fmt('%.1f')} ms at 16k" if $quadratic;
 }
 
+# From 2k to 32k: the names an EVAL'd text holds were listed, each looked up in
+# the list, for a text too long to be kept as well. That took 21x at 16k, under
+# the limit above, and 78x here, where linear is about sixteen.
+{
+    my &stmt  = @cases[0].value;
+    my $short = ms(&stmt, 2_000);
+    my $long  = ms(&stmt, 32_000);
+    my $quadratic = $long >= 100 && $long / max($short, 0.01) >= 40;
+    ck(!$quadratic, "many names in one text: linear");
+    note "  many names: {$short.fmt('%.1f')} ms at 2k, {$long.fmt('%.1f')} ms at 32k" if $quadratic;
+}
+
 say $fails ?? "FAILED $fails" !! "PASS";
