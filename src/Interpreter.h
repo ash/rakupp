@@ -7163,6 +7163,15 @@ Value nativeArrayAtWidth(Interpreter& I, Value v);       // …and a native arra
 // What a `for` iterates (native codegen): an ITEMIZED list — `for $x` with an
 // array in $x — is ONE item, as the interpreter's `for` has it.
 Value rtListVal(const Value& v);   // (the copy that leaves the elements as the source has them)
+// What an `@` name BOUND to a value holds (a loop's or a block's parameter): the
+// list itself, out of its item, and a Seq as the List it caches into (bindAtParam)
+Value rtSeqAsList(Interpreter& I, Value v);   // (InterpreterCore.cpp)
+Interpreter* rtCbInterp();
+inline Value rtListItself(Value v) {
+    if (v.t != VT::Array && v.t != VT::Hash) return v;
+    v.itemized = false;
+    return RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.s == "Seq") ? rtSeqAsList(*rtCbInterp(), std::move(v)) : v;
+}
 inline Value rtForList(const Value& v) {
     if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil)   // (`for Nil { }` runs once, as interpreted)
         { Value a = Value::array(); a.arr()->push_back(v); return a; }

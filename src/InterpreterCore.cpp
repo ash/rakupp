@@ -2864,6 +2864,13 @@ struct ForViewResync {
 static bool ownElements(const Value& v, const Value& raw) {
     return v.t == VT::Array && v.arr() && !v.isList && !v.ext() && !raw.itemized && !isJunction(v);
 }
+// A Seq that lands in an `@` name is the List it caches into (bindAtParam).
+static void seqAsItsList(Interpreter& I, Value& v, const std::string& name) {
+    static const Param plain;
+    if (!name.empty() && name[0] == '@' && v.t == VT::Array && v.isList && v.s == "Seq") I.bindAtParam(plain, v);
+}
+Value rtSeqAsList(Interpreter& I, Value v) { seqAsItsList(I, v, "@"); return v; }
+Interpreter* rtCbInterp() { return g_cbInterp; }
 static bool atVar(const Expr* e) {
     return e->kind == NK::VarExpr && !static_cast<const VarExpr*>(e)->name.empty() && static_cast<const VarExpr*>(e)->name[0] == '@';
 }
@@ -3019,7 +3026,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     scope->define(fs->vars[0], std::move(k));
                     if (fs->varTraits.size() > 1 && (fs->varTraits[1] & ForStmt::VT_RW))
                         scope->define(fs->vars[1], Value::cellHolder(pv.pairValS()));
-                    else { Value v = *pv.pairVal(); v.readonly = true; scope->define(fs->vars[1], std::move(v)); }
+                    else { Value v = *pv.pairVal(); v.readonly = true; loopListItself(*this, v, fs->vars[1]); scope->define(fs->vars[1], std::move(v)); }
                     runLoopBody(fs->body.get(), scope, fs->label, true, true, col);
                     return forResult();
                 }
@@ -3052,7 +3059,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             const Value kvGuard = src->ofType().empty() && !src->elemDefault() ? Value::any()
                                 : elemAliasGuard(*src, false, containerNameOf(le, '@'));
             auto bindVar = [&](Env* sc, size_t k, Value v) {
-                if (!isRwVar(k)) v.readonly = true;
+                if (!isRwVar(k)) { v.readonly = true; loopListItself(*this, v, fs->vars[k]); }
                 else if (!kvMode || k == 1) nativeElemTag(natT, v);
                 sc->define(fs->vars[k], std::move(v));
             };
@@ -3289,7 +3296,18 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
             auto arr = lv.arrS();
             const size_t n0 = arr->size();
             Value was;
-            for (size_t i = 0; pick ? pick->has(i) : reversed ? i < n0 : i < arr->size(); i++) {
+            // An `@` name may hold a list still being read (`my @a = lazy 1..3`, an
+            // `@v` parameter given a Seq): its elements are pulled as the loop walks
+            // off those there, as the block form's growTo does.
+            const auto lzst = lv.ext() && !pick && !reversed && arr == lv.arrS() && !isMultiDimShaped(lv)
+                                  ? std::static_pointer_cast<LazySeqState>(lv.ext()) : std::shared_ptr<LazySeqState>();
+            const bool live = lzst && lzst->walkedLive(), wantsLast = live && (loopPhaserMask(fs->body.get()) & 2);
+            auto growTo = [&](size_t want) -> bool {   // true = element `want` exists
+                while (live && arr->size() <= want && !lzst->exhausted)
+                    if (!lzst->appendNext(*arr)) lzst->exhausted = true;
+                return want < arr->size();
+            };
+            for (size_t i = 0; pick ? pick->has(i) : reversed ? i < n0 : growTo(i); i++) {
                 const size_t pi = pick ? pick->second[i] : reversed ? n0 - 1 - i : i;
                 {   // P3 no-crash contract: the element COPY takes the
                     // container's stripe (same key as the push/mutator
@@ -3305,7 +3323,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     if (takes == 2) { nativeElemTag(backNat, topic); was = topic; }
                 }
                 bool cont = runLoopBody(fs->body.get(), env, fs->label, i == 0, pick ? !pick->more &&
-                                        i + 1 == pick->second.size() : i + 1 == (reversed ? n0 : arr->size()), col);
+                                        i + 1 == pick->second.size() : live ? wantsLast && !growTo(i + 1) : i + 1 == (reversed ? n0 : arr->size()), col);
                 if (const Value* now = takes == 2 ? stored(was, pi) : nullptr) {
                     ParStripe es(*this, arr.get());
                     if (pi < arr->size()) (*arr)[pi] = *now;
@@ -3576,11 +3594,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         if (!nm.empty() && ((nm[0] == '$' && (arrayElemSrc || nm != "$_")) ||
                             (arrayElemSrc && (ascii::isalpha((unsigned char)nm[0]) || nm[0] == '_'))))
             itemizeScalar(v);
-        // …and an `@` or `%` parameter binds the array or hash ITSELF,
-        // not the item container it came in: `for %h.kv -> $k, @rows`
-        // then iterates @rows' elements, as a sub's `@rows` would
-        if (!nm.empty() && (nm[0] == '@' || nm[0] == '%') && (v.t == VT::Array || v.t == VT::Hash))
-            v.itemized = false;
+        loopListItself(*this, v, nm);
         // `$` only, as bindParams does: `-> @inner` binds the array
         // ITSELF, and `.push` through it mutates the object rather than
         // assigning to the container, so it stays legal.
@@ -3941,7 +3955,10 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         // positions grep keeps (grepArrayView), found here, where the grep
         // itself is still unread — and stays so
         auto grepView = liveLazy && aliasVars ? grepArrayView(fs->list.get()) : nullptr;
-        if (listv.t == VT::Array && listv.arr() && (!liveLazy || grepView)) {
+        // …and so are a lazy ARRAY's (`my @a = lazy 1..3; $_ *= 2 for @a`), which
+        // keeps what the walk pulls: growTo, below
+        const bool lazyOwn = liveLazy && aliasVars && !listv.isList && atVar(fs->list.get());
+        if (listv.t == VT::Array && listv.arr() && (!liveLazy || grepView || lazyOwn)) {
             auto arr = listv.arrS(); // share, don't copy the elements
             // `$_` is rw-aliased to the elements when the source is a mutable
             // `@`-variable, so `for @a { $_ *= 10 }` writes back into @a.
@@ -5373,6 +5390,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 if (!p.coerce && !p.type.empty()) dv = coerceViaSubset(dv, p.type);
                 if (p.coerce && !p.type.empty())
                     coerceParam(p, dv); // `IO:D() :$cwd = $*CWD` coerces the DEFAULT too, as an argument is
+                seqAsItsList(*this, dv, p.name);   // (`:@a = SEQ`: the List of it, as an argument)
                 valueOnly(p, dv, false);
                 env->define(slotName(p, pidx), dv);
                 if (!p.captureName.empty())
@@ -5545,6 +5563,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
             // …and a coercion type coerces it as it would an argument (`IO() $f = 'x'`
             // is an IO::Path, so a `where *.f` sees one); coerceParam checks the source type
             if (p.coerce && !p.type.empty() && p.sigil == '$') coerceParam(p, dv);
+            seqAsItsList(*this, dv, p.name);   // `@a = SEQ` holds the List of it, as an argument would
             valueOnly(p, dv, false);
             env->define(slotName(p, pidx), std::move(dv));
         } else {

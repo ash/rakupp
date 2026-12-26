@@ -2187,7 +2187,7 @@ struct Codegen {
         if (sigil == '$')
             return nat == 'i' || nat == 'n' ? "rtNatItem(" + init + ", '" + nat + "')"
                  : nat ? "itemizedScalar(" + init + ")" : "rtBoxedItem(" + init + ")";
-        if (sigil == '@' || sigil == '%') return !copy ? "unitemized(" + init + ")" : sigil == '@' ? "rtSelfPack(rtArrayVal(unitemized(" + init + ")))" : "rtCoerceHash(unitemized(" + init + "))";
+        if (sigil == '@' || sigil == '%') return !copy ? (sigil == '@' ? "rtListItself(" : "unitemized(") + init + ")" : sigil == '@' ? "rtSelfPack(rtArrayVal(unitemized(" + init + ")))" : "rtCoerceHash(unitemized(" + init + "))";
         return init;
     }
     std::string declVar(const std::string& rakuName, const std::string& init, bool byRef = false) {
