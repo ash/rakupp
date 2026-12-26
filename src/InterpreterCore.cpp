@@ -2107,7 +2107,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             auto* es = static_cast<ExprStmt*>(s);
             if (es->yieldsContainer < 0) es->yieldsContainer = exprYieldsContainer(e) ? 1 : 0;
             bool contained = es->yieldsContainer == 1 ||
-                             ((e->kind == NK::Call || e->kind == NK::MethodCall) && tc.valContained);
+                             ((e->kind == NK::Call || e->kind == NK::MethodCall || e->kind == NK::NameTerm) && tc.valContained);
             // …except that a subscript which REFUSED never reached a container:
             // `$str<k>` on a non-Associative is a Failure standing in for the
             // element slot, not the slot itself, so sinking it detonates the way

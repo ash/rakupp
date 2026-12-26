@@ -1,0 +1,87 @@
+# Class: a compiled statement throws its value away as the interpreter does, whatever expression made it: a sub named without parentheses, `try`, `do`, another prefix, a block. Only a value still in a container is left alone.
+=== a-bare-name
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; z; z; say "done"
+=== a-bare-name-in-loops
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; for ^2 { z }; my $i = 0; while $i++ < 2 { z }; loop (my $j = 0; $j < 2; $j++) { z }; repeat { z } while False; say "done"
+=== a-bare-name-in-branches
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; if 1 { z }; unless 0 { z }; given 1 { z }; with 1 { z }; z if 1; z for ^2; say "done"
+=== a-bare-name-is-rw
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; my $k = l(1); sub rwk is rw { $k }; rwk; rwk(); say "done"
+=== a-bare-name-ends-a-routine
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; sub f { z }; f; sub g { z; 5 }; g; my $x = f; say "done"
+=== try-an-expression
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; try l(1); for ^2 { try l(2) }; try z; say "done"
+=== try-a-block
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; try { l(1) }; for ^2 { try { l(2) } }; try { l(3); l(4) }; say "done"
+=== try-that-dies
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; try { l(1); die "x"; l(2) }; say $!.message; try die "y"; say $!.message; say "done"
+=== try-with-a-catch
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; try { l(1); CATCH { default { say "caught" } } }; try { die "x"; CATCH { default { say "caught"; l(2) } } }; say "done"
+=== try-keeps-a-container
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; my $r; try $r = l(1); try { $r = l(2) }; my @a; try @a[0] = l(3); try { $r }; try $r; say "done"
+=== try-handed-on
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; my $x = try l(1); my @a = (try l(2)); sub f { try l(3) }; my $y = f; say $x.n, @a[0].n, $y.n; f; say "done"
+=== do-an-expression
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; do l(1); for ^2 { do l(2) }; do z; say "done"
+=== do-a-block
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; do { l(1) }; for ^2 { do { l(2) } }; do { l(3); l(4) }; say "done"
+=== do-a-statement
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; do if 1 { l(1) }; do given 1 { l(2) }; do unless 0 { l(3) }; say "done"
+=== do-keeps-a-container
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; my $r; do $r = l(1); do { $r = l(2) }; do { $r }; say "done"
+=== do-handed-on
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; my $x = do l(1); my $y = do { l(2) }; say $x.n, $y.n; sub f { do { l(3) } }; my $q = f; f; say "done"
+=== quietly-and-once
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; quietly l(1); quietly { l(2) }; for ^3 { once l(3) }; say "done"
+=== a-modifier
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; for ^2 { l(1) if 1 }; for ^2 { l(2) unless 0 }; l(3) if 1; l(4) with 1; say "done"
+=== a-bare-block
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; { l(1) }; { z }; for ^2 { { l(2) } }; say "done"
+=== a-nested-prefix
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; try do l(1); do try l(2); try { do { l(3) } }; say "done"
+=== a-parenthesized-call
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; (l(1)); (z); (try l(2)); say "done"
+=== an-operator
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; l(1) // 3; 0 || l(2); 1 && z; 1 ?? z !! 0; l(3) orelse 5; 1 andthen l(4); say "done"
+=== a-method
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; class M { method m { L.new(:n(1)) }; method v { self.m; z; try self.m; do self.m; 5 } }; M.v; M.m; M.new.m; try M.m; say "done"
+=== a-closure
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; my &c = { l(1) }; c; c(); my $d = -> { z }; $d(); try $d(); do $d(); say "done"
+=== a-user-operator
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; sub prefix:<%%%>($n) { l($n) }; sub infix:<+++>($a, $b) { l($a + $b) }; sub postfix:<!!!>($n) { l($n) }; %%%1; 1 +++ 1; 3!!!; say "done"
+=== a-multi
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; multi mm { l(1) }; multi mm($x) { l($x) }; mm; mm(2); mm 3; try mm; do mm(4); say "done"
+=== a-returned-value
+class L { has $.n; method sink { say "sunk $.n" } }; sub l($n) { L.new(:$n) }; sub z { L.new(:n(0)) }; sub f { return l(1) }; f; f(); try f; do f; sub g($x) { return l(2) if $x; 5 }; g(1); g(0); say "done"
+=== failure-by-a-bare-name
+sub g { Failure.new("x") }; my $r = "lived"; { g; CATCH { default { $r = .message } } }; say $r
+=== failure-out-of-fail
+sub g { fail "x" }; sub t { g; 5 }; say (try t) // $!.message; sub u { for ^2 { g }; 5 }; say (try u) // $!.message
+=== failure-out-of-try
+sub t { try Failure.new("x"); 5 }; say (try t) // $!.message; sub u { try { fail "y" }; 6 }; say (try u) // $!.message
+=== failure-out-of-do
+sub g { fail "x" }; sub t { do g(); 5 }; say (try t) // $!.message; sub u { do { g }; 6 }; say (try u) // $!.message
+=== failure-out-of-a-prefix
+sub t { +"zz"; 5 }; say (try t) // $!.^name; sub u { -"zz"; 5 }; say (try u) // $!.^name; sub v { ?"zz"; 7 }; say (try v)
+=== failure-kept
+sub g { fail "x" }; my $k = g; my $r = "lived"; { $k; try $k; do $k; CATCH { default { $r = .message } } }; say $r; say $k.defined
+=== failure-of-a-subscript
+sub t { my $s = "abc"; $s<k>; 5 }; say (try t) // $!.^name
+=== proc-out-of-try
+my $r = "lived"; { try run("false"); CATCH { default { $r = .^name } } }; say $r
+=== proc-out-of-do
+my $r = "lived"; { do run("false"); CATCH { default { $r = .^name } } }; say $r
+=== proc-out-of-a-sub
+sub p { run "false" }; my $r = "lived"; { p; CATCH { default { $r = .^name } } }; say $r; $r = "lived"; { for ^2 { p }; CATCH { default { $r = .^name } } }; say $r
+=== proc-kept
+sub p { run "false" }; my $x = p; my $c; try $c = p; try { $c = run("false") }; say $x.exitcode, $c.exitcode
+=== a-lazy-map
+sub f { (1, 2).map({ say "m$_" }) }; f; try f; do f; try { (3, 4).map({ say "m$_" }) }; say "done"
+=== a-gather
+sub f { gather { say "g"; take 1 } }; f; try f; do { f }; try gather { say "h"; take 1 }; say "done"
+=== a-lazy-map-kept
+sub f { (1, 2).map({ say "m$_"; $_ }) }; my $x = f; say "made"; my @a = f; say @a; say "done"
+=== a-plain-value
+sub f { 5 }; sub s { "x" }; my $n = 0; for ^3 { f; s; try f; do s; $n++; ++$n; -$n; !$n }; say $n
+=== a-word-that-is-a-term
+sub t { my $n = 0; for ^2 { now; time; rand; $n++ }; $n }; say t

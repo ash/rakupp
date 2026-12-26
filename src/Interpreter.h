@@ -7233,6 +7233,12 @@ inline void rtSinkCallStmt(Interpreter& I, const Value& v, bool inTarget = false
     if (RAKUPP_UNLIKELY(Interpreter::sinkMatters(v)) && !Interpreter::tctx().valContained && !(inTarget && v.t == VT::Object))
         I.sinkValue(v);
 }
+// A subscript's value is its container's, unless the subscript REFUSED in this
+// very statement (g_subscriptRefusals): that Failure stands for no element.
+template <class T> inline void rtSinkRefusedStmt(Interpreter&, const T&, unsigned long long) {}
+inline void rtSinkRefusedStmt(Interpreter& I, const Value& v, unsigned long long before) {
+    if (RAKUPP_UNLIKELY(g_subscriptRefusals != before) && v.t == VT::Hash && v.hashKind == "Failure") I.sinkValue(v);
+}
 bool rtForPull(const Value& lst, size_t i);   // the cold half: grow a lazy source
 inline bool rtForHas(const Value& lst, size_t i) {
     return (lst.arr() && i < lst.arr()->size()) || (lst.ext() && rtForPull(lst, i));
