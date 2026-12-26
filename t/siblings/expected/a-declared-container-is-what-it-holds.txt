@@ -1,0 +1,138 @@
+=== a-list
+| (1, 2)
+| List
+| ()
+| List
+| X::Immutable
+[exit 0]
+=== a-list-from-each-kind-of-value
+| W.new(a => (1,))
+| (1, 2)
+| (5,)
+| (1, 2, 3)
+[exit 0]
+=== through-a-role-and-a-subclass
+| (1, 2)
+| (1, 2)
+[exit 0]
+=== what-the-attribute-says
+| List
+| List
+[exit 0]
+=== a-map
+| Map.new((:a(1)))
+| Map
+| Map.new
+| died
+[exit 0]
+=== a-class-that-is-an-array
+| MyA
+| hi
+| 2
+| 3
+[exit 0]
+=== a-set-bound-in-tweak
+| Set
+| True
+[exit 0]
+=== a-bag-hash
+| ("c"=>2).BagHash
+[exit 0]
+=== a-list-bound-in-build
+| (1, 2)
+[exit 0]
+=== a-list-bound-in-a-method
+| (1, 2)
+[exit 0]
+=== an-array
+| [1, 2, 3]
+| Array
+[exit 0]
+=== a-hash
+| 2
+| Hash
+[exit 0]
+=== a-class-that-is-a-hash
+| MyH
+| hi
+| 1
+[exit 0]
+=== a-list-keeps-its-items
+| (1, (2, 3), [4])
+| (2, 3)
+| 3
+| 4
+[exit 0]
+=== a-list-s-element-is-no-container
+| X::Assignment::RO
+| True
+[exit 0]
+=== a-buf
+| Buf.new(1,2)
+| Buf.new()
+[exit 0]
+=== a-blob-of-a-width
+| Blob[uint8].new(1,2)
+[exit 0]
+=== a-variable-that-is-a-set
+| Set
+| 2
+[exit 0]
+=== a-variable-that-is-a-map
+| Map
+| X::AdHoc
+[exit 0]
+=== a-variable-that-is-a-list
+| List
+| ()
+| died
+[exit 0]
+=== a-clone
+| (1, 2)
+| List
+[exit 0]
+=== a-bag
+| 2
+| Bag
+[exit 0]
+=== a-set-hash
+| (a b c)
+[exit 0]
+=== a-variable-that-is-an-array-class
+| MyA
+| 2
+| MyA
+| 3
+| 5
+[exit 0]
+=== an-attribute-assigned-in-a-method
+| MyA
+| 6
+| 1
+| 2
+[exit 0]
+=== a-class-with-a-store
+| St
+| 4
+| 2
+[exit 0]
+=== a-class-with-a-store-of-keys
+| St
+| 1!
+[exit 0]
+=== what-a-set-attribute-says
+| 0
+| Set
+[exit 0]
+=== an-array-bound-to-a-list-attribute
+| [1, 2, 4]
+[exit 0]
+=== a-variable-that-is-a-set-hash
+| 3
+| (7 8)
+| SetHash
+[exit 0]
+=== a-list-in-a-loop
+| (1, 2)
+| (2, 2)
+[exit 0]

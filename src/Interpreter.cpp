@@ -4,6 +4,7 @@
 #include "InterpreterParts.h"
 #include "RatNum.h"
 #include "Sandbox.h"
+#include "Construct.h"
 
 namespace rakupp {
 
@@ -3460,6 +3461,14 @@ void Interpreter::bindPositional(Value& lv, Value& rhs, bool dollarSource, const
     // `=` assignment flattens iterables into the array; `:=` BINDS — the
     // list's items stay what they are (`my @t := ^10, (1,2), [3]` is 3
     // elements: a Range, a List, an Array — not their union).
+    // (a name that `is Set` takes a Set, and nothing else)
+    if (lv.t == VT::Hash && kQuantHashKinds.count(lv.hashKind.str())) {
+        if (rhs.t != VT::Hash || rhs.hashKind != lv.hashKind)
+            throwTypedV("X::TypeCheck::Binding", {{"got", rhs}, {"expected", Value::typeObj(lv.hashKind.str())}},
+                        "Type check failed in binding; expected " + lv.hashKind.str() + " but got " + rhs.typeName());
+        raceW(&lv) = rhs;
+        return;
+    }
     // …and a bound LIST stays a List: `@!segments := @segments.List` is how
     // URI::Path publishes an immutable segment list, and `is-deeply` against
     // `('x','y','z')` compares the type. Only a non-List Array is demoted,

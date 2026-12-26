@@ -566,8 +566,7 @@ Value Interpreter::AttrBuild::namedStore(const Value* pv, const ClassAttr& at, E
 // What an `@` or `%` attribute holds once it is GIVEN v: the assignment its container makes
 // (coerceToSigil), a `has %.b is Bag` its own; then the declared element type (typedAttrContainer).
 Value Interpreter::AttrBuild::typedContainer(Value v, const ClassAttr& at) {
-    if (at.sigil == '%' && kQuantHashKinds.count(at.containerIs)) return makeBaggy(v.flatten(), at.containerIs);
-    return typedAttrContainer(I, coerceToSigil(std::move(v), at.sigil, at.objKeyed), at, ci.get());
+    return fillContainer(I, std::move(v), at, ci.get());
 }
 
 // Did a hook write the attribute before its class's turn came to it? Then its
@@ -704,30 +703,11 @@ void Interpreter::AttrBuild::level(size_t lvlIx, Pass pass, Scope& sc) {
                 else if (nominalDeclType(at.type)) seed = Value::typeObj(at.type);
                 nativeAttrWidth(seed, at.type);
             }
-            if (!at.containerIs.empty() && at.sigil == '%') {
-                if (kQuantHashKinds.count(at.containerIs))
-                    seed = makeBaggy({}, at.containerIs); // has %.a is Set — empty Setty
-                else if (userContainer) {
-                    // a USER type: the attribute IS an instance of it, so
-                    // its methods are reachable. DBIish declares
-                    // `has %.Converter is DBDish::TypeConverter` and then
-                    // calls `.convert` on it; as a plain Hash there was no
-                    // such method and nothing said which line was at fault.
-                    ValueList none;
-                    ensureEnv();
-                    seed = I.methodCall(Value::typeObj(at.containerIs), "new", none);
-                }
-            }
-            // `has @.a is Buf` — an array attribute whose container is a byte buffer
-            // (or a user Positional type)
-            else if (!at.containerIs.empty() && at.sigil == '@') {
-                static const std::set<std::string> blobTypes = {
-                    "Blob", "Buf", "blob8", "blob16", "blob32", "blob64", "buf8", "buf16", "buf32", "buf64"};
-                if (blobTypes.count(at.containerIs) || userContainer) {
-                    ValueList none;
-                    ensureEnv();
-                    seed = I.methodCall(Value::typeObj(at.containerIs), "new", none);
-                }
+            // `has %.a is Set`, `has @.a is List`, `has %.Converter is DBDish::TypeConverter`:
+            // the attribute IS one of that type, so its methods are reachable
+            if (!at.containerIs.empty()) {
+                if (userContainer) ensureEnv();
+                declaredContainer(I, at.containerIs, at.sigil, nullptr, seed);
             }
         }
         // Pre-seed the slot so a self-referential default (`.= new`,

@@ -695,7 +695,6 @@ trim-round-join-and-head-answer-the-same-however-they-are-reached/substr-with-a-
 trim-round-join-and-head-answer-the-same-however-they-are-reached/the-value-of-a-hash-s-pair-is-a-container
 trim-round-join-and-head-answer-the-same-however-they-are-reached/type-objects-and-undefined-values
 a-built-in-method-reads-its-variable-as-any-read-does/a-junction-a-failure-and-a-type-in-the-variable
-a-built-in-method-reads-its-variable-as-any-read-does/a-subclass-and-a-program-s-own-method
 a-built-in-method-reads-its-variable-as-any-read-does/a-value-with-a-mixin-an-enum-and-an-allomorph
 a-built-in-method-reads-its-variable-as-any-read-does/an-argument-whose-read-changes-the-invocant
 a-built-in-method-reads-its-variable-as-any-read-does/an-unset-and-an-undefined-variable

@@ -11,6 +11,7 @@
 #include "BindPlan.h"
 #include "RatNum.h"
 #include "PlainFill.h"
+#include "Construct.h"
 #include <array>   // kShape in the typed-store check; MSVC does not bring it in through the headers
 #if defined(__linux__)
 #include <sys/resource.h>   // RLIMIT_STACK: the main thread's stack on musl (currentThreadStackSize)
@@ -11301,7 +11302,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
             if (!vd.containerIs.empty() && (sigil == '%' || sigil == '@')) {
                 static const std::set<std::string> quant = {
                     "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
-                if (sigil == '%' && quant.count(vd.containerIs)) { // my %h is Set — an empty Setty
+                if (quant.count(vd.containerIs)) { // my %h is Set — an empty Setty
                     init = makeBaggy({}, vd.containerIs);
                     init.ofTypeM() = vd.containerOf; // `is Bag[Int]` keys on Int
                 }
@@ -16678,7 +16679,11 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             }
         }
         int nb = lv->natBits(); bool ns = lv->natSigned; bool nf = lv->natFloat; // native-int container: preserve width & wrap
-        if (sigil == '@') {
+        // `my @s is Set = …`, `my @a is MyArray = …`: what the name holds is filled
+        if (sigil == '@' && opEq(a->op, "=") && lv->t == VT::Hash && kQuantHashKinds.count(lv->hashKind.str()))
+            hashStore(*lv, rhs, true, targetName('@'));
+        else if (sigil == '@' && opEq(a->op, "=") && fillBoxedContainer(*lv, rhs, '@')) {}
+        else if (sigil == '@') {
             std::string keepType = lv->ofType(); // the container keeps its element type
             // …and its ELEMENT DEFAULT: `my @a is default(9) = 1,2` still answers
             // 9 for an unassigned slot (assignment refills, it does not redeclare)
@@ -31340,7 +31345,8 @@ Value Interpreter::evalVarExpr(Expr* e) {
                         "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
                     static const std::set<std::string> blobTypes = {
                         "Blob", "Buf", "blob8", "blob16", "blob32", "blob64", "buf8", "buf16", "buf32", "buf64"};
-                    if (sigil == '%' && quant.count(vd.containerIs)) {
+                    if (sigil == '@' && vd.containerIs == "List") init.isList = init.readonly = true;
+                    else if (quant.count(vd.containerIs)) {
                         init = makeBaggy({}, vd.containerIs);
                         init.ofTypeM() = vd.containerOf;
                     }
@@ -31502,7 +31508,12 @@ Value Interpreter::evalVarExpr(Expr* e) {
         if (!vd.containerIs.empty() && (sigil == '%' || sigil == '@')) {
             static const std::set<std::string> quant = {
                 "Set", "SetHash", "Bag", "BagHash", "Mix", "MixHash"};
-            if (sigil == '%' && quant.count(vd.containerIs)) {
+            if (sigil == '@' && vd.containerIs == "List") {
+                Value c = Value::array();
+                c.isList = c.readonly = true;
+                return declDef(std::move(c));
+            }
+            if (quant.count(vd.containerIs)) {
                 Value c = makeBaggy({}, vd.containerIs);
                 c.ofTypeM() = vd.containerOf;
                 return declDef(std::move(c));

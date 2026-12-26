@@ -27,6 +27,11 @@ void checkAttrStore(Interpreter& I, Value& v, const ClassAttr& at, const std::st
 // An `@` or `%` attribute's value with the declared element type on it and asked of its elements
 Value typedAttrContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo* ci);
 
+// The container a declaration names (`is List`, `is Set`, `is MyArray`), empty or
+// filled from `given`; and the filling of an object that is one (DeclaredContainer.cpp)
+bool declaredContainer(Interpreter& I, const std::string& type, char sigil, const Value* given, Value& out);
+bool fillBoxedContainer(Value& obj, const Value& given, char sigil);
+
 // Has the class whose turn level `i` of `chain` is filled on a `submethod
 // BUILD` of its own? Then a named argument reaches its attributes through that.
 bool attrLevelOwnsBuild(const AttrChainView& chain, size_t i);

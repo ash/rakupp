@@ -1,0 +1,64 @@
+# `has @.a is List`, `has %.v is Map`, `has @.s is Set`, `has @.x is MyArray`,
+# and `my` the same way: the name holds a container of the type it declares.
+=== a-list
+class W { has @.a is List }; my $w = W.new(a => (1,2)); say $w.a.raku; say $w.a.^name; say W.new.a.raku; say W.new.a.^name; say (try { $w.a.push(3); 1 }) // $!.^name
+=== a-list-from-each-kind-of-value
+class W { has @.a is List }; say W.new(a => (1,)).raku; say W.new(a => [1,2]).a.raku; say W.new(a => 5).a.raku; say W.new(a => 1..3).a.raku
+=== through-a-role-and-a-subclass
+role R { has @.a is List }; class W does R { }; class V is W { }; say W.new(a => (1,2)).a.raku; say V.new(a => (1,2)).a.raku
+=== what-the-attribute-says
+class W { has @.a is List }; say W.^attributes[0].container.^name; say W.^attributes[0].type.^name
+=== a-map
+class W { has %.v is Map }; my $w = W.new(v => {a => 1}); say $w.v.raku; say $w.v.^name; say W.new.v.raku; say (try { $w.v<b> = 2; 1 }) // "died"
+=== a-class-that-is-an-array
+class MyA is Array { method hi { "hi" } }; class W { has @.v is MyA }; my $w = W.new(v => (1,2)); say $w.v.^name; say $w.v.hi; say $w.v.elems; $w.v.push(3); say $w.v[2]
+=== a-set-bound-in-tweak
+class W { has @.v is Set; submethod TWEAK { @!v := <a b>.Set } }; my $w = W.new; say $w.v.^name; say $w.v<a>
+=== a-bag-hash
+class W { has %.v is BagHash }; my $w = W.new; $w.v<c>++; $w.v<c>++; say $w.v.raku
+=== a-list-bound-in-build
+class W { has @.a is List; submethod BUILD(:@a) { @!a := @a.List } }; say W.new(a => (1,2)).a.raku
+=== a-list-bound-in-a-method
+class W { has @.a is List; method s(*@b) { @!a := @b.List; self } }; say W.new.s(1,2).a.raku
+=== an-array
+class W { has @.a is Array }; my $w = W.new(a => (1,2)); $w.a.push(3); say $w.a.raku; say $w.a.^name
+=== a-hash
+class W { has %.v is Hash }; my $w = W.new(v => {a => 1}); $w.v<b> = 2; say $w.v.elems; say $w.v.^name
+=== a-class-that-is-a-hash
+class MyH is Hash { method hi { "hi" } }; class W { has %.v is MyH }; my $w = W.new(v => {a => 1}); say $w.v.^name; say $w.v.hi; say $w.v<a>
+=== a-list-keeps-its-items
+class W { has @.a is List }; my $w = W.new(a => (1, (2, 3), [4])); say $w.a.raku; say $w.a[1].raku; say +$w.a; say $w.a.sum
+=== a-list-s-element-is-no-container
+class W { has @.a is List }; my $w = W.new(a => (1,2)); say (try { $w.a[0] = 5; 1 }) // $!.^name; say $w.a eqv (1,2)
+=== a-buf
+class W { has @.a is Buf }; say W.new(a => (1,2)).a.raku; say W.new.a.raku
+=== a-blob-of-a-width
+class W { has @.a is blob8 }; say W.new(a => (1,2)).a.raku
+=== a-variable-that-is-a-set
+my @v is Set = 1,2,2; say @v.^name; say @v.elems
+=== a-variable-that-is-a-map
+my %v is Map = a => 1; say %v.^name; say (try { %v<b> = 1; 1 }) // $!.^name
+=== a-variable-that-is-a-list
+my @l is List = 1,2; say @l.^name; my @l2 is List; say @l2.raku; say (try { @l2.push(1); 1 }) // "died"
+=== a-clone
+class W { has @.a is List }; my $w = W.new(a => (1,2)); say $w.clone.a.raku; say $w.clone.a.^name
+=== a-bag
+class W { has %.v is Bag }; my $w = W.new(v => <a b a>); say $w.v<a>; say $w.v.^name
+=== a-set-hash
+class W { has %.v is SetHash }; my $w = W.new(v => <a b a>); $w.v<c> = True; say $w.v.keys.sort
+=== a-variable-that-is-an-array-class
+class MyA is Array { has $.z }; my @a is MyA = 1,2; say @a.^name; say @a.elems; @a = 4,5,6; say @a.^name; say @a.elems; say @a[1]
+=== an-attribute-assigned-in-a-method
+class MyA is Array { }; class W { has @.v is MyA; method s { @!v = 1,2; @!v[5] = 1; @!v } }; my $w = W.new; say $w.s.^name; say $w.v.elems; .say for $w.v.head(2)
+=== a-class-with-a-store
+class St does Positional { has @!d; method STORE(*@v, :$INITIALIZE) { @!d = @v.map(* * 2); self }; method AT-POS($i) { @!d[$i] }; method elems { @!d.elems } }; class W { has @.a is St }; my $w = W.new(a => (1,2)); say $w.a.^name; say $w.a[1]; say $w.a.elems
+=== a-class-with-a-store-of-keys
+class St does Associative { has %!d; method STORE(\v, :$INITIALIZE) { %!d = v; self }; method AT-KEY($i) { %!d{$i} ~ "!" } }; class W { has %.a is St }; my $w = W.new(a => {k => 1}); say $w.a.^name; say $w.a<k>
+=== what-a-set-attribute-says
+class W { has @.a is Set }; my $w = W.new; say $w.a.elems; say W.^attributes[0].container.^name
+=== an-array-bound-to-a-list-attribute
+class W { has @.a is List; method s { @!a := [1,2]; @!a.push(4); @!a.raku } }; say W.new.s
+=== a-variable-that-is-a-set-hash
+my @s is SetHash = 1,2; @s{3} = True; say @s.elems; @s = 7,8; say @s.keys.sort; say @s.^name
+=== a-list-in-a-loop
+for 1..2 { my @l is List = $_, 2; say @l.raku }

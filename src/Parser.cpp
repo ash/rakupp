@@ -14721,10 +14721,11 @@ StmtPtr Parser::parseClass(bool isRole, bool isGrammar, bool isPackage, bool isU
                         // `has %.a is Set` — the QuantHash family, and also any
                         // user type: `has %.Converter is DBDish::TypeConverter`
                         // makes the attribute an instance of that role, not a
-                        // plain Hash. Only a capitalised name, so `is rw` and the
+                        // plain Hash. Only a capitalised name or a Blob's, so `is rw` and the
                         // other lowercase traits are untouched.
                         const std::string& tn = cur().text;
-                        if (!tn.empty() && ascii::isupper((unsigned char)tn[0])) {
+                        static const std::set<std::string> blobs = {"blob8", "blob16", "blob32", "blob64", "buf8", "buf16", "buf32", "buf64"};
+                        if (!tn.empty() && (ascii::isupper((unsigned char)tn[0]) || blobs.count(tn))) {
                             std::string full = tn;
                             advance();
                             // QUALIFIED names keep their `::segment`s — the

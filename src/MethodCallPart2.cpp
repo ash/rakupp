@@ -352,6 +352,7 @@ Value attributeMetaObject(ClassAttr& a, const std::string& ownerName) {
     (*at.hash())["required"] = !a.required ? Value::typeObj("Mu")
                              : a.requiredWhy.empty() ? Value::integer(1) : Value::str(a.requiredWhy);
     (*at.hash())["package"] = Value::typeObj(ownerName);
+    if (!a.containerIs.empty() && (a.sigil == '@' || a.sigil == '%')) (*at.hash())["containerIs"] = Value::str(a.containerIs);
     for (auto& ut : a.userTraits) (*at.hash())["trait:" + ut.first] = ut.second;
     if (!a.pod.empty()) { // declarator pod, answered by .WHY
         (*at.hash())["why"] = Value::str(a.pod);
@@ -434,8 +435,10 @@ int Interpreter::probeMethodExists(const Value& inv, const std::string& mn, cons
     return probeWith(ValueList{Value::integer(0)}) ? -1 : 1;
 }
 
-// What an `@` or `%` attribute holds once it is GIVEN v, for the planned fill (PlainFill.h)
+// What an `@` or `%` attribute holds once it is GIVEN v: by its class's default
+// construction, planned (PlainFill.h) or not (Construct.cpp), or by `.clone`
 Value fillContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo* ci) {
+    if (Value own; !at.containerIs.empty() && declaredContainer(I, at.containerIs, at.sigil, &v, own)) return own;
     return typedAttrContainer(I, coerceToSigil(std::move(v), at.sigil, at.objKeyed), at, ci);
 }
 
@@ -740,7 +743,7 @@ static Value containerPlaceholder(ValueMap& h) {
     const std::string an = h.count("name") ? h["name"].toStr() : "";
     const char* kind = an.empty() ? "Scalar" : an[0] == '@' ? "Array" : an[0] == '%' ? "Hash" : "Scalar";
     auto bc = std::make_shared<ClassInfo>();
-    bc->name = kind;
+    bc->name = h.count("containerIs") ? h["containerIs"].toStr() : kind;   // (`has @.a is List`)
     bc->nativeParent = kind;
     auto od = makePayload<ObjectData>();
     od->cls = bc;
@@ -7183,7 +7186,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     if (wasNil && at.defaultTrait && at.sigil == '$') v = eval(const_cast<Expr*>(at.defaultTrait));
                     std::string held;
                     checkAttrStore(*this, v, at, roleTypeIn(ci.get(), at.type, held), wasNil, ci->declEnv.get());
-                    ni->attrs[slot] = typedAttrContainer(*this, coerceToSigil(std::move(v), at.sigil, at.objKeyed), at, ci.get());
+                    ni->attrs[slot] = fillContainer(*this, std::move(v), at, ci.get());
                 };
                 // …in every class that has a public one of the name, as `new` fills them
                 bool found = false;
