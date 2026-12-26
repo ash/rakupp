@@ -67,6 +67,7 @@ the `- YYYY-MM-DD: N of M` shape in every sweep write-up):
 - 2026-09-17: 1,006 of 2,529
 - 2026-11-18: 1,182 of 2,584
 - 2026-12-25: 1,313 of 2,629 (1,283 earlier that day, before its regressions were fixed)
+- 2026-12-26: 1,322 of 2,629
 
 The points from 2026-09-12 on are **boards** rather than fresh whole-ecosystem
 runs: every distribution carries a verdict, but only the dists a cycle touched
@@ -754,3 +755,39 @@ one passing dist in 22, 88 in all, were tested again on the build with the last 
 OpenSSL::Socket, and Cro::HTTP, whose http2-request-parser test races with its
 own plan: it failed once there, then passed 25 runs of 25. The build of the
 sweep failed it once in 25.
+
+### 2026-12-26: 1,322 of 2,629
+
+The same lists were swept a fourth time, with new stores, on
+`5.13.0-46-g372b37a8`. The network dropped during the sweep and 63 dists could
+not be fetched, so 89 dists were tested again with a limit of 240 seconds: those
+63, the ones that had run out of time, and those whose verdict had changed.
+Per-dist results: [ecosweep/sweep-2637-dec26.tsv](ecosweep/sweep-2637-dec26.tsv)
+and, for the 89, [ecosweep/rerun-2637-dec26.tsv](ecosweep/rerun-2637-dec26.tsv).
+
+| verdict | with the 89 | as swept | third sweep, with P5each |
+|---|---:|---:|---:|
+| **pass** | **1,322** | 1,296 | 1,313 |
+| self-fail | 961 | 948 | 962 |
+| dep-fail | 183 | 183 | 182 |
+| other | 68 | 40 | 68 |
+| dep-build-fail | 44 | 44 | 44 |
+| build-fail | 31 | 31 | 31 |
+| timeout | 19 | 24 | 28 |
+| fetch-fail | 1 | 63 | 1 |
+
+Ten were gained: DataStar, DBIish, DBIish::Transaction, Geo::Region,
+KeyNub::LicDongle, LocalTime, MinG, Pg::Notify, Tika and UNIX::Daemonize. Three
+of them do not pass every time, as the third sweep's notes say: LocalTime, MinG
+and Tika. That sitting left them out, and this one counts them; without them it
+is 1,319.
+
+One was lost, DirHandle, and its earlier pass said nothing: the test skipped
+itself, because opening a directory failed. It opens now, and 2 of its 13 tests
+fail. The module sets the caller's `$_` through `CALLER::LEXICAL::<$_>`, and
+Raku++ ignores that store. Older builds do the same.
+
+The build has none of what went into main later that day: the fixes from the
+classification of the failing modules
+([ecosweep/CLASSIFY-2026-12-25.md](ecosweep/CLASSIFY-2026-12-25.md)), and the
+ones after them.
