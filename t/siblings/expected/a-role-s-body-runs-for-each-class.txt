@@ -121,3 +121,11 @@
 | hi
 | D
 [exit 0]
+=== the-role-s-own-attributes-are-not-there-yet
+| [$!x]
+| ($!w $!x $!z)
+[exit 0]
+=== a-parent-s-role-s-attributes-are
+| [$!x $!q $!w]
+| [$!q]
+[exit 0]

@@ -183,6 +183,8 @@ void Interpreter::runRoleClassStatements(ClassInfo* cls, const std::string& clsN
         for (auto& p : r->extraParents) walk(p.get());
         for (auto& c : r->composedRoles) walk(c.get());
     };
+    struct Composing { const ClassInfo*& at; const ClassInfo* was; ~Composing() { at = was; } } composing{composing_, composing_};
+    if (!cls->isRole) composing_ = cls;
     if (cls->isRole) walk(cls);
     else runRolesForClass(cls, clsName);
     for (auto& r : cls->composedRoles) walk(r.get());

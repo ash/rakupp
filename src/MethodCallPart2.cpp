@@ -6514,7 +6514,13 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     if (!c->isRole) owner = c->name;
                     else if (c == ci.get()) owner = c->name;
                     if (local && !(c == ci.get() || (c->isRole && owner == ci->name))) break;
-                    for (auto& a : c->attrs) out.arr()->push_back(attributeMetaObject(a, owner));
+                    const bool awaits = composing_ && composing_ == ci.get() && owner == ci->name && ci->decl;
+                    if (awaits && c->isRole) continue;
+                    for (auto& a : c->attrs) {
+                        if (awaits && std::none_of(ci->decl->attrs.begin(), ci->decl->attrs.end(),
+                                                   [&](const AttrDecl& d) { return d.name == a.name && d.sigil == a.sigil; })) continue;
+                        out.arr()->push_back(attributeMetaObject(a, owner));
+                    }
                 }
                 return out;
             }

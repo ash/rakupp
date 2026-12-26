@@ -4753,6 +4753,7 @@ public:
     bool customHowMethod(const Value& inv, const std::string& m, ValueList& args, Value& out);
     int customHowMatch(const Value& l, const Value& r);
     // …and a class whose `find_method` is the program's own (also gated by haveCustomHows_)
+    const ClassInfo* composing_ = nullptr;   // the class whose roles' bodies run: it has none of their attributes yet
     struct PlainFindMethod {   // while it lives, `.^find_method` is the engine's
         std::set<std::string>& s; bool mine;
         explicit PlainFindMethod(ExecContext& t) : s(t.metaForwarding), mine(s.insert("find_method").second) {}

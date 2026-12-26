@@ -74,3 +74,7 @@ role R { my $n = ::?CLASS.^name; my constant K = [1]; my @l = 1, 2; method n { @
 role R { my $n = ::?CLASS.^name; my class In { method v { 4 } }; my enum E <a b>; method n { $n ~ In.v ~ b } }; class C does R { }; say C.n
 === an-expression-alone
 role M { method hi { "hi" } }; role R { ::?CLASS.HOW does M; my $n = ::?CLASS.^name; method n { $n } }; class C does R { }; class D does R { }; say C.HOW.hi; say D.n
+=== the-role-s-own-attributes-are-not-there-yet
+role V { has $!w; has $.z; my @a = ::?CLASS.^attributes.map(*.name); method n { @a } }; class C does V { has $.x }; say C.n; say C.^attributes.map(*.name).sort
+=== a-parent-s-role-s-attributes-are
+role V { has $.w; my @a = ::?CLASS.^attributes.map(*.name); method n { @a } }; class Q does V { has $.q }; class P is Q does V { has $.x; }; say P.n; say Q.n
