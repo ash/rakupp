@@ -3,7 +3,6 @@
 # The gate passes these and fails on any other divergence. A probe that starts
 # to agree must come off this list (--tier=exe-O --prune). The list only shrinks,
 # except in the commit that adds the probes (--tier=exe-O --accept FAMILY).
-junction-argument-autothreads/multi-sub
 junction-argument-autothreads/none-junction
 junction-argument-autothreads/recursive
 junction-argument-autothreads/return-type
@@ -50,7 +49,6 @@ a-place-runs-its-subscripts-once/push-the-sub
 a-reader-hands-on-the-element-it-was-given/a-match-as-the-source
 a-class-check-asks-the-class/a-user-defined
 a-class-check-asks-the-class/a-user-isa-and-WHAT
-a-multi-call-is-as-plain-as-its-candidate/a-junction-argument
 a-multi-call-is-as-plain-as-its-candidate/a-multi-adds-to-a-built-in
 a-multi-call-is-as-plain-as-its-candidate/a-plain-sub-in-between
 a-multi-call-is-as-plain-as-its-candidate/in-a-block-held-in-a-variable
@@ -73,7 +71,6 @@ a-seq-is-read-once-however-its-result-is-asked/a-join-whose-separator-reads-the-
 a-prepared-regex-answers-as-the-full-one/a-slash-parameter
 a-prepared-regex-answers-as-the-full-one/subjects-that-are-no-strings
 calls-on-a-class/accessor-public-twigil
-calls-on-a-class/multi-class-argument
 calls-on-a-class/operator-on-class
 calls-on-a-class/refusals
 native-attributes/num-refused
@@ -100,8 +97,6 @@ a-declaration-s-initialiser-names-it/do-inside-an-expression
 a-declaration-s-initialiser-names-it/from-try
 a-declaration-s-initialiser-names-it/in-a-string
 a-declaration-s-initialiser-names-it/in-a-while-condition
-kernel-calls-in-place/multi-method-ambiguous
-kernel-calls-in-place/multi-method-narrower
 kernel-calls-in-place/nqp-argument-a-later-one-steps
 kernel-calls-in-place/sub-rw-of-a-literal
 kernel-calls-in-place/sub-rw-two-names-one-variable
@@ -113,3 +108,5 @@ names-a-module-hands-over/an-exception-passed-on
 a-sealed-name-finds-what-the-scopes-hold/type-before-declaration
 a-write-to-a-typed-rw-name-reaches-the-variable/in-a-loop
 a-write-to-a-typed-rw-name-reaches-the-variable/is-raw
+proc-input-ends-with-its-process/no-handle-stays-when-it-is-killed
+proc-input-ends-with-its-process/no-handle-stays-when-the-process-fails
