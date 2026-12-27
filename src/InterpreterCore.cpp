@@ -2899,6 +2899,17 @@ static void loopListItself(Interpreter& I, Value& v, const std::string& name) {
 static bool atVar(const Expr* e) {
     return e->kind == NK::VarExpr && !static_cast<const VarExpr*>(e)->name.empty() && static_cast<const VarExpr*>(e)->name[0] == '@';
 }
+struct ForCollectTailScope {
+    ExecContext& context;
+    const void* body;
+    const Expr* expression;
+
+    ~ForCollectTailScope() {
+        context.collectTailBody = body;
+        context.collectTail = expression;
+    }
+};
+
 Value Interpreter::execForStmt(Stmt* s, bool sink) {
     auto* fs = static_cast<ForStmt*>(s);
     LabelLoopScope lls{tctx(), fs->label};
@@ -2907,10 +2918,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
         fs->hasStateCache = (mayHaveStateDecl(fs->list.get()) || mayHaveStateDecl(fs->body.get())) ? 1 : 0;
     LoopStateFrame lsf{tctx(), !fs->modifier && fs->hasStateCache != 0}; // per-execution `state` reset, as in WhileStmt
     // (see ExecContext::collectTail)
-    struct TailG {
-        ExecContext& t; const void* b; const Expr* e;
-        ~TailG() { t.collectTailBody = b; t.collectTail = e; }
-    } tailG{tctx(), tctx().collectTailBody, tctx().collectTail};
+    ForCollectTailScope tailScope{tctx(), tctx().collectTailBody, tctx().collectTail};
     struct UnsunkG { ExecContext& t; const void* b; ~UnsunkG() { t.unsunkBody = b; } } unsunkG{tctx(), tctx().unsunkBody};
     if (!sink && !fs->asExpr) tctx().unsunkBody = fs->body.get();   // (the block's last statement: see unsunkBody)
     const Expr* tailVar = fs->asExpr ? forBodyTailVar(fs->body.get()) : nullptr;
@@ -3778,7 +3786,7 @@ Value Interpreter::execForStmt(Stmt* s, bool sink) {
                     freshScope();
                     topic = &scope->define(var, topicInt(k));
                 }
-                if (!runLoopBody(fs->body.get(), scope, fs->label, k == lo, k == hi, col, rb)) break;
+                if (!runLoopBody(fs->body.get(), scope, fs->label, k == lo, k == hi, col, rb) || k == hi) break;
             }
             return forResult();
         }
@@ -12431,7 +12439,9 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         // live behind a shared_ptr, so writing through a held COPY writes the
         // real thing (Log::Async's suite sets an rw attr through `logger`).
         Value* base;
-        try { base = lvalue(mc->inv.get(), /*asInvocant=*/true); }
+        try {
+            base = lvalue(mc->inv.get(), /*asInvocant=*/true);
+        }
         catch (RakuError&) {
             static thread_local Value invHold;
             invHold = eval(mc->inv.get());

@@ -2838,7 +2838,7 @@ bool matcherAccepts(Interpreter& I, const Value& v, const Value& mt) {
 // exactly where Rakudo puts it.
 bool predAnswerTruthy(Interpreter& I, const Value& res, const Value& elem) {
     if (res.t == VT::Regex) {
-        Value m = I.regexMatch(elem.toStr(), res.s);
+        Value m = I.regexMatch(elem.toStr(), res.s, &res);
         bool t = m.truthy();
         I.setMatchVar(std::move(m));
         return t;
@@ -10519,12 +10519,6 @@ Value Interpreter::methodCallUnresolved(const Value& inv, const MName& m, ValueL
         std::cerr << "[NoMethod] ." << m << " on " << inv.typeName()
                   << " at " << (srcFile_.empty() ? "?" : srcFile_) << ":" << curLine_ << "\n";
     return noSuchMethod(*this, inv, m);
-}
-
-void Interpreter::throwNoMethod(Value ex) {
-    ex.hashKind = IStr();
-    std::string msg = ex.obj()->attrs.at("message").toStr();
-    throw RakuError{std::move(ex), std::move(msg)};
 }
 
 void Interpreter::throwMarked(Value mark) {
