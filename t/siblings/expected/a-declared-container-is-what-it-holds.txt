@@ -136,3 +136,34 @@
 | (1, 2)
 | (2, 2)
 [exit 0]
+=== elements-are-checked-in-new
+| X::TypeCheck::Assignment
+| [1 2]IA(Int)
+[exit 0]
+=== elements-are-checked-later
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+[exit 0]
+=== elements-are-checked-in-clone
+| X::TypeCheck::Assignment
+| 3
+[exit 0]
+=== values-are-checked
+| X::TypeCheck::Assignment
+| 1
+[exit 0]
+=== an-array-class-by-itself
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+| X::TypeCheck::Assignment
+[exit 0]
+=== a-hash-class-by-itself
+| X::TypeCheck::Assignment
+| 2
+[exit 0]
+=== elements-of-a-role-s-type
+| X::TypeCheck::Assignment
+| 2
+| X::TypeCheck::Assignment
+| 3
+[exit 0]

@@ -2965,7 +2965,7 @@ public:
     std::set<const ClassInfo*> rolePunsRun_; // roles constructed as their own pun, statements run
     const GenericRoleBody* genericRoleBody(const ClassDecl* cd);
     void scanRoleBody(const ClassDecl* cd, GenericRoleBody& g, bool byClass);
-    void runRoleStatements(const std::shared_ptr<Env>& env, ClassInfo* role, const GenericRoleBody& g);
+    void runRoleStatements(const std::shared_ptr<Env>& env, ClassInfo* role, const GenericRoleBody& g, ClassInfo& made);
     // The same for `::?CLASS`: a role body's declarations made per composing
     // class (RoleBodyPerClass.cpp)
     struct RolesForClass {

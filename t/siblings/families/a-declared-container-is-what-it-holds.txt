@@ -62,3 +62,17 @@ class W { has @.a is List; method s { @!a := [1,2]; @!a.push(4); @!a.raku } }; s
 my @s is SetHash = 1,2; @s{3} = True; say @s.elems; @s = 7,8; say @s.keys.sort; say @s.^name
 === a-list-in-a-loop
 for 1..2 { my @l is List = $_, 2; say @l.raku }
+=== elements-are-checked-in-new
+class IA is Array[Int] {}; class H { has @.a is IA }; say (try H.new(a => <x y>)) // $!.^name; my $h = H.new(a => (1, 2)); say $h.a, $h.a.^name, $h.a.of
+=== elements-are-checked-later
+class IA is Array[Int] {}; class H { has @.a is IA }; my $h = H.new(a => (1, 2)); say (try { $h.a.push("z"); 1 }) // $!.^name; say (try { $h.a[0] = "z"; 1 }) // $!.^name
+=== elements-are-checked-in-clone
+class IA is Array[Int] {}; class H { has @.a is IA }; my $h = H.new(a => (1, 2)); say (try $h.clone(a => <x y>)) // $!.^name; say $h.clone(a => (3,)).a[0]
+=== values-are-checked
+class IH is Hash[Int] {}; class H { has %.a is IH }; say (try H.new(a => {x => "y"})) // $!.^name; say H.new(a => {x => 1}).a<x>
+=== an-array-class-by-itself
+class IA is Array[Int] {}; my $a = IA.new(1, 2); say (try { $a[0] = "z"; 1 }) // $!.^name; say (try IA.new("x")) // $!.^name; say (try { $a.push("z"); 1 }) // $!.^name
+=== a-hash-class-by-itself
+class IH is Hash[Int] {}; my $a = IH.new; say (try { $a<a> = "z"; 1 }) // $!.^name; $a<b> = 2; say $a<b>
+=== elements-of-a-role-s-type
+role R[::T] { my package G { class A is Array[T] { } }; has @.a is G::A }; class C does R[Int] { }; class D does R[Str] { }; say (try C.new(a => <x y>)) // $!.^name; say D.new(a => <x y>).a.elems; my $c = C.new(a => (1, 2)); say (try { $c.a.push("z"); 1 }) // $!.^name; say $c.a.sum

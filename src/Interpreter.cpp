@@ -1383,14 +1383,14 @@ bool Interpreter::runGenericRoleBody(const std::shared_ptr<ClassInfo>& conc, Cla
     env->x().pkgPrefix = role->name + "::";
     for (auto& b : conc->roleParamBindings)
         if (!b.first.empty() && !env->local(b.first)) env->define(b.first, b.second);
-    runRoleStatements(env, role, *g);
-    for (auto& a : conc->attrs) applyContainerElemType(a);
+    runRoleStatements(env, role, *g, *conc);
     conc->declEnv = env;
     return true;
 }
 
-// The marked statements of `role`'s body, run in `env`.
-void Interpreter::runRoleStatements(const std::shared_ptr<Env>& env, ClassInfo* role, const GenericRoleBody& gb) {
+// The marked statements of `role`'s body, run in `env`, where the containers
+// `made`'s attributes name are looked up too.
+void Interpreter::runRoleStatements(const std::shared_ptr<Env>& env, ClassInfo* role, const GenericRoleBody& gb, ClassInfo& made) {
     const GenericRoleBody* g = &gb;
     struct Restore {
         Interpreter& I;
@@ -1439,6 +1439,7 @@ void Interpreter::runRoleStatements(const std::shared_ptr<Env>& env, ClassInfo* 
     for (size_t i = 0; i < body.size() && i < g->generic.size(); i++)
         if (g->generic[i] && body[i] && !isSub(body[i].get())) exec(body[i].get());
     markConcrete();
+    for (auto& a : made.attrs) applyContainerElemType(a);
 }
 
 // See Interpreter.h. Looked up the way a composition names its parent: the

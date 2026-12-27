@@ -2033,6 +2033,8 @@ std::string Interpreter::nativeLoopElemType(const Value& src, const Expr* e) {
 }
 
 std::string Interpreter::elemTypeOf(const Value& container) {
+    // (an object of a class that is an Array or a Hash: the one it has)
+    if (container.t == VT::Object && container.obj() && container.obj()->hasBoxed) return elemTypeOf(container.obj()->boxed());
     if (container.ofType().empty()) return "";
     if (container.t != VT::Array && container.t != VT::Hash) return ""; // Range/IO::Path ride on ofType too
     if (container.t == VT::Hash && !container.hashKind.empty()) return ""; // a Set/Bag keys on ofType

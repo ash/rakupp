@@ -54,20 +54,25 @@ bool declaredContainer(Interpreter& I, const std::string& type, char sigil, cons
             init.namedArg = true;
             I.methodCall(made, "STORE", ValueList{*given, init});
         }
-        else if (!fillBoxedContainer(made, *given, sigil)) return false;
+        else if (!fillBoxedContainer(I, made, *given, sigil)) return false;
     }
     out = std::move(made);
     return true;
 }
 
 // `@a = …` where @a is an object of a class that is an Array (or `%h = …`, a
-// Hash): the assignment fills the container the object has.
-bool fillBoxedContainer(Value& obj, const Value& given, char sigil) {
+// Hash): the assignment fills the container the object has, whose elements
+// are of the type the class gives it (`class Ints is Array[Int]`).
+bool fillBoxedContainer(Interpreter& I, Value& obj, const Value& given, char sigil) {
     if (obj.t != VT::Object || !obj.obj() || !obj.obj()->hasBoxed) return false;
     Value& box = obj.obj()->boxed();
     if (box.t != (sigil == '@' ? VT::Array : VT::Hash)) return false;
     Value nv = coerceToSigil(given, sigil, box.objKeyed);
     if (nv.t != box.t) return false;
+    if (const std::string want = I.elemTypeOf(box); !want.empty()) {
+        if (nv.t == VT::Array && nv.arr()) { for (auto& el : *nv.arr()) I.checkElemType(want, el, ""); }
+        else if (nv.hash()) { for (auto& kv : *nv.hash()) I.checkElemType(want, kv.second, ""); }
+    }
     if (sigil == '@' && nv.arr()) box.setArr(nv.arrS());
     if (sigil == '%' && nv.hash()) box.setHash(nv.hashS());
     return true;

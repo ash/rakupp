@@ -135,8 +135,7 @@ void Interpreter::runRolesForClass(ClassInfo* cls, const std::string& clsName) {
         if (!r->perClassEnv) return;
         roleClassSelf_.push_back(Value::typeObj(clsName));
         r->perClassEnv->selfSlot = &roleClassSelf_.back();   // (what `::?CLASS` reads, in the body's subs too)
-        runRoleStatements(r->perClassEnv, r, *classRoleBody(r->decl));
-        for (auto& a : r->attrs) applyContainerElemType(a);
+        runRoleStatements(r->perClassEnv, r, *classRoleBody(r->decl), *r);
     };
     run(cls->parent.get());
     for (auto& p : cls->extraParents) run(p.get());

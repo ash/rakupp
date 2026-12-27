@@ -30,7 +30,7 @@ Value typedAttrContainer(Interpreter& I, Value v, const ClassAttr& at, ClassInfo
 // The container a declaration names (`is List`, `is Set`, `is MyArray`), empty or
 // filled from `given`; and the filling of an object that is one (DeclaredContainer.cpp)
 bool declaredContainer(Interpreter& I, const std::string& type, char sigil, const Value* given, Value& out);
-bool fillBoxedContainer(Value& obj, const Value& given, char sigil);
+bool fillBoxedContainer(Interpreter& I, Value& obj, const Value& given, char sigil);
 
 // Has the class whose turn level `i` of `chain` is filled on a `submethod
 // BUILD` of its own? Then a named argument reaches its attributes through that.

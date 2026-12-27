@@ -16682,7 +16682,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // `my @s is Set = …`, `my @a is MyArray = …`: what the name holds is filled
         if (sigil == '@' && opEq(a->op, "=") && lv->t == VT::Hash && kQuantHashKinds.count(lv->hashKind.str()))
             hashStore(*lv, rhs, true, targetName('@'));
-        else if (sigil == '@' && opEq(a->op, "=") && fillBoxedContainer(*lv, rhs, '@')) {}
+        else if (sigil == '@' && opEq(a->op, "=") && fillBoxedContainer(*this, *lv, rhs, '@')) {}
         else if (sigil == '@') {
             std::string keepType = lv->ofType(); // the container keeps its element type
             // …and its ELEMENT DEFAULT: `my @a is default(9) = 1,2` still answers
