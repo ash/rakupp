@@ -114,7 +114,10 @@ What is left:
 - [ ] How often an inner loop turns is a guess (FastLoop::loop takes four
   turns to pay for the boxed work around it). An outer loop kept native round
   an inner one whose lane then refuses its values (a Num passed to an untyped
-  parameter) cost 1.3x the bridged form under `-O` on 2026-12-24.
+  parameter) cost 1.3x the bridged form under `-O` on 2026-12-24. A numeric
+  method beside the inner loop counts as eight operations: three calls round
+  an inner loop of two statements go to the kernel, which is right up to
+  about 11 turns and 2x slower at 40 (2026-12-27).
 - [ ] A loop inside a closure (a block, a pointy block, a `{ … }()`) is not
   bridged: bridgeOff() keeps the kernel to routine and mainline loops.
 - [ ] A sub twin calls no other program sub (its calls resolve in the

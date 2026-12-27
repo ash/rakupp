@@ -406,8 +406,16 @@ struct FastLoop {
         if (b) for (auto& st : b->stmts) if (!cheap(st.get())) return false;
         return true;
     }
-    // Plain arithmetic on scalars around an inner loop. A call, a string or an
-    // array there is work the kernel may do many times faster.
+    // A number's method the kernel has an op for (IntKernel.cpp's NK::MethodCall):
+    // the native form of one costs a few boxed operations (ops) and no more,
+    // where a program's own method is work the kernel compiles in place.
+    static bool numeric(const MethodCall* m) {
+        static const std::set<std::string> names = {"Num", "Int", "abs", "sign", "sqrt", "numerator", "denominator"};
+        return m->args.empty() && m->methodQual.empty() && !m->methodExpr && !m->maybe && !m->allMode && !m->bang &&
+               !m->mutate && !m->hyper && !m->meta && names.count(m->method);
+    }
+    // Plain arithmetic on scalars around an inner loop. Any other call, a string
+    // or an array there is work the kernel may do many times faster.
     static bool arith(const Expr* e) {
         if (!e || scalar(e) || literal(e) || e->kind == NK::NameTerm) return true;
         if (e->kind == NK::Assign) {
@@ -417,6 +425,14 @@ struct FastLoop {
         if (e->kind == NK::Unary) {
             auto* u = static_cast<const Unary*>(e);
             return (u->op == "-" || u->op == "+" || u->op == "!" || u->op == "++" || u->op == "--") && arith(u->operand.get());
+        }
+        if (e->kind == NK::MethodCall) {
+            auto* m = static_cast<const MethodCall*>(e);
+            return numeric(m) && arith(m->inv.get());
+        }
+        if (e->kind == NK::Ternary) {
+            auto* t = static_cast<const Ternary*>(e);
+            return arith(t->cond.get()) && arith(t->then.get()) && arith(t->els.get());
         }
         if (e->kind != NK::Binary) return false;
         static const std::set<std::string> ops = {"+", "-", "*", "/", "%", "**", "div", "mod", "%%", "<", "<=", ">", ">=",
@@ -449,10 +465,15 @@ struct FastLoop {
         }
     }
     // The operations written under `n`; with `boxed`, only those that run on
-    // boxed Values, and none of an inner loop's.
+    // boxed Values, and none of an inner loop's. A native method call costs
+    // what about twenty of the kernel's operations do. It counts as eight: an
+    // inner loop often turns more than the four times loop() takes for granted,
+    // and a loop left to the kernel wrongly loses more with every turn, where
+    // one kept native wrongly loses the call and no more.
     int ops(const Node* n, bool boxed) const {
         if (!n || (boxed && laned(n))) return 0;
-        int c = n->kind == NK::Binary || n->kind == NK::Unary || n->kind == NK::Assign;
+        int c = n->kind == NK::MethodCall ? (boxed ? 8 : 1)
+              : n->kind == NK::Binary || n->kind == NK::Unary || n->kind == NK::Assign || n->kind == NK::Ternary;
         forEachAstChild(const_cast<Node*>(n), [&](Node* k) {
             if (!(boxed && (k->kind == NK::ForStmt || k->kind == NK::WhileStmt || k->kind == NK::LoopStmt || k->kind == NK::RepeatStmt)))
                 c += ops(k, boxed);

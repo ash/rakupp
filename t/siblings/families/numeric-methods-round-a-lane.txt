@@ -1,0 +1,31 @@
+# src/codegen/KernelBridge.cpp, FastLoop::arith: what may stand round an inner loop that is kept native.
+# The class: a loop gives the same answer whichever form runs it, whatever numeric method or conditional stands beside its inner loop and whatever the method is called on.
+# From bench-mandelbrot of 2026-12-27: `$py.Num` beside the inner loop sent the whole of it to the kernel; such loops now stay native.
+=== num-of-an-int
+my $t = 0e0; for ^30 -> $k { my $c = $k.Num; my $z = 0e0; my $j = 0; while $j < 20 { $z = $z * 0.5e0 + $c; $j = $j + 1 }; $t = $t + $z }; say $t;
+=== num-of-a-rat
+my $t = 0e0; my $r = 7/3; for ^30 -> $k { my $c = $r.Num; my $z = 0e0; my $j = 0; while $j < 20 { $z = $z * 0.5e0 + $c; $j = $j + 1 }; $t = $t + $z }; say $t;
+=== num-of-a-string
+my $t = 0e0; my $s = "2.5"; for ^30 -> $k { my $c = $s.Num; my $z = 0e0; my $j = 0; while $j < 20 { $z = $z * 0.5e0 + $c; $j = $j + 1 }; $t = $t + $z }; say $t;
+=== int-of-a-num
+my $t = 0; my $x = 7.9e0; for ^30 -> $k { my $c = $x.Int; my $z = 0; my $j = 0; while $j < 20 { $z = $z + $c; $j = $j + 1 }; $t = $t + $z }; say $t;
+=== int-of-infinity
+my $t = 0; my $x = Inf; try { for ^30 -> $k { my $c = $x.Int; my $z = 0; my $j = 0; while $j < 20 { $z = $z + $c; $j = $j + 1 }; $t = $t + $z } }; say $t, " ", $!.defined;
+=== abs-and-sign
+my $t = 0; my $k = -9; while $k < 9 { my $c = $k.abs - $k.sign; my $z = 0; my $j = 0; while $j < 20 { $z = $z + $c; $j = $j + 1 }; $t = $t + $z; $k = $k + 1 }; say $t;
+=== sqrt-of-a-negative
+my $t = 0; my $k = -2; while $k < 3 { my $c = $k.sqrt; my $z = 0e0; my $j = 0; while $j < 20 { $z = $z * 0.5e0 + 1e0; $j = $j + 1 }; $t = $t + $z; say $c; $k = $k + 1 }; say $t;
+=== numerator-and-denominator
+my $t = 0; my $r = 22/7; for ^30 -> $k { my $c = $r.numerator - $r.denominator; my $z = 0; my $j = 0; while $j < 20 { $z = $z + $c; $j = $j + 1 }; $t = $t + $z }; say $t;
+=== conditional
+my $t = 0e0; for ^30 -> $k { my $c = $k > 5 ?? $k.sqrt !! 1e0; my $z = 0e0; my $j = 0; while $j < 20 { $z = $z * 0.5e0 + $c; $j = $j + 1 }; $t = $t + $z }; say $t;
+=== conditional-of-two-types
+my $t = 0; for ^30 -> $k { my $c = $k %% 2 ?? 1 !! 0.5; my $z = 0; my $j = 0; while $j < 20 { $z = $z + $c; $j = $j + 1 }; $t = $t + $z }; say $t;
+=== own-method-of-the-name
+class P { has $.n; method Num() { $!n + 100e0 }; method abs() { "mine" } }; my $p = P.new(n => 1); my $t = 0e0; for ^30 -> $k { my $c = $p.Num; my $z = 0e0; my $j = 0; while $j < 20 { $z = $z * 0.5e0 + $c; $j = $j + 1 }; $t = $t + $z }; say $t, $p.abs;
+=== method-of-an-undefined
+my $t = 0; my Int $u; my $e = 0; for ^3 -> $k { my $c = (try $u.sqrt) // 5; my $z = 0; my $j = 0; while $j < 20 { $z = $z + 1; $j = $j + 1 }; $t = $t + $z; $e = $e + 1 }; say $t, " ", $e;
+=== grid-of-two
+my $t = 0; for ^12 -> $y { my $a = $y.Num * 0.2e0 - 1.2e0; for ^12 -> $x { my $b = $x.Num * 0.2e0 - 1.8e0; my $r = 0e0; my $i = 0e0; my $n = 0; while $r * $r + $i * $i <= 4e0 && $n < 40 { my $q = $r * $r - $i * $i + $b; $i = 2e0 * $r * $i + $a; $r = $q; $n = $n + 1 }; $t = $t + $n } }; say $t;
+=== last-out-of-the-inner
+my $t = 0; for 1..30 -> $k { my $m = $k.sqrt.Int; my $d = 2; my $p = 1; while $d <= $m { if $k %% $d { $p = 0; last }; $d = $d + 1 }; $t = $t + $p }; say $t;

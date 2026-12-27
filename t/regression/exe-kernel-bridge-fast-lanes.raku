@@ -7,7 +7,11 @@
 #     no bridge;
 #   - a loop of int lanes (`-O`) asks whether its scalars hold Ints, and goes
 #     to the kernel when one does not (a Rat bound ran 7x slower without it);
-#   - an outer loop that outweighs its inner one keeps its bridge.
+#   - an outer loop that outweighs its inner one keeps its bridge;
+#   - a number's own methods and `?? !!` are arithmetic too: `$py.Num` beside
+#     the inner loop sent a Mandelbrot grid to the kernel, at 3.9x (2026-12-27).
+#     Several such calls round a small inner loop outweigh it, and a method the
+#     program declares is the kernel's to compile.
 #
 # The C++ `--cpp` writes must show each, and the compiled programs answer as
 # the interpreter does. Contract: exit 0 + last line PASS. Rakudo has no
@@ -53,13 +57,60 @@ my %prog =
         }
         say $t;
         END
+    grid => q:to/END/,
+        my $total = 0;
+        for ^40 -> $py {
+            my $ci = $py.Num * 0.075e0 - 1.5e0;
+            for ^40 -> $px {
+                my $cr = $px.Num * 0.075e0 - 2.2e0;
+                my $zr = 0e0; my $zi = 0e0; my $i = 0;
+                while $zr * $zr + $zi * $zi <= 4e0 && $i < 50 {
+                    my $t = $zr * $zr - $zi * $zi + $cr;
+                    $zi = 2e0 * $zr * $zi + $ci; $zr = $t; $i = $i + 1;
+                }
+                $total = $total + $i;
+            }
+        }
+        say $total;
+        END
+    choice => q:to/END/,
+        my $t = 0e0;
+        for ^60 -> $k {
+            my $c = $k > 5 ?? $k.sqrt !! $k.abs; my $z = 0e0; my $j = 0;
+            while $j < 40 { $z = $z * 0.5e0 + $c; $z = $z - $c * 0.25e0; $j = $j + 1 }
+            $t = $t + $z;
+        }
+        say $t;
+        END
+    calls => q:to/END/,
+        my $t = 0e0;
+        for ^60 -> $k {
+            my $c = $k.Num; my $d = $c.abs; my $e = $d.sqrt; my $z = 0e0; my $j = 0;
+            while $j < 3 { $z = $z * 0.5e0 + $e; $j = $j + 1 }
+            $t = $t + $z;
+        }
+        say $t;
+        END
+    own => q:to/END/,
+        class P { has Int $.n; method half() { $!n * 0.5e0 } }
+        my $p = P.new(n => 7); my $t = 0e0;
+        for ^60 -> $k {
+            my $c = $p.half; my $z = 0e0; my $j = 0;
+            while $j < 40 { $z = $z * 0.5e0 + $c; $j = $j + 1 }
+            $t = $t + $z;
+        }
+        say $t;
+        END
     ;
 # program, option, a variable only the outer loop's bridge hands over, whether
 # that bridge is there, and how many bridges stand behind an Int test
 my @want =
     ('mandel', '', '$count', False, 0), ('mandel', '-O', '$count', False, 0),
     ('sieve', '', '$count', True, 0),   ('sieve', '-O', '$count', False, 1),
-    ('ratbound', '-O', '$x', True, 1),  ('busy', '', '$t', True, 0);
+    ('ratbound', '-O', '$x', True, 1),  ('busy', '', '$t', True, 0),
+    ('grid', '', '$total', False, 0),   ('grid', '-O', '$total', False, 0),
+    ('choice', '', '$t', False, 0),     ('calls', '', '$t', True, 0),
+    ('own', '', '$t', True, 0);
 
 my @fail;
 my $dir = $*TMPDIR.add("rakupp-fast-lanes-$*PID");
