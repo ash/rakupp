@@ -69,7 +69,15 @@ and multiply in one hardware product.
 It was schoolbook alone for a long time, on the argument that the sizes that
 appear in practice are small. They are, until a program writes
 `2 ** 1_000_000`: that went from 1.46 s to 0.04 s, measured on an M3 when the
-Karatsuba path was added. There is no FFT.
+Karatsuba path was added.
+
+From 1,500 limbs (13,500 digits) in the shorter operand, a number-theoretic
+transform takes over from Karatsuba: an FFT in modular integers, so nothing is
+rounded. The limbs are the coefficients of two polynomials in 10^9, and their
+product is computed modulo three primes and put back together by the Chinese
+remainder theorem. When it was added, one 3-million-bit multiplication went from
+311 ms to 18 ms on an M-series Mac. A product past 2^23 limbs, about 75 million
+digits, is longer than the transform reaches and stays with Karatsuba.
 
 Division is base-10^9 long division — Knuth's algorithm D. The per-limb quotient
 digit is **estimated** from the leading limbs and then corrected, which is what
