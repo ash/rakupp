@@ -9193,9 +9193,8 @@ static bool c3Merge(ClassInfo* c, std::vector<ClassInfo*>& out, int depth) {
 // is B` and `D is A` is E C D A B, where a depth-first walk keeping the last
 // occurrence said E C B D A. Only the user classes; the built-in tail is the
 // caller's. A hierarchy C3 cannot order falls back to that depth-first walk.
-std::vector<ClassInfo*> c3ClassMro(ClassInfo* c) {
+static std::vector<ClassInfo*> c3Compute(ClassInfo* c) {
     std::vector<ClassInfo*> out;
-    if (!c) return out;
     if (c3Merge(c, out, 0)) return out;
     out.clear();
     std::vector<ClassInfo*> lin;
@@ -9210,6 +9209,48 @@ std::vector<ClassInfo*> c3ClassMro(ClassInfo* c) {
         if (std::find(lin.begin() + i + 1, lin.end(), lin[i]) == lin.end()) out.push_back(lin[i]);
     return out;
 }
+
+// Whether every link the order was made from is still there. A class or role is
+// looked at only after the one that led to it was found to lead there still, so
+// none looked at has been freed.
+static bool c3Current(const C3Order& o, const ClassInfo* c) {
+    if (o.links.empty() || o.links[0] != c) return false;   // (a copied class has its original's)
+    for (auto p = o.links.begin(); p != o.links.end();) {
+        auto* k = static_cast<const ClassInfo*>(*p++);
+        if (*p++ != k->parent.get() || *p++ != reinterpret_cast<const void*>(k->extraParents.size())) return false;
+        for (auto& e : k->extraParents) if (*p++ != e.get()) return false;
+    }
+    return true;
+}
+
+// Every method looked up on a class of several parents goes through this order,
+// so it is made once and checked from then on: parents are added and taken away
+// in many places (`also is`, .^add_parent, a role's parents at composition), and
+// none of them has to know.
+const std::vector<ClassInfo*>& c3Order(ClassInfo* c) {
+    if (const C3Order* o = c->c3Hint.get(); o && c3Current(*o, c)) return o->order;
+    static std::mutex mu;
+    std::lock_guard<std::mutex> lk(mu);
+    if (const C3Order* o = c->c3Hint.get(); o && c3Current(*o, c)) return o->order;
+    auto made = std::make_shared<C3Order>();
+    std::vector<const ClassInfo*> reached{c};
+    for (size_t i = 0; i < reached.size(); i++) {
+        const ClassInfo* k = reached[i];
+        auto link = [&](const ClassInfo* p) {
+            made->links.push_back(p);
+            if (p && std::find(reached.begin(), reached.end(), p) == reached.end()) reached.push_back(p);
+        };
+        made->links.push_back(k);
+        link(k->parent.get());
+        made->links.push_back(reinterpret_cast<const void*>(k->extraParents.size()));
+        for (auto& e : k->extraParents) link(e.get());
+    }
+    made->order = c3Compute(c);
+    c->c3Owned.push_back(made);   // (under mu)
+    c->c3Hint = made.get();
+    return made->order;
+}
+std::vector<ClassInfo*> c3ClassMro(ClassInfo* c) { return c ? c3Order(c) : std::vector<ClassInfo*>{}; }
 
 // MethodCallPart2.cpp's attrChainOf, for a class with a CLASS parent past the
 // first: its classes in the order `.^mro` reports (C3, so a diamond's base

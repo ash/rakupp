@@ -809,3 +809,5 @@ a-map-variable-keeps-its-values/empty
 an-object-hash-goes-in-under-its-keys-text/classify
 an-object-hash-goes-in-under-its-keys-text/a-pair-as-a-value
 proc-input-ends-with-its-process/the-start-of-a-program-that-is-not-there-breaks
+mro-kept-between-lookups/parent-added-after-a-call
+mro-kept-between-lookups/role-with-a-parent

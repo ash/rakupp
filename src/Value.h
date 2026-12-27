@@ -2494,6 +2494,14 @@ struct NcLayoutSlot {
 struct AttrLayout;   // the keys an instance stores its declared attributes under (AttrLayout.h)
 struct ClassInfo;
 std::vector<ClassInfo*> c3ClassMro(ClassInfo* c);   // InterpreterCalls.cpp
+// A class's C3 order and what it was made from: every class and role it was
+// read through, each with its parent, the number of its extra parents and those,
+// in the order they were reached (c3Order).
+struct C3Order {
+    std::vector<const void*> links;
+    std::vector<ClassInfo*> order;
+};
+const std::vector<ClassInfo*>& c3Order(ClassInfo* c);   // c3ClassMro without the copy: good while `c` lives
 struct ClassInfo {
     std::string name;
     // its number, with its address what a SiteCache knows a class by: a later
@@ -2528,6 +2536,10 @@ struct ClassInfo {
     // on another thread may still hold one this class has since replaced
     mutable PublishedOnce<const AttrLayout*> attrLayoutHint{nullptr};
     mutable std::vector<std::shared_ptr<const AttrLayout>> attrLayoutOwned;
+    // The C3 order of its ancestors as last made, and every one made, kept for
+    // the same reason. Only c3Order reads them: it checks the links first.
+    mutable PublishedOnce<const C3Order*> c3Hint{nullptr};
+    mutable std::vector<std::shared_ptr<const C3Order>> c3Owned;
     ValueMap methods; // Code values (closures)
     std::set<std::string> exportedMethods; // `method m is export` — `import Class` gives a sub form
     // The rules a type declares. Stamped: a grammar's rule table is kept between
@@ -2763,7 +2775,7 @@ struct ClassInfo {
     std::vector<ClassInfo*> c3WithRoles() {
         std::vector<ClassInfo*> out;
         auto put = [&](ClassInfo* k) { if (k && std::find(out.begin(), out.end(), k) == out.end()) out.push_back(k); };
-        for (ClassInfo* k : c3ClassMro(this)) {
+        for (ClassInfo* k : c3Order(this)) {
             put(k);
             k->eachRole([&](ClassInfo* r) { put(r); return false; });
         }
@@ -2804,7 +2816,7 @@ struct ClassInfo {
         Value* found = nullptr;
         auto inRole = [&](ClassInfo* r) { return (found = take(r, true)) != nullptr; };
         if (eachRole(inRole)) return found;
-        const std::vector<ClassInfo*> lin = c3ClassMro(this);
+        const std::vector<ClassInfo*>& lin = c3Order(this);
         for (size_t i = 1; i < lin.size(); i++) {
             ClassInfo* k = lin[i];
             if (forCall) {

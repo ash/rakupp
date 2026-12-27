@@ -1,0 +1,29 @@
+# src/InterpreterCalls.cpp, c3Order: the C3 order of a class of several parents is kept and checked, not made for each lookup.
+# The class: a method is found where the class's parents, as they are at the call, put it, however many calls came before.
+# From Geographic-names of 2026-12-27: its grammars have several parents, and every lookup on them made the order anew.
+=== called-again-and-again
+class C0 { method m { 'c0' } }; class C1 is C0 { method m { 'c1' } }; class C2 is C0 { }; class C4 is C2 is C1 { }; my $o = C4.new; say (^5).map({ $o.m }).join(' ');
+=== missed-again-and-again
+class A { }; class B { }; class C is A is B { }; my $o = C.new; for ^3 { say (try $o.nosuch) // $!.^name; say $o.can('nosuch').elems };
+=== parent-added-after-a-call
+class A { method a { 'a' } }; class B { method b { 'b' } }; class D { method d { 'd' } }; class C is A is B { }; my $o = C.new; say $o.b; try C.^add_parent(D); say $o.a, $o.b; say (try $o.d) // 'none';
+=== grandparent-method-added
+class G { }; class A is G { }; class B is G { }; class C is A is B { }; my $o = C.new; say (try $o.late) // 'none'; G.^add_method('late', method { 'late' }); say $o.late;
+=== nearer-method-added
+class G { method m { 'g' } }; class A is G { }; class B is G { }; class C is A is B { }; my $o = C.new; say $o.m; B.^add_method('m', method { 'b' }); B.^compose; say C.new.m;
+=== role-mixed-into-an-object
+class A { method m { 'a' } }; class B { method n { 'b' } }; class C is A is B { }; role R { method m { 'r' } }; my $o = C.new; say $o.m, $o.n; my $p = $o but R; say $p.m, $p.n, $o.m; say C.new.m;
+=== role-with-a-parent
+class P { method p { 'p' } }; role R is P { method r { 'r' } }; class A { method a { 'a' } }; class C is A does R { }; my $o = C.new; say $o.a, $o.r, $o.p for ^2; say C.^mro.map(*.^name).join(' ');
+=== class-made-at-run-time
+class A { method m { 'a' } }; class B { method m { 'b' } }; for 'A', 'B' -> $first { my $c = Metamodel::ClassHOW.new_type(name => "T$first"); $c.^add_parent($first eq 'A' ?? A !! B); $c.^add_parent($first eq 'A' ?? B !! A); $c.^compose; say $c.new.m for ^2 };
+=== two-classes-of-one-name
+sub f($x) { my $c = EVAL 'my class L { method m { "' ~ $x ~ '" } }; my class K { }; my class M is K is L { }; M.new'; $c.m }; say f('one'), f('two'), f('one');
+=== grammar-of-two
+grammar A { token a { a } }; grammar B { token b { b } }; grammar C is A is B { token TOP { <a> <b> } }; say C.parse('ab') ?? 'yes' !! 'no' for ^3;
+=== actions-of-two
+grammar G { token TOP { <x> <y> }; token x { x }; token y { y } }; class A { method x($/) { make 1 } }; class B { method y($/) { make 2 }; method TOP($/) { make $<x>.made + $<y>.made } }; class C is A is B { }; say G.parse('xy', actions => C.new).made for ^3;
+=== callsame-down-a-diamond
+class C0 { method m { 'c0' } }; class C1 is C0 { method m { 'c1' ~ callsame } }; class C2 is C0 { method m { 'c2' ~ callsame } }; class C4 is C2 is C1 { method m { 'c4' ~ callsame } }; my $o = C4.new; say $o.m for ^2; say $o.*m.elems;
+=== looked-up-by-several-threads
+class A { method a { 1 } }; class B { method b { 2 } }; class C is A is B { }; my @p = (^4).map: { start { my $o = C.new; my $s = 0; $s += $o.a + $o.b for ^200; $s } }; say (await @p).join(' ');
