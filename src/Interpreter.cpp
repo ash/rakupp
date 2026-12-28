@@ -1182,7 +1182,7 @@ Value typedDefault(const std::string& type, char sigil) {
         static const struct { const char* n; int bits; bool sgn; } nts[] = {
             {"uint8",8,false},{"int8",8,true},{"byte",8,false},{"uint16",16,false},{"int16",16,true},
             {"uint32",32,false},{"int32",32,true},{"uint64",64,false},{"int64",64,true},
-            {"uint",64,false},{"int",64,true}};   // the unsized spellings are 64-bit
+            {"uint",64,false},{"int",64,true},{"atomicint",64,true}};   // the unsized spellings are 64-bit
         if (!own) {
             for (auto& t : nts) if (type == t.n) { Value v = Value::integer(0); v.setNatBits(t.bits); v.natSigned = t.sgn; return v; }
             // num32 rounds to float32 precision on assignment (num/num64 are already
@@ -1192,7 +1192,7 @@ Value typedDefault(const std::string& type, char sigil) {
             // NATIVE (multi dispatch prefers a `num` parameter for it) and makes an
             // Int assigned in a Num
             if (type == "num" || type == "num64") { Value v = Value::number(0); v.setNatBits(64); v.natFloat = true; return v; }
-            switch (nativeKindOf(type)) {   // (atomicint, and NativeCall's long, size_t, bool…)
+            switch (nativeKindOf(type)) {   // (NativeCall's long, size_t, bool…)
                 case NatKind::Int: case NatKind::UInt: return Value::integer(0);
                 case NatKind::Num: return Value::number(0);
                 case NatKind::Str: return Value::str("");
@@ -1531,9 +1531,10 @@ Value Interpreter::declInitial(const VarExpr* ve, char sigil) {
 void nativeAssignCheck(const Value& v, int bits, bool isFloat, const std::string& what, bool sign) {
     if (bits <= 0) return;
     (void)what;   // (Rakudo's refusals name the value's type, not the container)
-    if (nativeRefusesKind(v, isFloat)) throwNativeKind(v, isFloat, sign);
-    // …and a Str is no number either (`my num $n; $n = "x"`, `my int $i = "7"`)
-    if (v.t == VT::Str && !v.isAllomorph() && v.hashKind.empty()) throwNativeKind(v, isFloat, sign);
+    if (nativeRefusesKind(v, isFloat)) {
+        if (g_cbInterp) g_cbInterp->throwNativeUnbox(v, isFloat ? NatKind::Num : sign ? NatKind::Int : NatKind::UInt);
+        throwNativeKind(v, isFloat, sign);
+    }
     if (isFloat) return;
     // Too wide for a machine integer at ALL is refused whatever the declared
     // width (`my int8 $x = 2**64` too); an unsigned one takes the full 64 bits.
@@ -1554,9 +1555,9 @@ void nativeUndefCheck(const Value& rv, const Expr* target, const Value* slot) {
         auto* tv = static_cast<const VarExpr*>(target);
         if (tv->declare && tv->name.size() > 1 && tv->name[0] == '$') {
             const std::string& t = tv->d().declType;
-            if (t == "str") kind = "str";
+            if (t == "str") kind = "str";   // (…and a `my str` assigned later: nativeStrStore)
             else if (t.rfind("num", 0) == 0 && (t.size() == 3 || t == "num32" || t == "num64")) kind = "num";
-            else if (t == "int" || t == "uint" || t == "byte" ||
+            else if (t == "int" || t == "uint" || t == "byte" || t == "atomicint" ||
                      ((t.rfind("int", 0) == 0 || t.rfind("uint", 0) == 0) &&
                       ascii::isdigit((unsigned char)t.back())))
                 kind = "int";

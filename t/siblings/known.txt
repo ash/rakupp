@@ -547,7 +547,6 @@ item-is-its-own-element/p41
 item-is-its-own-element/p42
 item-is-its-own-element/p50
 sized-native-attribute/p26
-sized-native-attribute/p30
 sized-native-attribute/p34
 sized-native-attribute/p38
 colonpair-run/p06
@@ -736,10 +735,6 @@ calls-on-a-class/accessor-public-twigil
 calls-on-a-class/method-replaced-in-subclass-added
 calls-on-a-class/smiley-invocant
 calls-on-a-class/wrapped
-native-attributes/allomorph
-native-attributes/new-refused
-native-attributes/num-refused
-native-attributes/str-refused
 native-attributes/unset
 objects-in-containers/accessor-element-store-type-object
 objects-in-containers/namesake-classes
@@ -766,7 +761,6 @@ junctions-built-threaded-collapsed/condition-undefined-warns
 junctions-built-threaded-collapsed/condition-user-equality-on-ints
 junctions-built-threaded-collapsed/store-constrained-scalar
 junctions-built-threaded-collapsed/store-immutable
-junctions-built-threaded-collapsed/store-native-and-attribute
 junctions-built-threaded-collapsed/tags-interned-many
 junctions-built-threaded-collapsed/values-negated-and-other-ops
 quanthash-variables-and-views/the-values-of-a-map

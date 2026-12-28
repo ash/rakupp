@@ -1,0 +1,54 @@
+# `has int $!n; $!n = Int` stored the type object, `$!n = 2**70` a number no machine
+# word holds and `$!n = True` a Bool, and `C.new(n => "a")` was refused by an
+# exception of another type than a native variable's store throws.
+# The class: a native attribute takes and refuses what a native variable does.
+=== a-store-inside
+sub v(\x) { x }; my class C { has int $!n = 1; method t(\w) { try { $!n = w }; say $!n.raku, ' ', $!.^name, ' ', $!.?message } }; for "a", 2.5, 3e0, Int, 2**70, "5", Nil -> \w { C.new.t(v(w)) }
+=== what-unboxes
+sub v(\x) { x }; enum E <p q>; my class C { has int $!n = 1; method t(\w) { $!n = w; say $!n.raku } }; for True, <5>, q, -7 -> \w { C.new.t(v(w)) }
+=== an-atomicint
+sub v(\x) { x }; my class C { has atomicint $!n = 1; method t(\w) { try { $!n = w }; say $!n.raku, ' ', $!.^name } }; for "a", 2.5, Int, 2**70, True, <5>, 8, Nil -> \w { C.new.t(v(w)) }
+=== a-sized-one
+sub v(\x) { x }; my class C { has int8 $!n = 1; method t(\w) { try { $!n = w }; say $!n.raku, ' ', $!.^name } }; for "a", 2.5, Int, 2**70, True, <5>, 300, Nil -> \w { C.new.t(v(w)) }
+=== a-num
+sub v(\x) { x }; my class C { has num $!n = 1e0; method t(\w) { try { $!n = w }; say $!n.raku, ' ', $!.^name } }; for "a", 2.5, 3e0, Num, 4, <5e0>, Nil -> \w { C.new.t(v(w)) }
+=== a-str
+sub v(\x) { x }; my class C { has str $!n = "q"; method t(\w) { try { $!n = w }; say $!n.raku, ' ', $!.^name } }; for "a", 2.5, 3, Str, True, <5>, Nil -> \w { C.new.t(v(w)) }
+=== by-new
+sub v(\x) { x }; my class C { has int $.n }; for "a", 2.5, Int, 2**70, True, <5>, 8, Nil -> \w { my $c = try C.new(n => v(w)); say $c.defined ?? $c.n.raku !! 'none', ' ', $!.^name, ' ', $!.?message }
+=== by-new-a-str-and-a-num
+sub v(\x) { x }; my class C { has str $.s; has num $.f }; for "a", 2.5, 3, 4e0, <5>, <6e0>, Str, Num -> \w { my $c = try C.new(s => v(w)); say $c.defined ?? $c.s.raku !! 'none', ' ', $!.^name; $c = try C.new(f => v(w)); say $c.defined ?? $c.f.raku !! 'none', ' ', $!.^name }
+=== by-new-an-atomicint
+sub v(\x) { x }; my class C { has atomicint $.n }; for "a", 2.5, Int, 2**70, True, <5>, 8 -> \w { my $c = try C.new(n => v(w)); say $c.defined ?? $c.n.raku !! 'none', ' ', $!.^name }
+=== by-its-default
+sub v(\x) { x }; my class A { has int $.n = v(True) }; say A.new.n.raku; my class B { has int $.n = v("a") }; say (try B.new) // $!.^name; my class D { has int $.n = v(<7>) }; say D.new.n.raku; my class F { has str $.n = v(7) }; say (try F.new) // $!.^name;
+=== it-wraps
+my class C { has int $.n = 2**63 - 1; method up { $!n++; $!n } ; method add { $!n += 1; $!n } }; my $c = C.new; say $c.up; say $c.add; my class D { has int8 $.n = 127; method up { $!n++; $!n } }; say D.new.up;
+=== an-operator-s-store
+my class C { has int $!n = 7; has str $!s = "q"; method t { try { $!n /= 2 }; say $!n.raku, ' ', $!.^name; $!n *= 2; say $!n.raku; $!s ~= 5; say $!s.raku; try { $!n ~= "a" }; say $!n.raku, ' ', $!.^name } }; C.new.t;
+=== an-atomic-store
+sub v(\x) { x }; my class C { has atomicint $!n = 7; method t { try { $!n ⚛= v("a") }; say $!n.raku, ' ', $!.^name; $!n⚛++; say $!n; $!n ⚛= 3; try { $!n = v(2.5) }; say $!n.raku; try { cas($!n, 3, v("b")) }; say $!n.raku; cas($!n, 3, 4); say $!n.raku } }; C.new.t;
+=== in-a-submethod
+sub v(\x) { x }; my class C { has int $.n; submethod BUILD(:$x) { $!n = $x } }; say C.new(x => v(True)).n.raku; say (try C.new(x => v("a"))) // $!.^name; my class D { has int $.n; submethod TWEAK { $!n = 5 } }; say D.new.n;
+=== passed-on
+my class C { has int $.n = 5; has str $.s = "a" }; my $c = C.new; my $x = $c.n; $x = "t"; say $x; my @a = $c.n, $c.s; @a[0] = "u"; @a[1] = 9; say @a; say $c.raku; my $d = $c.clone(n => 6); say $d.n; say (try $c.clone(n => "a")) // 'refused';
+=== inherited
+sub v(\x) { x }; my class P { has int $.n = 1; method set(\w) { $!n = w } }; my class C is P { }; my $c = C.new(n => v(True)); say $c.n.raku; try { $c.set(v("a")) }; say $c.n.raku, ' ', $!.^name; $c.set(9); say $c.n;
+=== from-a-role
+sub v(\x) { x }; my role R { has int $.n = 1; method set(\w) { $!n = w } }; my class C does R { }; my $c = C.new(n => v(True)); say $c.n.raku; try { $c.set(v("a")) }; say $c.n.raku, ' ', $!.^name;
+=== many-and-equal
+my class C { has int $.n = 5; has num $.f = 1e0; has str $.s = "a" }; my @o = (1..3).map: { C.new(n => $_, f => .Num, s => ~$_) }; say @o.map(*.n).sum; say @o.map(*.f).max; say @o.map(*.s).join; say @o[0] eqv @o[0].clone; say @o.sort(-*.n)[0].n;
+=== an-operator-that-makes-another-kind
+my class C { has int $!i = 7; has num $!f = 1e0; has str $!s = "q"; method t { try { $!i ~= "1" }; say $!i.raku, ' ', $!.defined; try { $!i ,= 2 }; say $!i.raku; try { $!f ~= "1" }; say $!f.raku; try { $!f += 1/2 }; say $!f.raku; try { $!s += 1 }; say $!s.raku; try { $!s ,= 2 }; say $!s.raku; $!s x= 2; say $!s.raku; try { $!s &&= 5 }; say $!s.raku; $!s ||= 5; $!s++; say $!s.raku; } }; C.new.t;
+=== through-an-accessor
+sub v(\x) { x }; my class C { has int $.i is rw = 7; has str $.s is rw = "q"; has num $.f is rw = 1e0 }; my $c = C.new; for "a", 5, 2e0, True, Int, Nil, 2**70 -> \w { try { $c.i = v(w) }; print $c.i.raku, ' ', $!.^name, ' '; try { $c.s = v(w) }; print $c.s.raku, ' ', $!.^name, ' '; try { $c.f = v(w) }; say $c.f.raku, ' ', $!.^name }; $c.i = 2**63 - 1; $c.i++; say $c.i; $c.i += 3; say $c.i; try { $c.s += 1 }; say $c.s.raku;
+=== a-list-s-store
+sub v(\x) { x }; my class C { has int $!i = 7; has str $!s = "q"; method t { ($!i, $!s) = v(3), v("a"); say $!i.raku, $!s.raku; try { ($!i, $!s) = v("b"), v("c") }; say $!i.raku, $!s.raku, ' ', $!.^name; try { ($!i, $!s) = v(1), v(2) }; say $!s.raku, ' ', $!.^name; ($!i, my $x) = v(True), 1; say $!i.raku } }; C.new.t;
+=== a-parameter-that-is-the-attribute
+sub v(\x) { x }; my class C { has int $.i; has str $.s; method set($!i, $!s) { }; submethod BUILD(:$!i = 3, :$!s = "d") { } }; my $c = C.new; say $c.i.raku, $c.s.raku; $c.set(v(True), v(<5>)); say $c.i.raku, $c.s.raku; try { $c.set(v("a"), v("b")) }; say $c.i.raku, ' ', $!.defined; try { $c.set(v(1), v(2)) }; say $c.s.raku, ' ', $!.defined; say (try C.new(i => v("x"))) // 'refused';
+=== lists-and-the-like
+sub v(\x) { x }; my class C { has int $.i = 1; has num $.f = 1e0; has str $.s = "q"; method t(\w) { my @r; try { $!i = w }; @r.push: $!i, $!.^name; try { $!f = w }; @r.push: $!f, $!.^name; try { $!s = w }; @r.push: $!s, $!.^name; say @r.join(' ') } }; C.new.t(v($_)) for $(1, 2), $[1, 2], (a => 1), 1..3, set(1), buf8.new(1), rx/a/, Date.new("2020-01-01");
+=== operators-through-an-accessor
+my class C { has int $.n is rw = 5; has uint8 $.u is rw = 0; has num $.f is rw = 1e0; has str $.s is rw = "a" }; my $o = C.new; sub t(&c) { $! = Nil; try { c() }; say $o.n.raku, ' ', $o.u.raku, ' ', $o.f.raku, ' ', $o.s.raku, ' ', $!.^name }; t { $o.n /= 2 }; t { $o.n ~= "x" }; t { $o.n += 1.5 }; t { $o.n += 3 }; t { $o.u-- }; t { ++$o.u }; t { $o.f /= 0.5 }; t { $o.f ~= "x" }; t { $o.s ~= 5 }; t { $o.s &&= 5 }; t { $o.n &&= "q" }; t { $o.n &&= 2**70 }; t { $o.n &&= 12 }; t { $o."n"() /= 5 }; my $r = $o.n++; say $r, $o.n;
+=== an-accessor-of-two-classes
+my class C { has int $.n is rw = 5 }; my class D { has $.n is rw = 7 }; my @l = C.new, D.new; .n++ for @l; say @l.map(*.n); for @l { try { .n /= 5 } }; say @l.map(*.n).raku;

@@ -99,6 +99,49 @@ std::string attrKeyIn(const std::map<std::string, ClassDecl*>& classes, const st
     return key;
 }
 
+// The type of `$!x` where a method of `cls` names a native attribute that `cls`
+// declares: what an operator leaves there is checked (rtNatAttrOp)
+std::string nativeAttrType(const std::map<std::string, ClassDecl*>& classes, const std::string& cls, const std::string& var) {
+    if (var.size() < 3 || var[0] != '$' || (var[1] != '!' && var[1] != '.')) return "";
+    static const std::set<std::string> kNative = {"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32",
+                                                  "uint64", "byte", "atomicint", "num", "num32", "num64", "str"};
+    if (auto it = classes.find(cls); it != classes.end() && it->second)
+        for (auto& a : it->second->attrs)
+            if (a.sigil == '$' && var.compare(2, std::string::npos, a.name) == 0) return kNative.count(a.type) ? a.type : "";
+    return "";
+}
+
+// `$obj.n OP= v` and `$obj.n++` where `n` may be a native attribute: `op`, C++
+// working on the slot `__l`, run by rtNatAccOp, which checks what it leaves.
+// `place` is the target's own `RT.accessorRef(OBJ, NAME)`. Empty where the
+// program's classes declare such an attribute and none of them a native one;
+// a name they do not have may be a module's, and is asked about where it runs.
+std::string nativeAccessorOp(const std::map<std::string, ClassDecl*>& classes, const Expr* t, const std::string& place, char how, const std::string& op) {
+    static const std::string head = "RT.accessorRef(";
+    if (t->kind != NK::MethodCall || place.compare(0, head.size(), head) != 0) return "";
+    auto* mc = static_cast<const MethodCall*>(t);
+    bool declared = false, native = mc->methodExpr != nullptr;
+    for (auto& [cn, cd] : classes)
+        if (cd) for (auto& a : cd->attrs)
+            if (a.name == mc->method) { declared = true; native = native || !nativeAttrType(classes, cn, "$!" + a.name).empty(); }
+    if (declared && !native) return "";
+    return "rtNatAccOp(RT, " + place.substr(head.size(), place.size() - head.size() - 1) + ", '" + how + "', [&](Value& __l) { " + op + " })";
+}
+// …an `op=` of one; `rhs` is what `=` would store, for a short-circuit
+std::string nativeAccessorAssign(const std::map<std::string, ClassDecl*>& classes, const Expr* t, const std::string& place, const std::string& op, const std::string& rhs, std::string (*cesc)(const std::string&)) {
+    const std::string test = op == "//" ? "!rtDefinedQ(RT, __l)" : op == "||" ? "!RT.boolify(__l)" : op == "&&" ? "RT.boolify(__l)" : "";
+    if (!test.empty()) return nativeAccessorOp(classes, t, place, '=', "if (" + test + ") __l = " + rhs + ";");
+    if (op == "~") return nativeAccessorOp(classes, t, place, '~', "rtCatAssign(__l, " + rhs + ");");
+    if (op == ",") return nativeAccessorOp(classes, t, place, 'o', "rtCommaAssign(__l, " + rhs + ");");
+    return nativeAccessorOp(classes, t, place, 'o', "applyArithInto(" + cesc(op) + ", __l, " + rhs + ");");
+}
+// …the step of one: the new value, or the old one for a postfix whose value is read
+std::string nativeAccessorStep(const std::map<std::string, ClassDecl*>& classes, const Unary* u, const std::string& place, bool old) {
+    const std::string step = "rtStep(__l, " + std::string(u->op == "++" ? "true" : "false") + ", [&]() -> Interpreter& { return RT; });";
+    const std::string s = nativeAccessorOp(classes, u->operand.get(), place, 'o', (old ? "_o = __l; __l = " : "__l = ") + step);
+    return s.empty() || !old ? s : "([&]()->Value{ Value _o; " + s + "; return rtStepOld(std::move(_o)); }())";
+}
+
 // Is `name` a field of a native-memory class of this program? `$s.name = v`
 // is the interpreter's own store (rtAccessorAssign), but `$s.name += 1` and
 // `$s.name++` take a reference to the accessor's slot in the object's map,

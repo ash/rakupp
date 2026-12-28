@@ -1,0 +1,209 @@
+=== a-store-inside
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Str
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Rat
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Num
+| 1 X::AdHoc Cannot unbox a type object (Int) to int.
+| 1 X::AdHoc Cannot unbox 71 bit wide bigint into native integer. Did you mix int and Int or literals?
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Str
+| 1 X::AdHoc Cannot unbox a type object (Nil) to int.
+[exit 0]
+=== what-unboxes
+| 1
+| 5
+| 1
+| -7
+[exit 0]
+=== an-atomicint
+| 1 X::AdHoc
+| 1 X::AdHoc
+| 1 X::AdHoc
+| 1 X::AdHoc
+| 1 Nil
+| 5 Nil
+| 8 Nil
+| 1 X::AdHoc
+[exit 0]
+=== a-sized-one
+| 1 X::AdHoc
+| 1 X::AdHoc
+| 1 X::AdHoc
+| 1 X::AdHoc
+| 1 Nil
+| 5 Nil
+| 44 Nil
+| 1 X::AdHoc
+[exit 0]
+=== a-num
+| 1e0 X::AdHoc
+| 1e0 X::AdHoc
+| 3e0 Nil
+| 1e0 X::AdHoc
+| 1e0 X::AdHoc
+| 5e0 Nil
+| 1e0 X::AdHoc
+[exit 0]
+=== a-str
+| "a" Nil
+| "q" X::AdHoc
+| "q" X::AdHoc
+| "q" X::AdHoc
+| "q" X::AdHoc
+| "5" Nil
+| "q" X::AdHoc
+[exit 0]
+=== by-new
+| none X::AdHoc This type cannot unbox to a native integer: P6opaque, Str
+| none X::AdHoc This type cannot unbox to a native integer: P6opaque, Rat
+| none X::AdHoc Cannot unbox a type object (Int) to int.
+| none X::AdHoc Cannot unbox 71 bit wide bigint into native integer. Did you mix int and Int or literals?
+| 1 Nil Nil
+| 5 Nil Nil
+| 8 Nil Nil
+| none X::AdHoc Cannot unbox a type object (Nil) to int.
+[exit 0]
+=== by-new-a-str-and-a-num
+| "a" Nil
+| none X::AdHoc
+| none X::AdHoc
+| none X::AdHoc
+| none X::AdHoc
+| none X::AdHoc
+| none X::AdHoc
+| 4e0 Nil
+| "5" Nil
+| none X::AdHoc
+| "6e0" Nil
+| 6e0 Nil
+| none X::AdHoc
+| none X::AdHoc
+| none X::AdHoc
+| none X::AdHoc
+[exit 0]
+=== by-new-an-atomicint
+| none X::AdHoc
+| none X::AdHoc
+| none X::AdHoc
+| none X::AdHoc
+| 1 Nil
+| 5 Nil
+| 8 Nil
+[exit 0]
+=== by-its-default
+| 1
+| X::AdHoc
+| 7
+| X::AdHoc
+[exit 0]
+=== it-wraps
+| -9223372036854775808
+| -9223372036854775807
+| -128
+[exit 0]
+=== an-operator-s-store
+| 7 X::AdHoc
+| 14
+| "q5"
+| 14 X::AdHoc
+[exit 0]
+=== an-atomic-store
+| 7 X::AdHoc
+| 8
+| 3
+| 3
+| 4
+[exit 0]
+=== in-a-submethod
+| 1
+| X::AdHoc
+| 5
+[exit 0]
+=== passed-on
+| t
+| [u 9]
+| C.new(n => 5, s => "a")
+| 6
+| refused
+[exit 0]
+=== inherited
+| 1
+| 1 X::AdHoc
+| 9
+[exit 0]
+=== from-a-role
+| 1
+| 1 X::AdHoc
+[exit 0]
+=== many-and-equal
+| 6
+| 3
+| 123
+| True
+| 3
+[exit 0]
+=== an-operator-that-makes-another-kind
+| 7 True
+| 7
+| 1e0
+| 1.5e0
+| "q"
+| "q"
+| "qq"
+| "qq"
+| "qr"
+[exit 0]
+=== through-an-accessor
+| 7 X::AdHoc "a" Nil 1e0 X::AdHoc
+| 5 Nil "a" X::AdHoc 1e0 X::AdHoc
+| 5 X::AdHoc "a" X::AdHoc 2e0 Nil
+| 1 Nil "a" X::AdHoc 2e0 X::AdHoc
+| 1 X::AdHoc "a" X::AdHoc 2e0 X::AdHoc
+| 1 X::AdHoc "a" X::AdHoc 2e0 X::AdHoc
+| 1 X::AdHoc "a" X::AdHoc 2e0 X::AdHoc
+| -9223372036854775808
+| -9223372036854775805
+| "a"
+[exit 0]
+=== a-list-s-store
+| 3"a"
+| 3"a" X::AdHoc
+| "a" X::AdHoc
+| 1
+[exit 0]
+=== a-parameter-that-is-the-attribute
+| 3"d"
+| 1"5"
+| 1 True
+| "5" True
+| refused
+[exit 0]
+=== lists-and-the-like
+| 1 X::AdHoc 1 X::AdHoc q X::AdHoc
+| 1 X::AdHoc 1 X::AdHoc q X::AdHoc
+| 1 X::AdHoc 1 X::AdHoc q X::AdHoc
+| 1 X::AdHoc 1 X::AdHoc q X::AdHoc
+| 1 X::AdHoc 1 X::AdHoc q X::AdHoc
+| 1 X::AdHoc 1 X::AdHoc q X::AdHoc
+| 1 X::AdHoc 1 X::AdHoc q X::AdHoc
+| 1 X::AdHoc 1 X::AdHoc q X::AdHoc
+[exit 0]
+=== operators-through-an-accessor
+| 5 0 1e0 "a" X::AdHoc
+| 5 0 1e0 "a" X::AdHoc
+| 5 0 1e0 "a" X::AdHoc
+| 8 0 1e0 "a" Nil
+| 8 255 1e0 "a" Nil
+| 8 0 1e0 "a" Nil
+| 8 0 2e0 "a" Nil
+| 8 0 2e0 "a" X::AdHoc
+| 8 0 2e0 "a5" Nil
+| 8 0 2e0 "a5" X::AdHoc
+| 8 0 2e0 "a5" X::AdHoc
+| 8 0 2e0 "a5" X::AdHoc
+| 12 0 2e0 "a5" Nil
+| 12 0 2e0 "a5" X::AdHoc
+| 1213
+[exit 0]
+=== an-accessor-of-two-classes
+| (6 8)
+| (6, 1.6).Seq
+[exit 0]

@@ -1867,6 +1867,18 @@ bool Interpreter::infixOneArgForm(const std::string& op, const Value& a, Value& 
     return true;
 }
 
+// What a native `str` variable holds: the text of a Str or of an allomorph. It
+// refuses the rest, as a native parameter does (`my str $s = 5` kept the 5).
+void Interpreter::nativeStrStore(Value& v) {
+    if (v.t == VT::Str && !v.x_ && v.hashKind.empty()) return;
+    if (!nativeParamTakes(v, NatKind::Str)) throwNativeUnbox(v, NatKind::Str);
+    v = Value::str(v.toStr());
+}
+void Interpreter::enforceTypedAssign(const VarExpr* v, Value& rhs) {
+    if (isNativeStrVar(v)) nativeStrStore(rhs);
+    else enforceTypedAssign(v->name, rhs);
+}
+
 // Whether `cas` finds `want` in the container. An object or a Pair is the one it
 // is, as in Rakudo: another with an equal WHICH is not it, and a WHICH the user
 // wrote does not run here, under the container's stripe.
@@ -1874,6 +1886,16 @@ static bool casSame(const Value& held, const Value& want) {
     if (held.t == VT::Object || held.t == VT::Pair || want.t == VT::Object || want.t == VT::Pair)
         return held.t == want.t && held.pk_ == want.pk_ && held.p_ == want.p_ && held.i == want.i && held.s == want.s;
     return applyArith("===", held, want).truthy();
+}
+
+// An atomic store. A slot that already holds a plain Int takes the new one in its
+// `i` word alone: the whole-Value store rewrote the tag bytes too, which another
+// thread's lookup of a variable in the same pad reads with no lock to see whether
+// the slot is a cell (Linux TSan, tracked-release-race/parallel).
+static bool plainWord(const Value& v) { return v.t == VT::Int && v.pk_ == PK::None && !v.x_ && v.hashKind.empty(); }
+static void atomicPut(Value& lv, const Value& v) {
+    if (plainWord(lv) && plainWord(v) && lv.natBits() == v.natBits()) lv.i = v.i;
+    else lv = v;
 }
 
 void coerceElemValue(Interpreter& I, const std::string& want, Value& v, char how = 'o');   // InterpreterBinding.cpp
@@ -1926,7 +1948,8 @@ Value* Interpreter::atomicPlace(Expr* target, StoreCheck& suits) {
     }
     else if (target->kind == NK::VarExpr && static_cast<VarExpr*>(target)->name[0] == '$') {
         const VarExpr* const var = static_cast<VarExpr*>(target);
-        suits = [this, var](Value& v) { v = rtOuterScalarStore(std::move(v), var->name.c_str()); };
+        if (isNativeStrVar(var)) suits = [this](Value& v) { nativeStrStore(v); };
+        else suits = [this, var](Value& v) { v = rtOuterScalarStore(std::move(v), var->name.c_str()); };
     }
     return lv;
 }
@@ -1940,12 +1963,25 @@ Value* Interpreter::atomicPlace(Expr* target, StoreCheck& suits) {
 // `more` holds the evaluated operands after the container; `suits` makes of a
 // value what the place stores, or refuses it, as `=` does (empty: it takes
 // anything). False when `op` is not one of them.
-bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& more,
+bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& given,
                            const StoreCheck& suits, Value& out) {
+    Value nat;   // the width of a native place, which no store changes
+    if (const int bits = lv.natBits()) { nat.setNatBits(bits); nat.natSigned = lv.natSigned; nat.natFloat = lv.natFloat; }
+    // An operand of a native goes through `.Int` before it unboxes, as Rakudo's does:
+    // `$n ⚛= 2.5` stores 2, where `$n = 2.5` is refused. (What a `cas` block answers
+    // is stored as `=` stores it.)
+    ValueList words;
+    if (nat.natBits() && !(op == "cas" && given.size() == 1))
+        for (Value v : given) {
+            if (v.t == VT::Nil) { warnUninit("Use of Nil in numeric context"); v = Value::integer(0); }
+            else if (v.t != VT::Int && isDefined(v)) v = methodCall(v, "Int", {});
+            words.push_back(rtNativeValueLike(nat, v, "", false));
+        }
+    const ValueList& more = words.empty() ? given : words;
     auto typed = [&](Value& v) {
+        if (nat.natBits()) { v = rtNativeValueLike(nat, v, "", false); return; }   // (an `atomicint` is a native)
         if (suits) suits(v);
         if (v.t == VT::Nil) v = Value::any();
-        else if (v.t == VT::Type && v.s == "atomicint") v = Value::integer(0);   // (what a Nil leaves in one)
         else if (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) v.itemized = true;   // (a scalar holds a list as one item)
     };
     if (op == "cas") {
@@ -1962,7 +1998,7 @@ bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& mo
             std::lock_guard<std::recursive_mutex> lk(atomicStripe(&lv));
             RaceHold rh(&lv, RaceEdge::Atomic); if (g_race) raceSlot(&lv, RaceAcc::Atomic);   // (inside the stripe: the clocks keep the ops' order)
             Value seen = lv;
-            if (casSame(seen, more[0])) lv = nv;
+            if (casSame(seen, more[0])) atomicPut(lv, nv);
             out = seen;
             return true;
         }
@@ -1984,7 +2020,7 @@ bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& mo
                 typed(next);
                 std::lock_guard<std::recursive_mutex> lk(atomicStripe(&lv));
                 RaceHold rh(&lv, RaceEdge::Atomic); if (g_race) raceSlot(&lv, RaceAcc::Atomic);
-                if (casSame(lv, seen)) { lv = next; out = next; return true; }
+                if (casSame(lv, seen)) { atomicPut(lv, next); out = next; return true; }
             }
         }
         std::lock_guard<std::recursive_mutex> lk(atomicStripe(&lv));
@@ -2003,27 +2039,23 @@ bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& mo
     RaceHold rh(&lv, RaceEdge::Atomic); if (g_race) raceSlot(&lv, RaceAcc::Atomic);
     const long long cur = lv.toInt();
     const long long n2 = more.empty() ? 0 : more[0].toInt();
-    // A slot that already holds a plain Int takes the new one in its `i` word
-    // alone. The whole-Value store rewrote the tag bytes too, which another
-    // thread's lookup of a variable in the same pad reads with no lock to see
-    // whether the slot is a cell (Linux TSan, tracked-release-race/parallel).
-    const bool plainInt = lv.t == VT::Int && lv.pk_ == PK::None && lv.hashKind.empty();
-    auto store = [&](long long v) { if (plainInt) lv.i = v; else lv = Value::integer(v); };
+    auto plus = [](long long a, long long b) { return (long long)((unsigned long long)a + (unsigned long long)b); };   // (it wraps)
+    auto minus = [](long long a, long long b) { return (long long)((unsigned long long)a - (unsigned long long)b); };
+    auto store = [&](long long v) { if (plainWord(lv)) lv.i = v; else lv = Value::integer(v); };
     if (op == "atomic-fetch")          out = lv;
-    else if (op == "atomic-fetch-inc") { store(cur + 1);  out = Value::integer(cur); }
-    else if (op == "atomic-fetch-dec") { store(cur - 1);  out = Value::integer(cur); }
-    else if (op == "atomic-inc-fetch") { store(cur + 1);  out = Value::integer(cur + 1); }
-    else if (op == "atomic-dec-fetch") { store(cur - 1);  out = Value::integer(cur - 1); }
-    else if (op == "atomic-fetch-add") { store(cur + n2); out = Value::integer(cur); }
-    else if (op == "atomic-fetch-sub") { store(cur - n2); out = Value::integer(cur); }
-    else if (op == "atomic-add-fetch") { store(cur + n2); out = Value::integer(cur + n2); }
-    else if (op == "atomic-sub-fetch") { store(cur - n2); out = Value::integer(cur - n2); }
+    else if (op == "atomic-fetch-inc") { store(plus(cur, 1));  out = Value::integer(cur); }
+    else if (op == "atomic-fetch-dec") { store(plus(cur, -1));  out = Value::integer(cur); }
+    else if (op == "atomic-inc-fetch") { store(plus(cur, 1));  out = Value::integer(plus(cur, 1)); }
+    else if (op == "atomic-dec-fetch") { store(plus(cur, -1));  out = Value::integer(plus(cur, -1)); }
+    else if (op == "atomic-fetch-add") { store(plus(cur, n2)); out = Value::integer(cur); }
+    else if (op == "atomic-fetch-sub") { store(minus(cur, n2)); out = Value::integer(cur); }
+    else if (op == "atomic-add-fetch") { store(plus(cur, n2)); out = Value::integer(plus(cur, n2)); }
+    else if (op == "atomic-sub-fetch") { store(minus(cur, n2)); out = Value::integer(minus(cur, n2)); }
     else if (op == "atomic-assign") {
         // the same typed-assign contract as plain `=`: a declared Int/Str/...
         // rejects mismatches, atomicint coerces numerics; an undeclared Scalar
         // takes anything (⚛ on a plain container is atomic REFERENCE assignment)
-        if (plainInt && put.t == VT::Int && put.pk_ == PK::None && put.hashKind.empty()) lv.i = put.i;
-        else lv = put;
+        atomicPut(lv, put);
         out = put;
     }
     else return false;
@@ -4884,7 +4916,11 @@ void Interpreter::assignListTarget(ListExpr* lst, const Value& rhs, bool isBindi
                 // an ELEMENT of a native array converts or refuses as one through
                 // its own container does: `(@ints[0], @ints[1]) = 300, 1.5` dies
                 if (!isBinding) if (std::string t = nativeElemTypeAt(tgt); !t.empty()) nativeElemStore(t, v, 'o');
+                const bool attr = !isBinding && tgt->kind == NK::VarExpr && static_cast<VarExpr*>(tgt)->name.size() > 2 &&
+                                  std::strchr("!.", static_cast<VarExpr*>(tgt)->name[1]);
+                if (attr) tctx().lastLvalueAttrType.clear();
                 Value* lv = lvalue(tgt);
+                if (attr) nativeAttrWidth(v, tctx().lastLvalueAttrType);   // (`($!i, $!s) = …`: a native takes what `=` gives it)
                 // Nil RESETS a `$` variable, as `$x = Nil` does: to its `is
                 // default`, its type object or Any. Stored as it came, `my ($a,
                 // $b) = Nil, 5` left Nil in $a, and `my Int ($a) = Nil` died.
@@ -4906,7 +4942,7 @@ void Interpreter::assignListTarget(ListExpr* lst, const Value& rhs, bool isBindi
                     (!static_cast<VarExpr*>(tgt)->d().declType.empty() || !static_cast<VarExpr*>(tgt)->declare)) {
                     const std::string& nm = static_cast<VarExpr*>(tgt)->name;
                     if (!nm.empty() && nm[0] == '$') {
-                        enforceTypedAssign(nm, v);
+                        enforceTypedAssign(static_cast<VarExpr*>(tgt), v);
                         lv = lvalue(tgt);
                     }
                 }

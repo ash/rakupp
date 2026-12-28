@@ -1,0 +1,66 @@
+# `my atomicint $y = 1; $y = "a"` stored the text, `$y = 2.5` a Rat, `$y = Int` the
+# type object; `my str $s; $s = 5` kept the 5. A `my int` refused all of them.
+# The class: a native variable takes what unboxes to its type, and refuses the rest,
+# whichever store writes it.
+=== a-plain-store
+sub v(\x) { x }; for "a", 2.5, 3e0, Int, 2**70, "5", 1+2i, Nil -> \w { my atomicint $y = 1; try { $y = v(w) }; say $y.raku, ' ', $!.^name, ' ', $!.?message }
+=== the-initial-value
+sub v(\x) { x }; for "a", 2.5, 3e0, Int, 2**70, "5" -> \w { try { my atomicint $y = v(w); say $y.raku }; say $!.^name }
+=== what-unboxes
+sub v(\x) { x }; enum E <p q>; my atomicint $y = 1; $y = v(True); say $y.raku; $y = v(<5>); say $y.raku; $y = v(q); say $y.raku; $y = v(-7); say $y.raku; $y = v(2**63 - 1); say $y.raku;
+=== the-same-for-int
+sub v(\x) { x }; for "a", 2.5, 3e0, Int, 2**70, "5", Nil -> \w { my int $y = 1; try { $y = v(w) }; say $y.raku, ' ', $!.^name, ' ', $!.?message }
+=== it-wraps-as-int-does
+my atomicint $y = 2**63 - 1; $y++; say $y; $y = 2**63 - 1; $y += 1; say $y; $y--; say $y; my int $z = 2**63 - 1; $z++; say $z;
+=== an-operator-s-store
+my atomicint $y = 7; try { $y /= 2 }; say $y.raku, ' ', $!.^name; try { $y ~= "a" }; say $y.raku, ' ', $!.^name; $y *= 3; say $y.raku; $y ~= "1" if False; $y min= 4; say $y.raku;
+=== an-atomic-store
+sub v(\x) { x }; for "a", 2.5, Int, 2**70, True, <5> -> \w { my atomicint $y = 1; try { $y ⚛= v(w) }; say $y.raku, ' ', $!.^name; }
+=== cas-into-one
+sub v(\x) { x }; for "a", 2.5, True, 6 -> \w { my atomicint $y = 1; try { cas($y, 1, v(w)) }; say $y.raku, ' ', $!.defined; try { cas($y, { v(w) }) }; say $y.raku, ' ', $!.defined }
+=== after-an-atomic-operator
+sub v(\x) { x }; my atomicint $y = 1; $y⚛++; $y ⚛+= 5; $y ⚛= 9; try { $y = v("a") }; say $y.raku, ' ', $!.^name; cas($y, 9, 10); try { $y = v("a") }; say $y.raku, ' ', $!.^name; cas($y, { $_ + 1 }); try { $y = v(2.5) }; say $y.raku, ' ', $!.^name;
+=== an-atomic-operator-wraps
+my atomicint $y = 2**63 - 1; $y⚛++; say $y; my atomicint $z = 2**63 - 1; $z ⚛+= 2; say $z; $z ⚛-= 3; say $z; say ⚛$z;
+=== in-a-routine
+sub v(\x) { x }; sub f($w) { my atomicint $y = 1; try { $y = $w }; $y.raku }; say f(v("a")); say f(v(True)); say f(8);
+=== in-a-closure
+sub v(\x) { x }; my atomicint $y = 1; my &f = { $y = $_ }; try { f(v("a")) }; say $y.raku; f(3); say $y.raku; for ^5 { $y = $_ }; say $y.raku;
+=== a-copy-and-an-rw-parameter
+sub v(\x) { x }; sub c(atomicint $a is copy) { try { $a = v("a") }; $a.raku }; say c(3); sub r(atomicint $a is rw) { try { $a = v("a") }; say $a.raku; $a = 9 }; my atomicint $y = 4; r($y); say $y.raku;
+=== passed-on
+my atomicint $y = 4; my $b = $y; $b = "x"; say $b; my @a = $y, 2; @a[0] = "q"; say @a; my %h = k => $y; %h<k> = "z"; say %h<k>; sub f($p is copy) { $p = "s"; $p }; say f($y); say $y.WHAT; say $y ~~ Int;
+=== its-default
+my atomicint $y; say $y.raku; $y++; say $y.raku; my str $s; say $s.raku; $s ~= "a"; say $s.raku;
+=== a-str-store
+sub v(\x) { x }; for 5, 2.5, 3e0, Str, 2**70, True, Nil, 1+2i, (1, 2) -> \w { my str $s = "q"; try { $s = v(w) }; say $s.raku, ' ', $!.^name, ' ', $!.?message }
+=== a-str-s-initial-value
+sub v(\x) { x }; for 5, 2.5, Str, True -> \w { try { my str $s = v(w); say $s.raku }; say $!.^name }
+=== what-unboxes-to-a-str
+sub v(\x) { x }; my str $s = "q"; $s = v("a"); say $s.raku; $s = v(<5>); say $s.raku; $s = v(<2.5>); say $s.raku;
+=== an-operator-s-store-to-a-str
+my str $s = "q"; $s ~= 5; say $s.raku; $s x= 2; say $s.raku; try { $s += 1 }; say $s.raku, ' ', $!.defined; my str $t = "az"; $t++; say $t.raku; my str $n = "7"; try { $n += 1 }; say $n.raku, ' ', $!.^name;
+=== a-str-in-a-routine
+sub v(\x) { x }; sub f($w) { my str $s = "q"; try { $s = $w }; $s.raku }; say f(v(5)); say f(v("a")); my str $o = "o"; my &g = { $o = $_ }; try { g(v(5)) }; say $o.raku; g("k"); say $o.raku; for <a b> { $o = $_ }; say $o.raku;
+=== a-str-copy-and-an-rw-parameter
+sub v(\x) { x }; sub c(str $a is copy) { try { $a = v(5) }; $a.raku }; say c("p"); sub r(str $a is rw) { try { $a = v(5) }; say $a.raku; $a = "n" }; my str $y = "m"; r($y); say $y.raku;
+=== a-str-passed-on
+my str $y = "m"; my $b = $y; $b = 5; say $b; my @a = $y, 2; @a[0] = 6; say @a; my Str $c = $y; say $c; say $y.WHAT; say $y ~~ Str; $y .= uc; say $y.raku; $y = $y.lc ~ "z"; say $y.raku; $y ~~ s/m/k/; say $y.raku;
+=== a-list-s-store
+sub v(\x) { x }; my str $s; my atomicint $n; ($s, $n) = "a", 3; say $s.raku, $n.raku; try { ($n, $s) = v("b"), v(4) }; say $!.defined;
+=== a-junction-and-a-failure
+sub v(\x) { x }; my str $s = "q"; try { $s = v("a" | "b") }; say $s.raku, ' ', $!.defined; my atomicint $n = 1; try { $n = v(1 | 2) }; say $n.raku, ' ', $!.defined; try { $n = v("x".Int) }; say $n.raku, ' ', $!.defined; try { $s = v("x".Int) }; say $s.raku, ' ', $!.defined;
+=== an-object-of-the-program
+class C { }; class S is Str { }; class I is Int { }; my str $s = "q"; try { $s = C.new }; say $s.raku, ' ', $!.^name; my atomicint $n = 1; try { $n = C.new }; say $n.raku, ' ', $!.^name; $n = I.new(5); say $n.raku; $s = S.new(value => "w"); say $s.raku;
+=== lists-pairs-and-the-like
+sub v(\x) { x }; for (1, 2), [1, 2], 1..3, (a => 1), {a => 1}, set(1), sub { }, buf8.new(1), rx/a/, now, Date.new("2020-01-01") -> \w { my int $i = 1; my num $f = 1e0; my str $s = "q"; my atomicint $a = 1; my @r = $i.raku, $f.raku, $s, $a; try { $i = v(w) }; @r.push: $i, $!.^name; try { $f = v(w) }; @r.push: $f, $!.^name; try { $s = v(w) }; @r.push: $s, $!.^name; try { $a = v(w) }; @r.push: $a, $!.^name; say @r.join(' ') }
+=== a-role-mixed-in
+sub v(\x) { x }; role R { }; for (5 but R), ("5" but R), (5e0 but R) -> \w { my int $i = 1; my num $f = 1e0; my str $s = "q"; try { $i = v(w) }; try { $f = v(w) }; try { $s = v(w) }; say $i.raku, ' ', $f.raku, ' ', $s.raku }
+=== allomorphs
+sub v(\x) { x }; for <5>, <2.5>, <5e0>, <1+2i> -> \w { my int $i = 1; my num $f = 1e0; my str $s = "q"; my atomicint $a = 1; try { $i = v(w) }; try { $f = v(w) }; try { $s = v(w) }; try { $a = v(w) }; say $i.raku, ' ', $f.raku, ' ', $s.raku, ' ', $a.raku }
+=== an-operator-that-makes-another-kind
+my int $i = 7; try { $i ~= "1" }; say $i.raku, ' ', $!.defined; try { $i /= 2 }; say $i.raku, ' ', $!.defined; try { $i ,= 2 }; say $i.raku, ' ', $!.defined; my num $f = 1e0; try { $f ~= "1" }; say $f.raku, ' ', $!.defined; try { $f += 1/2 }; say $f.raku; my str $s = "q"; try { $s ,= 2 }; say $s.raku, ' ', $!.defined; $s x= 2; say $s.raku; $s //= 5; say $s.raku; try { $s &&= 5 }; say $s.raku, ' ', $!.defined;
+=== a-list-s-store-to-numbers
+sub v(\x) { x }; my int $i = 1; my int $j = 2; ($i, $j) = $j, $i; say $i, $j; try { ($i, $j) = v("b"), v(5) }; say $i.raku, ' ', $!.^name; ($i, $j) = v(2**62), v(True); $i += $i; say $i; say $j.raku; my atomicint $n; my num $f; ($n, $f) = v(3), v(2e0); $n -= 2**62; $n -= 2**62; $n -= 4; say $n; say $f; try { ($n, $f) = v(1), v("x") }; say $f.raku, ' ', $!.defined;
+=== a-list-that-declares
+sub v(\x) { x }; my (int $i, str $s) = v(4), v("t"); say $i.raku, $s.raku; $i = 2**62; $i += $i; say $i; try { $s = v(5) }; say $s.raku; say (try { my (int $a, str $b) = v("q"), v("r"); 1 }) // 'refused'; say (try { my (int $a, str $b) = v(1), v(2); 1 }) // 'refused'; say (try { my atomicint ($c, $d) = v(1), v("z"); 1 }) // 'refused';

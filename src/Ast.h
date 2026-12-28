@@ -343,7 +343,7 @@ struct VarExpr : Expr {
     // the body is parsed where the line ENDS, so the name must be declared
     // that many scopes out (DeclCheck; S02-literals/heredocs.t).
     unsigned char heredocOuter = 0;
-    bool nativeStrRead = false;  // a read of a `my str $x` of the same block: the value goes out marked native
+    bool nativeStrRead = false;  // names a `my str $x`: a read goes out marked native, a store is Interpreter::nativeStrStore
     // A read of a variable DECLARED as a native int (`my int $x`, `int $p`,
     // `my uint8 $b`), resolved lexically by the parser: the nearest declaration
     // of the name wins, so an untyped `is rw` parameter bound to a native is
@@ -423,6 +423,10 @@ struct VarExpr : Expr {
     VarExpr(const VarExpr&) = delete;
     VarExpr& operator=(const VarExpr&) = delete;
 };
+// Whether `v` names a `my str`: its slot has no width to say so, as an `int`'s has
+inline bool isNativeStrVar(const VarExpr* v) {
+    return v->nativeStrRead || (v->declare && v->name[0] == '$' && v->d().declType == "str");
+}
 
 // bareword used as a term (type name, enum, sub w/o parens handled separately)
 struct NameTerm : Expr {

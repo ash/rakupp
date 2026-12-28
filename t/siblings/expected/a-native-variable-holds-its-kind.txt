@@ -1,0 +1,223 @@
+=== a-plain-store
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Str
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Rat
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Num
+| 1 X::AdHoc Cannot unbox a type object (Int) to int.
+| 1 X::AdHoc Cannot unbox 71 bit wide bigint into native integer. Did you mix int and Int or literals?
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Str
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Complex
+| 1 X::AdHoc Cannot unbox a type object (Nil) to int.
+[exit 0]
+=== the-initial-value
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== what-unboxes
+| 1
+| 5
+| 1
+| -7
+| 9223372036854775807
+[exit 0]
+=== the-same-for-int
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Str
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Rat
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Num
+| 1 X::AdHoc Cannot unbox a type object (Int) to int.
+| 1 X::AdHoc Cannot unbox 71 bit wide bigint into native integer. Did you mix int and Int or literals?
+| 1 X::AdHoc This type cannot unbox to a native integer: P6opaque, Str
+| 1 X::AdHoc Cannot unbox a type object (Nil) to int.
+[exit 0]
+=== it-wraps-as-int-does
+| -9223372036854775808
+| -9223372036854775808
+| 9223372036854775807
+| -9223372036854775808
+[exit 0]
+=== an-operator-s-store
+| 7 X::AdHoc
+| 7 X::AdHoc
+| 21
+| 4
+[exit 0]
+=== an-atomic-store
+| 1 X::AdHoc
+| 2 Nil
+| 1 X::AdHoc
+| 1 X::AdHoc
+| 1 Nil
+| 5 Nil
+[exit 0]
+=== cas-into-one
+| 1 True
+| 1 True
+| 2 False
+| 2 True
+| 1 False
+| 1 False
+| 6 False
+| 6 False
+[exit 0]
+=== after-an-atomic-operator
+| 9 X::AdHoc
+| 10 X::AdHoc
+| 11 X::AdHoc
+[exit 0]
+=== an-atomic-operator-wraps
+| -9223372036854775808
+| -9223372036854775807
+| 9223372036854775806
+| 9223372036854775806
+[exit 0]
+=== in-a-routine
+| 1
+| 1
+| 8
+[exit 0]
+=== in-a-closure
+| 1
+| 3
+| 4
+[exit 0]
+=== a-copy-and-an-rw-parameter
+| 3
+| 4
+| 9
+[exit 0]
+=== passed-on
+| x
+| [q 2]
+| z
+| s
+| (Int)
+| True
+[exit 0]
+=== its-default
+| 0
+| 1
+| ""
+| "a"
+[exit 0]
+=== a-str-store
+| "q" X::AdHoc This type cannot unbox to a native string: P6opaque, Int
+| "q" X::AdHoc This type cannot unbox to a native string: P6opaque, Rat
+| "q" X::AdHoc This type cannot unbox to a native string: P6opaque, Num
+| "q" X::AdHoc Cannot unbox a type object (Str) to a str.
+| "q" X::AdHoc This type cannot unbox to a native string: P6opaque, Int
+| "q" X::AdHoc This type cannot unbox to a native string: P6opaque, Bool
+| "q" X::AdHoc Cannot unbox a type object (Nil) to a str.
+| "q" X::AdHoc This type cannot unbox to a native string: P6opaque, Complex
+| "q" X::AdHoc This type cannot unbox to a native string: P6opaque, List
+[exit 0]
+=== a-str-s-initial-value
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== what-unboxes-to-a-str
+| "a"
+| "5"
+| "2.5"
+[exit 0]
+=== an-operator-s-store-to-a-str
+| "q5"
+| "q5q5"
+| "q5q5" True
+| "ba"
+| "7" X::AdHoc
+[exit 0]
+=== a-str-in-a-routine
+| "q"
+| "a"
+| "o"
+| "k"
+| "b"
+[exit 0]
+=== a-str-copy-and-an-rw-parameter
+| "p"
+| "m"
+| "n"
+[exit 0]
+=== a-str-passed-on
+| 5
+| [6 2]
+| m
+| (Str)
+| True
+| "M"
+| "mz"
+| "kz"
+[exit 0]
+=== a-list-s-store
+| "a"3
+| True
+[exit 0]
+=== a-junction-and-a-failure
+| "q" True
+| 1 True
+| 1 True
+| "q" True
+[exit 0]
+=== an-object-of-the-program
+| "q" X::AdHoc
+| 1 X::AdHoc
+| 5
+| "w"
+[exit 0]
+=== lists-pairs-and-the-like
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+| 1 1e0 q 1 1 X::AdHoc 1 X::AdHoc q X::AdHoc 1 X::AdHoc
+[exit 0]
+=== a-role-mixed-in
+| 5 1e0 "q"
+| 1 1e0 "5"
+| 1 5e0 "q"
+[exit 0]
+=== allomorphs
+| 5 1e0 "5" 5
+| 1 1e0 "2.5" 1
+| 1 5e0 "5e0" 1
+| 1 1e0 "q" 1
+[exit 0]
+=== an-operator-that-makes-another-kind
+| 7 True
+| 7 True
+| 7 True
+| 1e0 True
+| 1.5e0
+| "q" True
+| "qq"
+| "qq"
+| "qq" True
+[exit 0]
+=== a-list-s-store-to-numbers
+| 21
+| 2 X::AdHoc
+| -9223372036854775808
+| 1
+| 9223372036854775807
+| 2
+| 2e0 True
+[exit 0]
+=== a-list-that-declares
+| 4"t"
+| -9223372036854775808
+| "t"
+| refused
+| refused
+| refused
+[exit 0]

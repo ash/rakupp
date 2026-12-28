@@ -562,7 +562,12 @@ static inline bool nativeRefusesKind(const Value& v, bool isFloat) {
         case VT::Int: case VT::Bool:    return isFloat && !(v.natBits() && !v.natFloat);
         // a Failure (`my num $r = 1e0 / $zero`) is no number either: it was
         // stored as its hash's size, 2, and the error it carried was lost
-        case VT::Hash:                  return v.hashKind == "Failure";
+        case VT::Hash:                  return isFloat || v.hashKind != "Pointer";
+        case VT::Str:                   return !v.isAllomorph();
+        // …nor is a list, a Range, a Pair or a routine (`my int $n = (1, 2)` stored
+        // its length), nor an object but of a class that is an Int or a Num
+        case VT::Array: case VT::Range: case VT::Pair: case VT::Code: case VT::Regex: case VT::Match: return true;
+        case VT::Object:                return !(v.obj() && v.obj()->hasBoxed && !nativeRefusesKind(v.obj()->boxed(), isFloat));
         default:                        return false;
     }
 }

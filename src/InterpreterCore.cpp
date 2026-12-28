@@ -275,7 +275,31 @@ bool boundTypeFor(Interpreter& I, const std::string& n, Value& out) {
 // for two tag tests and never builds the variable name the message wants.
 static inline bool nativeNeedsCheck(const Value& v, bool isFloat) {
     if (isFloat ? v.t == VT::Num : v.t == VT::Int) return v.big() || !v.hashKind.empty();
-    return v.t == VT::Str || nativeRefusesKind(v, isFloat);
+    return nativeRefusesKind(v, isFloat);
+}
+// The slot of a full-width native attribute, which carries no tags, lent them for
+// the length of an operator's store: `$!n++` and `$!n /= 2` then wrap and refuse
+// as they do over a `my int`. A `str` one is only noted.
+struct NatAttrSlot {
+    Value* lent = nullptr;
+    bool isStr = false;
+    static bool names(const Expr* t) {
+        if (t->kind == NK::MethodCall) return true;
+        if (t->kind != NK::VarExpr) return false;
+        const std::string& n = static_cast<const VarExpr*>(t)->name;
+        return n.size() > 2 && n[0] == '$' && (n[1] == '!' || n[1] == '.');
+    }
+    void take(const std::string& type, Value* slot) {
+        if (!slot || slot->natBits() || type.empty() || typeNameLead(type[0]) || !coreNativeName(type)) return;
+        if ((isStr = type == "str") || (slot->t != VT::Int && slot->t != VT::Num)) return;
+        lent = slot;
+        slot->setNatBits(64); slot->natFloat = type[0] == 'n'; slot->natSigned = type[0] != 'n';
+    }
+    ~NatAttrSlot() { if (lent) dropNativeTags(*lent); }
+};
+// …and what an operator's store leaves in a `my str`: a Str, or what it held
+static void strCompoundStore(Interpreter& I, Value& slot, const Value& before) {
+    try { I.nativeStrStore(slot); } catch (...) { slot = before; throw; }
 }
 // Truncate an integer value to a native type's bit width (wraparound), keeping the tag.
 void wrapNative(Value& v, int bits, bool sign, bool isFloat) {
@@ -8742,7 +8766,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
             // a TYPED variable checks what `&infix:<=>` hands it, as `=` does
             if (opEq(op, "=") && (*rwArgs)[0] && (*rwArgs)[0]->kind == NK::VarExpr && args.size() > 1) {
                 const std::string& vn = static_cast<VarExpr*>((*rwArgs)[0].get())->name;
-                if (!vn.empty() && vn[0] == '$') { Value chk = args[1]; enforceTypedAssign(vn, chk); }
+                if (!vn.empty() && vn[0] == '$') { Value chk = args[1]; enforceTypedAssign(static_cast<VarExpr*>((*rwArgs)[0].get()), chk); }
             }
             if (Value* lv = lvalue((*rwArgs)[0].get())) {
                 Value rhs = args.size() > 1 ? args[1] : Value::any();
@@ -11345,7 +11369,7 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                         de->x().varDefaultType[ve->name] = declTypeObj(vd.declType);
                 }
             }
-            else if (sigil == '$' && !vd.declType.empty() && (typeNameLead(vd.declType[0]) || vd.declType == "atomicint" || !isNativeTypeName(vd.declType))) {   // (`my foo_t $x`: #280)
+            else if (sigil == '$' && !vd.declType.empty() && (typeNameLead(vd.declType[0]) || !isNativeTypeName(vd.declType))) {   // (`my foo_t $x`: #280)
                 // `$x = Nil` resets to (Type) — the CAPTURED type for `my T $x`
                 // in a routine with `::T` in its signature (see capturedType)
                 Value cap;
@@ -13296,6 +13320,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                             }
                             Value rv = evalValueOf(a->value.get());
                             if (rv.t == VT::Nil || rv.t == VT::Type || rv.t == VT::Any) nativeUndefCheck(rv, a->target.get(), slot);
+                            if (tv->nativeStrRead) nativeStrStore(rv);
                             if (rv.t == VT::Nil) rv = Value::any(); // untyped, no default: Nil resets to Any
                             else {
                                 if (rv.t == VT::Hash && rv.hashKind == proxyKind()) rv = deproxy(rv);   // read now (#281)
@@ -13328,7 +13353,8 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                             rhs = Value::str(strOf(rhs));
                         }
                         Value before; // what a refused native result puts back
-                        if (nb) before = *slot;
+                        const bool nstr = sv != 5 && tv->nativeStrRead;   // (`~=` makes a Str)
+                        if (nb || nstr) before = *slot;
                         if (rhs.t != VT::Object) { // an Object rhs may carry an infix overload — full tail handles it
                             rhs.readonly = rhs.immutableBind = false;
                             static const char* kOps[] = {"", "", "+", "-", "*", "~"};
@@ -13368,6 +13394,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                                 opAssignArith(slot, bop, rhs);
                             if (nb) nativeCompoundStore(*slot, before, nb, nsg, nfl,   // WRAPS an Int, refuses another kind
                                                         compoundSrcNative(bop, rhs, a->value.get(), nfl));
+                            else if (nstr) strCompoundStore(*this, *slot, before);
                             if (anyRwLinks_) rwWriteThrough(a->target.get());
                             return slotOut(slot, sink);
                         }
@@ -13399,6 +13426,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                         }
                         if (nb) nativeCompoundStore(*slot, before, nb, nsg, nfl,   // WRAPS an Int, refuses another kind
                                                     compoundSrcNative(bop2, rhs, a->value.get(), nfl));
+                        else if (nstr) strCompoundStore(*this, *slot, before);
                         if (anyRwLinks_) rwWriteThrough(a->target.get());
                         return slotOut(slot, sink);
                     }
@@ -13766,7 +13794,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                                                ctSlot->enumType() == before.enumType());
         if (!unchangedType) {
             Value nv = slotRead(ctSlot);
-            try { enforceTypedAssign(static_cast<VarExpr*>(a->target.get())->name, nv); }
+            try { enforceTypedAssign(static_cast<VarExpr*>(a->target.get()), nv); }
             catch (...) {
                 if (plainNum) slotStore(ctSlot, bt == VT::Int ? Value::integer(bi) : Value::number(bn));
                 else slotStore(ctSlot, before);
@@ -15668,7 +15696,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         v.readonly = v.immutableBind = false;
                         Value* lv = lvalue(item);
                         if (lv->readonly) throwNotWritable(*lv);
-                        if (item->kind == NK::VarExpr) enforceTypedAssign(static_cast<VarExpr*>(item)->name, v);
+                        if (item->kind == NK::VarExpr) enforceTypedAssign(static_cast<VarExpr*>(item), v);
                         slotStore(lv, std::move(v));
                     }
                     return sink ? Value::any() : rv;
@@ -16393,7 +16421,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                             if (en->local(vn)) break;
                         }
                     }
-                    enforceTypedAssign(vn, rhs);
+                    enforceTypedAssign(static_cast<VarExpr*>(item), rhs);
                 }
         }
         tctx().lastLvalueElemType.clear();
@@ -16600,6 +16628,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         };
         if (opEq(a->op, "=") && rhs.t == VT::Nil && a->target->kind == NK::MethodCall) {
             const std::string aty = tctx().lastLvalueAttrType;
+            if (!tctx().lastLvalueAttrDefault) nativeAttrWidth(rhs, aty);   // (a native refuses one)
             rhs = tctx().lastLvalueAttrDefault ? evalAttrDefaultIn(tctx().lastLvalueAttrDefault, tctx().lastLvalueAttrCls)
                 : (!aty.empty() && aty != "Mu" && aty != "Any")
                       ? Value::typeObj(aty) : Value::any();
@@ -16632,20 +16661,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             tctx().lastLvalueAttrType.clear();
             // a NATIVE attribute takes only what unboxes to it: `has int $.x`
             // refuses 4.2e0 and "7", `has num $.n` refuses 42
-            std::string boxT;
-            if (aty == "int" || aty == "atomicint" || aty == "byte" ||
-                ((aty.rfind("int", 0) == 0 || aty.rfind("uint", 0) == 0) &&
-                 aty.find_first_not_of("uint0123456789") == std::string::npos))
-                boxT = "Int";
-            else if (aty == "num" || aty == "num32" || aty == "num64") boxT = "Num";
-            else if (aty == "str") boxT = "Str";
-            if (!boxT.empty() && !typeOrSubsetMatches(rhs, boxT))
-                throwTypedV("X::TypeCheck::Assignment",
-                            {{"got", rhs}, {"expected", Value::typeObj(boxT)}},
-                            "This type cannot unbox to a native " +
-                            std::string(boxT == "Int" ? "integer" : boxT == "Num" ? "number" : "string") +
-                            ": P6opaque, " + rhs.typeName());
-            if (boxT.empty() && !typeOrSubsetMatches(rhs, aty)) {
+            if (coreNativeName(aty)) nativeAttrWidth(rhs, aty);
+            else if (!typeOrSubsetMatches(rhs, aty)) {
                 // report the QUALIFIED subset name, as Rakudo does — the tests
                 // match /'expected HTTP::Request::RequestMethod but got Str'/
                 std::string rep = aty;
@@ -16815,6 +16832,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // assigning Nil restores the container's default (is default / (Type) / Any)
             // …except in a native, which has no undefined value to reset to
             nativeUndefCheck(rhs, a->target.get(), lv);
+            if (static_cast<VarExpr*>(a->target.get())->nativeStrRead) nativeStrStore(rhs);   // (it refuses one)
             const std::string& nm = static_cast<VarExpr*>(a->target.get())->name;
             Value dv = nm == "$/" || nm == "$!" ? Value::nil() : Value::any();   // (theirs is Nil: `.VAR.default`)
             // An ATTRIBUTE resets to its DECLARED TYPE object, not to bare Any:
@@ -16832,8 +16850,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                         for (auto& at : c->attrs)
                             if (at.name == an && (!own || own == &at)) {
                                 if (at.defaultTrait) dv = eval(const_cast<Expr*>(at.defaultTrait));
-                                else if (!at.type.empty() && at.type != "Mu" && at.type != "Any")
+                                else if (!at.type.empty() && at.type != "Mu" && at.type != "Any") {
+                                    nativeAttrWidth(rhs, at.type);   // (a native refuses the Nil)
                                     dv = Value::typeObj(at.type);
+                                }
                                 // …which a `:D` attribute cannot take undefined
                                 if (at.defConstraint == 1 && !isDefined(dv) && !isNativeTypeName(at.type)) {
                                     const std::string want = (at.type.empty() ? std::string("Any") : at.type) + ":D";
@@ -16891,6 +16911,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // looking at a Failure detonates it.
             if (opEq(a->op, "=") && a->target->kind == NK::VarExpr) {
                 nativeUndefCheck(rhs, a->target.get(), lv);
+                if (isNativeStrVar(static_cast<VarExpr*>(a->target.get()))) nativeStrStore(rhs);
                 static const std::set<std::string, std::less<>> kChecked = {   // UInt: see the twin set
                     "Int", "UInt", "Num", "Rat", "Complex", "Str", "Bool",
                 };
@@ -17127,9 +17148,12 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             std::string scElemWant;
             const bool scElem = a->target->kind == NK::Index;
             if (scElem) tctx().lastLvalueElemType.clear();
+            const bool scAttr = NatAttrSlot::names(a->target.get());
+            if (scAttr) tctx().lastLvalueAttrType.clear();
             ElemHome scHome; tctx().lastLvalueElemArr = nullptr;
             if (!deferLv) { try { lv = lvalue(a->target.get()); scHome.take(tctx(), lv); } catch (RakuError&) {} }
             if (scElem) { scElemWant = tctx().lastLvalueElemType; tctx().lastLvalueElemType.clear(); }
+            const std::string scAttrType = scAttr ? tctx().lastLvalueAttrType : std::string();
             // (through an alias, `my $x := @a[0]; $x ||= 5`, the value is the element's)
             const auto aliasOf = [&](const Value* p) { return p && p->t == VT::Hash && p->hashKind == proxyKind() && p->hash(); };
             Value cur = aliasOf(lv) ? deproxy(*lv) : lv ? *lv : eval(a->target.get());
@@ -17143,11 +17167,14 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             auto itemize = [&](Value v) { if (scalarTarget && (v.t == VT::Array || v.t == VT::Hash)) v.itemized = true; return v; };
             if (keep) return sink ? Value::any() : itemize(cur);
             Value rhs = rhsOf(a); lv = scHome.now(lv);
+            nativeAttrWidth(rhs, scAttrType);   // (a native attribute takes what `=` gives it)
             // (a Nil is the variable's default, as `=` has it: that assignment)
             if (rhs.t == VT::Nil && scalarTarget && !static_cast<VarExpr*>(a->target.get())->declare) {
                 Assign set;
                 set.op = "="; set.simpleSlot = 0;
-                set.target = std::make_unique<VarExpr>(static_cast<VarExpr*>(a->target.get())->name);
+                auto to = std::make_unique<VarExpr>(static_cast<VarExpr*>(a->target.get())->name);
+                to->nativeStrRead = static_cast<VarExpr*>(a->target.get())->nativeStrRead;
+                set.target = std::move(to);
                 set.value = std::make_unique<VarExpr>("$\x01v");
                 Value out;
                 elemStoreHeld(&set, std::move(rhs), nullptr, Value(), out, sink);
@@ -17247,7 +17274,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     const bool opElemTarget = a->target->kind == NK::Index;
     if (opElemTarget) { tctx().viewMirrorArr.reset(); tctx().lastLvalueElemType.clear(); }
     tctx().lastLvalueElemArr = nullptr;
+    NatAttrSlot natAttr; const bool attrPlace = NatAttrSlot::names(a->target.get());
+    if (attrPlace) tctx().lastLvalueAttrType.clear();
     Value* lv = lvalue(a->target.get());
+    if (attrPlace) natAttr.take(tctx().lastLvalueAttrType, lv);
     ElemHome opElemHome; opElemHome.take(tctx(), lv);   // (the RHS may grow the array the target is in)
     // a TYPED container's element checks (and coerces) what OP= leaves in it,
     // and keeps what it held when that is refused: `my Int @a; @a[0] ~= "x"`
@@ -17328,7 +17358,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     }
     int nb = lv->natBits(); bool ns = lv->natSigned; bool nf = lv->natFloat;
     Value before; // what a refused native result puts back
-    if (nb) before = *lv;
+    if (nb || natAttr.isStr) before = *lv;
     std::string binop = a->op.substr(0, a->op.size() - 1); // strip '='
     // …named as written: `$x ×= 2` looks up `&infix:<×>` (uniOpWritten)
     const std::string* lookW = a->uniSpelled ? uniOpWritten(binop) : nullptr;
@@ -17409,6 +17439,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     if (binop == ",") {
         Value l = slotRead(lv);   // (a copy, as the operator's: an Array or Hash it holds fills in place)
         rtCommaAssign(l, rhs);
+        if (const int w = lv->natBits()) nativeAssignCheck(l, w, lv->natFloat, "", lv->natSigned);   // (a list is no number)
+        if (natAttr.isStr) nativeStrStore(l);
         slotStore(lv, std::move(l));
         return opDone();
     }
@@ -17494,6 +17526,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
     }
     if (nb) nativeCompoundStore(*lv, before, nb, ns, nf,
                                 compoundSrcNative(binop, rhs, a->value.get(), nf));
+    else if (natAttr.isStr) strCompoundStore(*this, *lv, before);
     return opDone();
 }
 bool isSetOpStr(const std::string& o) {
@@ -22500,7 +22533,7 @@ bool Interpreter::fusedTypedAssign(Binary* b, Value* slot) {
 // anything, because the lane never declines once it has evaluated it.
 static bool nativeDeclSpec(const std::string& t, int& bits, bool& sign, bool& isFloat) {
     static const struct { const char* n; int bits; bool sgn; bool fl; } kinds[] = {
-        {"int",64,true,false}, {"num",64,true,true}, {"int64",64,true,false}, {"num64",64,true,true},
+        {"int",64,true,false}, {"atomicint",64,true,false}, {"num",64,true,true}, {"int64",64,true,false}, {"num64",64,true,true},
         {"num32",32,true,true}, {"int32",32,true,false}, {"int16",16,true,false}, {"int8",8,true,false},
         {"uint",64,false,false}, {"uint64",64,false,false}, {"uint32",32,false,false},
         {"uint16",16,false,false}, {"uint8",8,false,false}, {"byte",8,false,false}};
@@ -25685,7 +25718,10 @@ Value Interpreter::evalUnary(Unary* u) {
         }
         const bool incElemTarget = u->operand->kind == NK::Index;
         if (incElemTarget) tctx().viewMirrorArr.reset();
+        NatAttrSlot natAttr; const bool attrPlace = NatAttrSlot::names(u->operand.get());
+        if (attrPlace) tctx().lastLvalueAttrType.clear();
         Value* lv = lvalue(u->operand.get());
+        if (attrPlace) natAttr.take(tctx().lastLvalueAttrType, lv);
         // an element of a Pair, List or Range (refuseImmutableStep)
         if (!tctx().lvalueImmutable.empty()) refuseImmutableStep(tctx(), *u, lv);
         ViewMirrorWrite incViewMirror;   // (a step through a list of an Array's elements: see ElemView)
@@ -25746,7 +25782,7 @@ Value Interpreter::evalUnary(Unary* u) {
         // shape where the step changes the value's TYPE rather than its
         // magnitude, so the ordinary `=` guard never saw it.
         if (u->operand->kind == NK::VarExpr)
-            enforceTypedAssign(static_cast<VarExpr*>(u->operand.get())->name, newv);
+            enforceTypedAssign(static_cast<VarExpr*>(u->operand.get()), newv);
         // …and an ELEMENT of a typed container: `my Y @x; @x[0]++` past the
         // subset's range is X::TypeCheck::Assignment
         if (u->operand->kind == NK::Index && !tctx().lastLvalueElemType.empty()) {
@@ -26219,7 +26255,8 @@ Value* Interpreter::compoundCheckSlot(Assign* a, bool& sameTypeOk) {
         if (eligible && tv->padSlot >= 0 && padPtrIn(tv, tctx().cur.get()) &&
             padOwnerLayout(tv)->simple[tv->padSlot])
             eligible = false;
-        if (eligible) {
+        if (tv && tv->nativeStrRead && op.size() >= 2 && op.back() == '=' && op[0] != ':' && !opEq(op, "~=")) v = 1;
+        else if (eligible) {
             const std::string& nm = *nmp;
             bool typed = false, deep = false;
             std::string want;

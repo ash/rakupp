@@ -10,8 +10,6 @@ routine-then-spaced-prefix/imported-qualified
 routine-then-spaced-prefix/type-stays-term
 item-is-its-own-element/p27
 item-is-its-own-element/p32
-sized-native-attribute/p29
-sized-native-attribute/p35
 quanthash-hands-out-elements/for-pairs-changes-a-weight
 quanthash-hands-out-elements/for-pairs-rw-changes-a-mixhash
 set-result-carries-elements/one-operand-bag-big
@@ -64,8 +62,6 @@ a-prepared-regex-answers-as-the-full-one/subjects-that-are-no-strings
 calls-on-a-class/accessor-public-twigil
 calls-on-a-class/operator-on-class
 calls-on-a-class/refusals
-native-attributes/num-refused
-native-attributes/str-refused
 objects-in-containers/prefix-on-object
 so-not-and-exists/user-prefix-not
 so-not-and-exists/user-prefix-so

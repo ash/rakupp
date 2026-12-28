@@ -26,7 +26,7 @@ std::vector<std::string> computePlaceholders(const std::vector<StmtPtr>& body); 
 bool isKnownTypeName(std::string_view n); bool isNativeTypeName(const std::string& n);   // InterpreterModules.cpp; the native type names (int, num32, str, …)
 std::shared_ptr<Param> signatureParamCopy(const Param& p); const std::set<std::string>& testExports();   // Builtins.cpp; CallCheck.cpp: the names `use Test` puts in scope
 bool arithOpKnown(const std::string& op); bool operatorRoutineName(const std::string& n, std::string& cat, std::string& op);   // InterpreterOperators.cpp: applyArith knows `op`; codegen/Operators.cpp
-std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); std::string attrKeyIn(const std::map<std::string, ClassDecl*>&, const std::string& cls, const std::string& var); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&); bool nativeMemoryField(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
+std::string nativeAttrType(const std::map<std::string, ClassDecl*>&, const std::string&, const std::string&); std::string nativeAccessorAssign(const std::map<std::string, ClassDecl*>&, const Expr*, const std::string&, const std::string&, const std::string&, std::string (*)(const std::string&)); std::string nativeAccessorStep(const std::map<std::string, ClassDecl*>&, const Unary*, const std::string&, bool); std::string classRefusal(const ClassDecl*, const std::set<std::string>&); std::string coreDeferRefusal(const ClassDecl*, const std::map<std::string, ClassDecl*>&); bool ancestorDeclares(const ClassDecl*, const std::string& m, const std::map<std::string, ClassDecl*>&, bool& unknown); const char* bufParamRefusal(const Program&, const std::string& src); std::string attrKeyIn(const std::map<std::string, ClassDecl*>&, const std::string& cls, const std::string& var); bool accessorMayBeOverridden(const std::map<std::string, ClassDecl*>&, const std::string&); bool nativeMemoryField(const std::map<std::string, ClassDecl*>&, const std::string&);   // src/codegen/ClassRefusal.cpp
 bool multiDefers(const std::vector<SubDecl*>& cands); bool multiOptionalOverlap(const std::vector<SubDecl*>&); bool protoNotCandidate(const SubDecl*); std::string multiOrderRefusal(const std::vector<SubDecl*>&, const std::vector<const Program*>&,
                               int (*)(const SubDecl*));   // codegen/MultiOrder.cpp
 std::string introspectionRefusal(const Program&, bool evalCut); bool introspectiveCallName(const std::string&); // codegen/Introspection.cpp
@@ -3066,11 +3066,10 @@ struct Codegen {
                     bool ask = false;
                     if (Index* nix = nativeElemTarget(u->operand.get(), ask, true))
                         return viewSyncWrap(u->operand.get(), nativeElemStep(nix, ask, u->op == "++", true));
-                    std::string delta = u->op == "++" ? "1" : "-1";
-                    std::string add = "rtStep(_o, " + std::string(u->op == "++" ? "true" : "false") +
-                                      ", [&]() -> Interpreter& { return RT; })";
+                    if (std::string s = accessorStep(u, true); !s.empty()) return s;
+                    std::string add = "rtStep(_o, " + std::string(u->op == "++" ? "true" : "false") + ", [&]() -> Interpreter& { return RT; })";
                     if (auto* nv = nativeScalarRef(u->operand.get()))   // a native wraps, and stays native
-                        add = "rtNativeStoreLike(_o, rtNativeAdd(_o, Value::integer(" + delta + ")), " +
+                        add = "rtNativeStoreLike(_o, rtNativeAdd(_o, Value::integer(" + std::string(u->op == "++" ? "1" : "-1") + ")), " +
                               cesc(nv->name) + ", true)";
                     return viewSyncWrap(u->operand.get(), "([&]()->Value{ " + stepPlace(u) +
                            "; Value _o=_r; _r=" + checkedStore(u->operand.get(), add) + "; return rtStepOld(std::move(_o)); }())");
@@ -3080,11 +3079,10 @@ struct Codegen {
                     bool ask = false;
                     if (Index* nix = nativeElemTarget(u->operand.get(), ask, true))
                         return viewSyncWrap(u->operand.get(), nativeElemStep(nix, ask, u->op == "++", false));
-                    std::string delta = u->op == "++" ? "1" : "-1";
-                    std::string add = "rtStep(_r, " + std::string(u->op == "++" ? "true" : "false") +
-                                      ", [&]() -> Interpreter& { return RT; })";
+                    if (std::string s = accessorStep(u, false); !s.empty()) return s;
+                    std::string add = "rtStep(_r, " + std::string(u->op == "++" ? "true" : "false") + ", [&]() -> Interpreter& { return RT; })";
                     if (auto* nv = nativeScalarRef(u->operand.get()))
-                        add = "rtNativeStoreLike(_r, rtNativeAdd(_r, Value::integer(" + delta + ")), " +
+                        add = "rtNativeStoreLike(_r, rtNativeAdd(_r, Value::integer(" + std::string(u->op == "++" ? "1" : "-1") + ")), " +
                               cesc(nv->name) + ", true)";
                     return viewSyncWrap(u->operand.get(), "([&]()->Value{ " + stepPlace(u) +
                            "; _r=" + checkedStore(u->operand.get(), add) + "; return _r; }())");
@@ -3415,7 +3413,7 @@ struct Codegen {
                     std::string more = "ValueList{";
                     for (size_t k = 1; k < c->args.size(); k++) more += (k > 1 ? ", " : "") + exArg(c->args[k].get());
                     more += "}";
-                    const std::string suits = atomicSuits(c->name, c->args[0].get(), [&](const VarExpr* v) { std::string ty; return storeKind(v, ty) == 'p' && ty == "atomicint" ? typedStore(v, 't', ty, "std::move(__s)") : scalarStore(v, "std::move(__s)"); },
+                    const std::string suits = atomicSuits(c->name, c->args[0].get(), [&](const VarExpr* v) { return scalarStore(v, "std::move(__s)"); },
                         [&](const VarExpr* v) { return "rtAttrStore(RT, " + self_ + ", " + attrArgs(classDecls_, curClass_, v->name) + ", std::move(__s), RTB_NONE)"; },
                         [&](const Index* i) { return lvalueExpr(i->base.get()) + (i->isHash ? ", true, " : ", false, ") + cesc(elemName(i)); });
                     if (suits.empty()) unsupported("a `cas` or atomic store into this place");
@@ -4658,8 +4656,8 @@ struct Codegen {
                         for (size_t k = 0; k < lst->items.size(); k++) {
                             auto* v = static_cast<VarExpr*>(lst->items[k].get());
                             // (each as `=` stores it: past the end is Nil, which resets)
-                            line(ind, declOrAssign(v->name, scalarStore(v, "rtIndexGet(" + tmp +
-                                      ", Value::integer(" + std::to_string(k) + "), false)")) + ";");
+                            const std::string item = "rtIndexGet(" + tmp + ", Value::integer(" + std::to_string(k) + "), false)";
+                            line(ind, declOrAssign(v->name, isNativeScalarDecl(v->d().declType) ? coerceFor(v, item) : scalarStore(v, item)) + ";");
                         }
                         return;
                     }
@@ -4705,11 +4703,10 @@ struct Codegen {
                             line(ind, "(void)" + viewSyncWrap(u->operand.get(), nativeElemStep(nix, ask, u->op == "++", false)) + ";");
                             return;
                         }
-                        std::string delta = u->op == "++" ? "1" : "-1";
-                        std::string add = "rtStep(_r, " + std::string(u->op == "++" ? "true" : "false") +
-                                          ", [&]() -> Interpreter& { return RT; })";
+                        if (std::string s = accessorStep(u, false); !s.empty()) { line(ind, s + ";"); return; }
+                        std::string add = "rtStep(_r, " + std::string(u->op == "++" ? "true" : "false") + ", [&]() -> Interpreter& { return RT; })";
                         if (auto* nv = nativeScalarRef(u->operand.get()))
-                            add = "rtNativeStoreLike(_r, rtNativeAdd(_r, Value::integer(" + delta + ")), " +
+                            add = "rtNativeStoreLike(_r, rtNativeAdd(_r, Value::integer(" + std::string(u->op == "++" ? "1" : "-1") + ")), " +
                                   cesc(nv->name) + ", true)";
                         line(ind, "{ " + stepPlace(u) + "; _r = " + checkedStore(u->operand.get(), add) + "; }");
                         if (std::string w = viewSyncWrap(u->operand.get(), "Value()"); w != "Value()")
@@ -4912,6 +4909,7 @@ struct Codegen {
     std::string stepPlace(Unary* u) {
         stepOp_ = stepOpName(u); return rwPlace(u->operand.get(), "_r");
     }
+    std::string accessorStep(Unary* u, bool old) { return u->operand->kind == NK::MethodCall ? nativeAccessorStep(classDecls_, u, lvalueExpr(u->operand.get()), old) : ""; }
     std::string usePlace(Expr* e, char use) { if (e->kind == NK::Index) elemUse_ = use; return lvalueExpr(e); }
     std::string rwPlace(Expr* e, const std::string& r) { return placeRef(r, usePlace(e, 'w')); }
     bool calm(const Expr* e) const { return calmExpr(e, [this](const std::string& n) { return opDeclared(n); }); }
@@ -5039,12 +5037,12 @@ struct Codegen {
         else return 'p';
         if (ty.empty() || ty == "Any") return 'a';
         // (a native: the native store has it; a lowercase `class foo_t` is no native)
-        return nominalDeclType(ty) || classNames.count(ty) ? 't' : 'p';   // (`class long`: the program's own)
+        return nominalDeclType(ty) || classNames.count(ty) ? 't' : ty == "str" ? 's' : 'p';   // (`class long`: the program's own)
     }
     std::string scalarStore(const VarExpr* v, const std::string& rhs) {
         std::string ty;
         const char k = storeKind(v, ty);
-        if (k == 'p') return rhs;
+        if (k == 'p' || k == 's') return k == 's' ? "rtStrStore(RT, " + rhs + ")" : rhs;
         if (k == 'o') return "RT.rtOuterScalarStore(" + rhs + ", " + cesc(v->name) + ")";
         const char sm = varSmiley(v);
         const Expr* w = varWhere(v);
@@ -5099,6 +5097,7 @@ struct Codegen {
     // …the store of what an increment or `op=` computes, checked as `=` checks
     // it: `my Small $x = 5; $x += 100` kept 105, `my Int $i = 1; $i ~= "a"` "1a"
     // (an outer scalar the parser resolved untyped is stored as it was)
+    bool holdsStr(const VarExpr* v) const { std::string ty; const char k = storeKind(v, ty); return k == 's' || (k == 't' && ty == "Str" && !constrainedVar(v)) || (!self_.empty() && nativeAttrType(classDecls_, curClass_, v->name) == "str"); }
     std::string checkedStore(const Expr* t, const std::string& rhs) {
         std::string ty;
         if (t->kind != NK::VarExpr) return rhs;
@@ -5106,7 +5105,8 @@ struct Codegen {
         const char k = storeKind(v, ty);
         const bool untypedOuter = k == 'o' && v->lexResolved && (v->d().readType.empty() || v->d().readType == "Any") &&
                               !whereScalars_.count(v->name);
-        return k == 't' || (k == 'o' && !untypedOuter) || constrainedVar(v) ? scalarStore(v, rhs) : rhs;
+        if (const std::string nt = self_.empty() ? "" : nativeAttrType(classDecls_, curClass_, v->name); !nt.empty()) return "rtNatAttrOp(" + rhs + ", " + cesc(nt) + ")";
+        return k == 't' || k == 's' || (k == 'o' && !untypedOuter) || constrainedVar(v) ? scalarStore(v, rhs) : rhs;
     }
     // …and whether every Int passes the check (every Num and Str too, with
     // `lane`: a loop lane's guard lets in only the slot's own kind), so a lane
@@ -5118,7 +5118,7 @@ struct Codegen {
         std::string ty;
         const char k = storeKind(v, ty);
         if (k == 'o') { if (!v->lexResolved || whereScalars_.count(v->name)) return false; ty = v->d().readType; }
-        return k == 'p' || ints.count(ty) || (isNativeTypeName(ty) && !classNames.count(ty)) || (lane && (ty == "Num" || ty == "Str"));
+        return k == 'p' || (k == 's' && lane) || ints.count(ty) || (k != 's' && isNativeTypeName(ty) && !classNames.count(ty)) || (lane && (ty == "Num" || ty == "Str"));
     }
     // An assignment's native target of exactly full width: 'i' (`int`, `int64`),
     // 'n' (`num`, `num64`), else 0 (a sized one wraps or rounds on the store)
@@ -5133,7 +5133,7 @@ struct Codegen {
     static char nativeLeafKind(const VarExpr* v) {
         if (!v->lexResolved) return 0;
         static const std::set<std::string> fits = {"int", "int64", "int32", "int16", "int8",
-                                                   "uint32", "uint16", "uint8", "byte"};
+                                                   "uint32", "uint16", "uint8", "byte", "atomicint"};
         const std::string& t = v->d().readType;
         if (v->nativeIntRead) return fits.count(t) ? 'i' : 0;
         if (v->nativeNumRead) return t == "num" || t == "num64" || t == "num32" ? 'n' : 0;
@@ -5268,7 +5268,7 @@ struct Codegen {
     static bool isNativeScalarDecl(const std::string& t) {
         static const std::set<std::string> k = {
             "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64",
-            "byte", "num", "num32", "num64"};
+            "byte", "num", "num32", "num64", "atomicint"};
         return k.count(t) > 0;
     }
 
@@ -5365,18 +5365,17 @@ struct Codegen {
                 else allDecl = false;
             }
             if (allScalar && le->items.size() && (!anyDecl || allDecl)) {
-                std::string t = gensym("__lt");
+                std::string t = gensym("__lt");   // (a native takes its item as `=` gives it one)
+                auto item = [&](size_t i) { const std::string v = "rtIndexGet(" + t + ", Value::integer(" + std::to_string(i) + "LL), false)"; Expr* e = le->items[i].get(); auto* ve = static_cast<VarExpr*>(e); if (!self_.empty() && !nativeAttrType(classDecls_, curClass_, ve->name).empty()) return "rtAttrStore(RT, " + self_ + ", " + attrArgs(classDecls_, curClass_, ve->name) + ", " + v + ", RTB_NONE)"; return nativeScalarRef(e) || isNativeStrVar(ve) || isNativeScalarDecl(ve->d().declType) ? coerceFor(e, v) : v; };
                 if (allDecl) { // `my ($a, $b) = …` — statement position only
                     std::string o = "Value " + t + " = rtArrayVal(" + exArg(a->value.get()) + ")";
                     for (size_t i = 0; i < le->items.size(); i++)
-                        o += "; " + declOrAssign(static_cast<VarExpr*>(le->items[i].get())->name,
-                                                 "rtIndexGet(" + t + ", Value::integer(" + std::to_string(i) + "LL), false)");
+                        o += "; " + declOrAssign(static_cast<VarExpr*>(le->items[i].get())->name, item(i));
                     return o;
                 }
                 std::string o = "([&]()->Value{ Value " + t + " = rtArrayVal(" + exArg(a->value.get()) + ");";
                 for (size_t i = 0; i < le->items.size(); i++)
-                    o += " " + lvalueExpr(le->items[i].get()) + " = rtIndexGet(" + t
-                       + ", Value::integer(" + std::to_string(i) + "LL), false);";
+                    o += " " + lvalueExpr(le->items[i].get()) + " = " + item(i) + ";";
                 return o + " return " + t + "; }())";
             }
         }
@@ -5561,6 +5560,7 @@ struct Codegen {
             return "([&]()->Value{ " + take + ref + "; " + op + placeDone(ref, "__r") + " }())";
         }
         std::string lhs = lvalueExpr(tgt);
+        if (std::string s = tgt->kind != NK::MethodCall ? "" : nativeAccessorAssign(classDecls_, tgt, lhs, binop, (binop == "||" || binop == "&&" || binop == "//") ? coerceFor(tgt, rhs, a->value.get()) : rhs, cesc); !s.empty()) return s;
         // `$n op= V` into a native scalar is `$n = $n op V`, stored as any
         // native store is (see coerceFor): native when V is a native, or a
         // literal of the target's own kind
@@ -5583,15 +5583,14 @@ struct Codegen {
         // (what a short-circuit stores is stored as `=` stores it: a list is one item, a Nil the default)
         if (binop == "||" || binop == "&&" || binop == "//")
             return "([&]()->Value&{ Value& __l = " + lhs + "; if (" + (binop == "//" ? "!rtDefinedQ(RT, " : binop == "||" ? "!RT.boolify(" : "RT.boolify(") +
-                   "__l)) __l = " + coerceFor(tgt, rhs, a->value.get()) + "; return __l; }())";
-        // …and into a scalar whose declaration checks what it holds, `$x = $x op V`
-        if (tgt->kind == NK::VarExpr) {
-            const std::string fb = fastBin(binop);
-            const std::string nv =
+                   "__l)) __l = " + (tgt->kind == NK::VarExpr && static_cast<VarExpr*>(tgt)->name.find_first_of("!.") == 1 ? checkedStore(tgt, coerceFor(tgt, rhs, a->value.get())) : coerceFor(tgt, rhs, a->value.get())) + "; return __l; }())";
+        // …and into a scalar whose declaration checks what it holds, `$x = $x op V` (a `~=` leaves a Str in a `Str`)
+        if (tgt->kind == NK::VarExpr && !(binop == "~" && holdsStr(static_cast<VarExpr*>(tgt)))) {
+            const std::string fb = fastBin(binop), nv =
                 binop == ","  ? "([&]{ Value __c = " + lhs + "; rtCommaAssign(__c, " + rhs + "); return __c; }())"
               : !fb.empty() && opStartsItself(binop) ? fb + "(" + lhs + ", " + rhs + ")"
               : "([&]{ Value __c = " + lhs + "; return applyArithInto(" + cesc(binop) + ", __c, " + rhs + "); }())";
-            if (std::string st = checkedStore(tgt, nv); st != nv) return lhs + " = " + st;
+            if (std::string st = nativeScalarRef(tgt) ? "rtNativeStoreLike(" + lhs + ", " + nv + ", " + cesc(static_cast<VarExpr*>(tgt)->name) + ", false)" : checkedStore(tgt, nv); st != nv) return lhs + " = " + st;
         }
         if (binop == "~") // in-place append (O(n) string building) — default, not -O-gated
             return "([&]()->Value&{ rtCatAssign(" + lhs + ", " + rhs + "); return " + lhs + "; }())";

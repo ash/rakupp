@@ -35,18 +35,47 @@
 namespace rakupp {
 
 void wrapNative(Value& v, int bits, bool sign, bool isFloat);   // (InterpreterCore.cpp)
-// A SIZED native attribute (`has uint8 $.x`, `has num32 $.n`) holds its value
-// at its own width: given 666, a uint8 holds 154. The value keeps the width
-// tags, as a `my uint8`'s does, so the slot wraps every later store as well
-// (`$!x = 300`, `$!x++`, `$obj.x = 300`). Called wherever a `$` attribute's
-// slot is first filled or replaced whole: the seed, the default, a named
-// argument, a `$!x` parameter, `.clone`'s twiddle.
-void nativeAttrWidth(Value& v, const std::string& ty) {
-    if (v.t != VT::Int && v.t != VT::Num) return;
+// The natives of the core, whose names no program takes for a type of its own
+bool coreNativeName(const std::string& ty) {
     bool sg = true;
-    const bool isFloat = ty == "num32";
-    const int bits = isFloat ? 32 : Value::natWidthOfType(ty, sg);
-    if (bits && bits < 64 && isFloat == (v.t == VT::Num)) wrapNative(v, bits, sg, isFloat);
+    return ty == "int" || ty == "str" || ty == "num" || ty == "uint" || ty == "atomicint" || ty == "num32" || ty == "num64" ||
+           Value::natWidthOfType(ty, sg) != 0;
+}
+// A full-width native, as an attribute holds it: without the tags, and an unsigned
+// one as the signed word Rakudo's accessor reads (`has uint $.x = -1` is -1)
+static void attrWord(Value& v) {
+    if (v.natBits() != 64) return;
+    if (v.t == VT::Int && v.big()) v = Value::integer((long long)v.big()->toU64Wrap());
+    dropNativeTags(v);
+}
+// A NATIVE attribute (`has uint8 $.x`, `has num $.n`, `has str $.s`) holds what
+// a `my uint8` does: 666 as 154, True as 1, and "a" or a type object not at all.
+// A SIZED one keeps the width tags, so its slot wraps every later store as well
+// (`$!x = 300`, `$!x++`, `$obj.x = 300`). A full-width one is a plain number to
+// the lanes that read it; what an operator stores there, NatAttrSlot
+// (InterpreterCore.cpp) checks. Called wherever a `$` attribute's slot is first
+// filled or replaced whole: the seed, the default, a named argument, a `$!x`
+// parameter, `.clone`'s twiddle, a store in a method.
+void nativeAttrWidth(Value& v, const std::string& ty) {
+    if (ty.empty() || typeNameLead(ty[0]) || !coreNativeName(ty)) return;
+    if (ty != "str") {
+        if (v.t == (ty[0] == 'n' ? VT::Num : VT::Int) && !v.x_ && !v.p_ && !v.natBits() && ty.size() == 3 && v.hashKind.empty()) return;   // (`int`, `num`)
+        v = rtNativeValue(v, ty, "", false);
+        attrWord(v);
+    }
+    else if (v.t != VT::Str || v.x_ || !v.hashKind.empty()) g_cbInterp->nativeStrStore(v);
+}
+bool rtNatAttrType(const std::string& ty) { return !ty.empty() && !typeNameLead(ty[0]) && coreNativeName(ty); }
+Value rtNatAttrOp(Value v, const char* ty, char how) {
+    if (how != '=' && v.t == VT::Int && (v.big() || v.natBits()) && ty[0] != 'n' && ty[0] != 's') {
+        bool sign = true;
+        const int bits = Value::natWidthOfType(ty, sign);
+        wrapNative(v, bits ? bits : 64, sign, false);
+        attrWord(v);
+        return v;
+    }
+    nativeAttrWidth(v, ty);
+    return v;
 }
 // …and a NATIVE array attribute holds its elements at its width, as `my uint8
 // @a = 666, 1` holds them: 154 and 1. A fresh array: the one given is the

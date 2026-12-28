@@ -1857,7 +1857,7 @@ static void checkLiteralDeclType(const Expr* target, const Expr* value, int line
     // refusal is X::TypeCheck::Assignment, not this compile-time wording
     if (ve->declare && !ve->d().declCoerce.empty()) return;
     static const std::set<std::string> kInt = {"Int", "int", "int8", "int16", "int32",
-        "int64", "uint", "uint8", "uint16", "uint32", "uint64", "byte"};
+        "int64", "uint", "uint8", "uint16", "uint32", "uint64", "byte", "atomicint"};
     static const std::set<std::string> kRat = {"Rat", "rat", "rat32", "rat64", "FatRat"};
     static const std::set<std::string> kNum = {"Num", "num", "num32", "num64"};
     const char* want = kInt.count(declType) ? "Int"
@@ -10916,6 +10916,7 @@ void Parser::resolveScalarDecl(VarExpr& e) {
         if (it != fr->end()) {
             e.lexResolved = true;
             if (!it->second.type.empty()) e.dm().readType = it->second.type;
+            e.nativeStrRead = it->second.type == "str";
             if (it->second.smiley || it->second.where) { e.dm().readSmiley = it->second.smiley; e.dm().readWhereOwn = it->second.where; }
             const size_t at = (size_t)(scalarDeclType_.rend() - fr) - 1;
             e.bareParam = at < bareParamDecl_.size() && bareParamDecl_[at].count(e.name);
@@ -10933,7 +10934,7 @@ char Parser::nativeScalarKind(const std::string& t) {
 bool Parser::isNativeIntTypeName(const std::string& t) {
     static const std::set<std::string> k = {
         "int", "int8", "int16", "int32", "int64",
-        "uint", "uint8", "uint16", "uint32", "uint64", "byte"};
+        "uint", "uint8", "uint16", "uint32", "uint64", "byte", "atomicint"};
     return k.count(t) > 0;
 }
 

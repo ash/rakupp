@@ -3166,8 +3166,8 @@ public:
     // --exe: a program with no MAIN of its own still runs one a module
     // exported into it (#112). A usage exit's status; -1 when there is none or it ran.
     int runImportedMain();
-    Value& accessorRef(Value& base, const std::string& name); // $obj.accessor lvalue (used by codegen)
-    Value& accessorRef(Value&& base, const std::string& name) { return accessorRef(base, name); } // (…of an object a call answered: the slot is the object's)
+    Value& accessorRef(Value& base, const std::string& name, const std::string** type = nullptr); // $obj.accessor lvalue (used by codegen); `type`: the attribute's declared one
+    Value& accessorRef(Value&& base, const std::string& name, const std::string** type = nullptr) { return accessorRef(base, name, type); } // (…of an object a call answered: the slot is the object's)
     Value postfixIPub(Value v) { return postfixI(std::move(v)); } // postfix:<i> (used by codegen)
     void rtUse(const std::string& module, const std::string& arg = "",
                bool isNo = false,
@@ -3896,6 +3896,8 @@ public:
     static const PadLayout* padOwnerLayout(const VarExpr* ve) {
         return static_cast<const PadLayout*>((const void*)ve->padOwner);
     }
+    void enforceTypedAssign(const VarExpr* v, Value& rhs);
+    void nativeStrStore(Value& v);   // what a store into a `my str` leaves there: a Str, or a refusal
     void enforceTypedAssign(const std::string& nm, Value& rhs); // typed-assign contract, shared by `=` and atomic-assign
     void enforceTypedValue(const std::string& nm, const std::string& want, Value& rhs, Env* en); // …its check, type known
     Value quantStore(Value& q, Value key, Value v);  // `$sh<k> = v` on a SetHash, BagHash, MixHash
@@ -7204,7 +7206,25 @@ ClassDecl* rtClassDecl(const char* name, int line, const char* parent, bool pare
                        std::initializer_list<const char*> roles, std::initializer_list<const char*> methods);
 // `$obj.name = v` (native codegen): through the interpreter's own assignment (AotModules.cpp)
 Value rtAccessorAssign(Interpreter& I, const Value& inv, const std::string& name, Value v);
-void nativeAttrWidth(Value& v, const std::string& ty);   // a sized native attribute's value, at its width (MethodCallPart3.cpp)
+void nativeAttrWidth(Value& v, const std::string& ty);   // what a native attribute holds of `v` (MethodCallPart3.cpp)
+bool coreNativeName(const std::string& ty);
+// …and of what an operator computes into one: an Int wraps (`$!n++` at int.max)
+Value rtNatAttrOp(Value v, const char* ty, char how = 'o');
+bool rtNatAttrType(const std::string& ty);   // is it a native type's name?
+// `$obj.n++`, `$obj.n /= 2`, `$obj.n //= 3` where the accessor may be a native
+// attribute's: `op` works on the slot, and what it leaves there is checked, a
+// refusal putting back what the slot held. `how`: '=' stores as `=` does, '~'
+// appends (a Str appended to is one still, and is not copied to be put back).
+template <class Base, class Op>
+Value rtNatAccOp(Interpreter& I, Base&& base, const std::string& name, char how, Op&& op) {
+    const std::string* ty = nullptr;
+    Value& slot = I.accessorRef(std::forward<Base>(base), name, &ty);
+    if (!ty || !rtNatAttrType(*ty) || (how == '~' && *ty == "str")) { op(slot); return slot; }
+    Value before = slot;
+    try { op(slot); slot = rtNatAttrOp(slot, ty->c_str(), how); }
+    catch (...) { slot = std::move(before); throw; }
+    return slot;
+}
 Value nativeArrayAtWidth(Interpreter& I, Value v);       // …and a native array attribute's elements
 // What a `for` iterates (native codegen): an ITEMIZED list — `for $x` with an
 // array in $x — is ONE item, as the interpreter's `for` has it.
@@ -7523,7 +7543,7 @@ inline bool rtTypedFast(const Value& v, int fast) {
         case RTB_NUM: return v.t == VT::Num;
         case RTB_RAT: return v.t == VT::Rat && !v.fatRat();   // (a FatRat is no Rat)
         case RTB_BOOL: return v.t == VT::Bool;
-        case RTB_MACHINE_INT: return v.t == VT::Int && !v.big();   // into `int`: fits, nothing to wrap
+        case RTB_MACHINE_INT: return v.t == VT::Int && !v.big() && !v.x_;   // into `int`: fits, nothing to wrap
         default: return false;
     }
 }
@@ -7552,6 +7572,11 @@ struct RtKept {
 inline Value rtTypedStore(Interpreter& I, Value v, int fast, const char* want, const char* nm) {
     if (rtTypedFast(v, fast)) return v;
     return I.rtTypedScalarStore(std::move(v), want, nm);
+}
+// …and into a `my str $x`
+inline Value rtStrStore(Interpreter& I, Value v) {
+    if (v.t != VT::Str || v.x_ || !v.hashKind.empty()) I.nativeStrStore(v);
+    return v;
 }
 // …a `my T:D $x`'s or `my T:U $x`'s, before the type's: an Int into a `:D` inline
 inline void rtSmileyCheck(Interpreter& I, const Value& v, char sm, const char* want, const char* nm) {

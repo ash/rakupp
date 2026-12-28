@@ -4329,7 +4329,7 @@ Value rtIndexAdverb(Value& base, const Value& keyIn, bool isHash, const std::str
 // $obj.accessor as an assignable slot (native codegen) — same semantics as the
 // interpreter's MethodCall lvalue: FileHandle slots are free-form; a public
 // attribute must be `is rw`; anything else is not assignable.
-Value& Interpreter::accessorRef(Value& base, const std::string& name) {
+Value& Interpreter::accessorRef(Value& base, const std::string& name, const std::string** type) {
     if (base.t == VT::Hash && base.hashKind == "FileHandle") {
         if (!base.hash()) base.setHash(makePayload<ValueMap>());
         return (*base.hash())[name];
@@ -4353,6 +4353,7 @@ Value& Interpreter::accessorRef(Value& base, const std::string& name) {
                     const Value* cur = base.obj()->attrs[acc ? *slot : name].deref();   // "…an immutable Int (42)", as Rakudo names it
                     throwImmutable(cur ? *cur : Value::any());
                 }
+        if (type && acc) *type = &acc->type;
         return base.obj()->attrs[acc ? *slot : name];
     }
     // a Pair's `.value` is its container, unless it holds a value (`a => 1`): `.value++ for %h.pairs`
@@ -6723,17 +6724,6 @@ void Interpreter::enforceTypedValue(const std::string& nm, const std::string& wa
     // on it: `try { $rat = $s.Rat }; if $! { …fallback… }` never took
     // its fallback, and the stored Failure blew up somewhere else.
     if (rhs.t == VT::Hash && rhs.hashKind == "Failure") failureDetonate(rhs);
-    if (want == "atomicint") {
-        if (!(rhs.t == VT::Int || rhs.t == VT::Num ||
-              rhs.t == VT::Rat || rhs.t == VT::Bool))
-            throwTypedV("X::TypeCheck::Assignment",
-                {{"got", rhs}, {"expected", Value::typeObj("Int")},
-                 {"symbol", Value::str(nm)}},
-                "Type check failed in assignment to " + nm +
-                "; expected atomicint but got " + rhs.typeName());
-        rhs = Value::integer(rhs.toInt());
-        return;
-    }
     // a COERCION subset (`subset S of Int()`) converts what it holds:
     // `my S $v; $v = "42"` stores 42
     if (isDefined(rhs) && subsets_.count(want) && isCoercionSubset(want)) {

@@ -347,28 +347,11 @@ void checkAttrStore(Interpreter& I, Value& v, const ClassAttr& at,
     if (at.sigil != '$' || ty.empty() || ty == "Mu") return;
     if (ty.find('[') != std::string::npos && paramTypeObjFits(v, ty) != 0) return;   // (but a type object is: `Array[Str]` is no Array[Int])
     if (v.t == VT::Hash && v.hashKind == "Proxy") return;
-    // a NATIVE attribute takes only what unboxes to it. NativeCall's long/size_t
-    // aliases are not asked here; a lowercase name that is no native at all
+    // a NATIVE attribute takes what a native variable does, at its width.
+    // NativeCall's long/size_t aliases are not asked here; a lowercase name that is no native at all
     // (`class foo_t`, buf8) is checked as any type is, below.
     if (!nominalDeclType(ty)) {
-        const char* kind = nullptr;
-        const char* boxT = nullptr;
-        if (ty == "num" || ty == "num32" || ty == "num64") { kind = "number"; boxT = "Num"; }
-        else if (ty == "str") { kind = "string"; boxT = "Str"; }
-        else if (ty == "byte" || ty == "uint" || ty == "uint8" || ty == "uint16" ||
-                 ty == "uint32" || ty == "uint64") { kind = "unsigned integer"; boxT = "Int"; }
-        else if (ty == "int" || ty == "int8" || ty == "int16" || ty == "int32" ||
-                 ty == "int64" || ty == "atomicint") { kind = "integer"; boxT = "Int"; }
-        if (!kind) return;
-        if (wasNil || !defined(v))   // (worded as a native variable's: see nativeUndefCheck)
-            throw RakuError{Value::typeObj("X::AdHoc"),
-                "Cannot unbox a type object (" + std::string(wasNil ? "Nil" : v.typeName()) + ") to " +
-                (boxT[0] == 'I' ? std::string("int.") : boxT[0] == 'N' ? "a num." : "a str.")};
-        if (!I.typeOrSubsetMatches(v, boxT))
-            I.throwTypedV("X::TypeCheck::Assignment",
-                          {{"got", v}, {"expected", Value::typeObj(boxT)}, {"symbol", Value::str("$!" + at.name)}},
-                          std::string("This type cannot unbox to a native ") + kind + ": P6opaque, " +
-                          v.typeName());
+        if (wasNil && coreNativeName(ty)) v = Value::nil();   // (a native has no default to go back to)
         nativeAttrWidth(v, ty);
         return;
     }
