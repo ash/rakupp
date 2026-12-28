@@ -1906,6 +1906,27 @@ Value rtElemSuits(Interpreter& I, const Value& home, bool isHash, const char* na
     I.sliceElemStore(home, isHash, v, name);
     return v;
 }
+// What `=` asks of a value stored in the `$` attribute `at` of an object of
+// `cls`: its type, `where` and `:D`, a coercion made, and a Nil its default.
+// For the stores that are no plain `=`: atomic ones, `op=`, `++`.
+void Interpreter::attrSuits(const ClassAttr& at, ClassInfo* cls, Value& v) {
+    const std::string type = nominalDeclType(at.type) || isNativeTypeName(at.type) ? at.type : std::string();
+    const bool wasNil = v.t == VT::Nil;
+    if (wasNil) v = at.defaultTrait ? evalAttrDefaultIn(at.defaultTrait, cls)
+                  : type.empty() || type == "Any" || type == "Mu" ? Value::any() : Value::typeObj(type);
+    checkAttrStore(*this, v, at, type, wasNil, cls ? cls->declEnv.get() : nullptr);
+    if (at.where && !wasNil && !attrWhereOk(at.where, v, cls)) rtWhereRefused(v, ("$!" + at.name).c_str());
+}
+// …and whether it asks anything of them (a native one has its own check)
+bool attrConstrained(const ClassAttr& at) {
+    return at.where || at.defConstraint || at.coerce || (nominalDeclType(at.type) && at.type != "Any" && at.type != "Mu");
+}
+// A value that is of the type and nothing else needs no asking.
+bool attrPlainOf(const ClassAttr& at, const Value& v) {
+    if (at.where || at.defConstraint == 2 || !v.hashKind.empty() || v.x_ || v.natBits()) return false;
+    const char* const own = v.t == VT::Int ? "Int" : v.t == VT::Str ? "Str" : v.t == VT::Num ? "Num" : nullptr;
+    return own && at.type == own && !programDeclaresType(at.type);
+}
 // The place an atomic store writes, `$x`, `$!x`, `$o.x`, `@a[0]` or `%h<k>`, and
 // in `suits` what `=` asks of a value stored there: its type, `where` and `:D`,
 // with a Nil the place's default. Only a variable was asked, so `@a[0] ⚛= "a"`
@@ -1917,20 +1938,13 @@ Value* Interpreter::atomicPlace(Expr* target, StoreCheck& suits) {
     tc.lastLvalueGrowBase = nullptr;
     Value* lv = lvalue(target);
     if (!lv) return nullptr;
-    const std::string type = std::exchange(tc.lastLvalueAttrType, {}), want = std::exchange(tc.lastLvalueElemType, {});
+    const std::string want = std::exchange(tc.lastLvalueElemType, {});
     const ClassAttr* const at = std::exchange(tc.lastLvalueAttr, nullptr);
-    const void* const where = std::exchange(tc.lastLvalueAttrWhere, nullptr);
-    const Expr* const dflt = std::exchange(tc.lastLvalueAttrDefault, nullptr);
+    tc.lastLvalueAttrType.clear(); tc.lastLvalueAttrWhere = nullptr; tc.lastLvalueAttrDefault = nullptr;
     Value* const growBase = std::exchange(tc.lastLvalueGrowBase, nullptr);
     if (at) {
         ClassInfo* const cls = tc.lastLvalueAttrCls;
-        suits = [this, at, cls, type, where, dflt](Value& v) {
-            const bool wasNil = v.t == VT::Nil;
-            if (wasNil) v = dflt ? evalAttrDefaultIn(dflt, cls)
-                          : type.empty() || type == "Any" || type == "Mu" ? Value::any() : Value::typeObj(type);
-            checkAttrStore(*this, v, *at, type, wasNil, cls ? cls->declEnv.get() : nullptr);
-            if (where && !wasNil && !attrWhereOk(where, v, cls)) rtWhereRefused(v, ("$!" + at->name).c_str());
-        };
+        suits = [this, at, cls](Value& v) { attrSuits(*at, cls, v); };
     }
     else if (target->kind == NK::Index) {
         auto* ix = static_cast<Index*>(target);
@@ -8562,6 +8576,19 @@ char Interpreter::selfContainer(const Value& v) {
 
 // What `X .= m` stores into X: `v` is what the method answered, `invVal` what
 // X evaluated to. (evalMethodCall's `.=`, and a hyper `»op=»` into a variable.)
+// `$x OP= Nil` and `$x .= m` answering one, for a variable or a `$!x`: what
+// `$x = Nil` does, whose arms know the default it goes back to.
+Value Interpreter::storeNil(const VarExpr* v, bool sink) {
+    Assign set;
+    set.op = "="; set.simpleSlot = 0;
+    auto to = std::make_unique<VarExpr>(v->name);
+    to->nativeStrRead = v->nativeStrRead;
+    set.target = std::move(to);
+    set.value = std::make_unique<VarExpr>("$\x01v");
+    Value out;
+    elemStoreHeld(&set, Value::nil(), nullptr, Value(), out, sink);
+    return out;
+}
 Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
     // `(Foo.new) .= meth`: an invocant with no container behind it is an
     // OBJECT, and assigning to an object is its STORE (Rakudo's assign to a
@@ -8625,6 +8652,7 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
     // (t/siblings/families/dot-assign-stores-as-assign)
     char fill = 0;          // '@' / '%': the target names an Array / a Hash itself
     Value* lv = nullptr;
+    const ClassAttr* at = nullptr;   // the `$` attribute the target is, whose declaration judges the value
     Value held;             // …one that nothing here names (`f() .= head(2)`): the invocant's value is it
     if (target && target->kind == NK::VarExpr) {
         const std::string& nm = static_cast<VarExpr*>(target)->name;
@@ -8647,7 +8675,7 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
         if (target->kind == NK::MethodCall) {
             tctx().lastLvalueAttr = nullptr;
             try { lv = lvalue(target); } catch (RakuError&) { lv = nullptr; }   // (a read-only route to it is still the Array)
-            if (lv && tctx().lastLvalueAttr) fill = 0;
+            if (lv && tctx().lastLvalueAttr) { fill = 0; at = tctx().lastLvalueAttr; }
             // …and the slot is used when it is that very Array's (a typed or a packed attribute's own)
             else if (lv && (lv->itemized || lv->t != invVal->t ||
                             (fill == '@' ? lv->arr() != invVal->arr() : lv->hash() != invVal->hash()))) lv = nullptr;
@@ -8678,7 +8706,16 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
     }
     if (target && target->kind == NK::Index) tctx().lastLvalueElemType.clear();
     else if (target && target->kind == NK::NameTerm && invVal && invVal->t == VT::Type) refuseTypeMutate(*invVal);   // `C .= new`: a type object is no container
-    if (!lv) lv = lvalue(target);
+    // (a Nil resets a scalar to its default, as `=` has it: that assignment)
+    if (v.t == VT::Nil && target && target->kind == NK::VarExpr && !static_cast<VarExpr*>(target)->declare &&
+        static_cast<VarExpr*>(target)->name[0] == '$' && static_cast<VarExpr*>(target)->name != "$_") return storeNil(static_cast<VarExpr*>(target), false);
+    if (!lv) {
+        tctx().lastLvalueAttr = nullptr;
+        lv = lvalue(target);
+        if (target && (target->kind == NK::MethodCall || target->kind == NK::VarExpr)) at = tctx().lastLvalueAttr;
+        tctx().lastLvalueAttr = nullptr;
+    }
+    ClassInfo* const atCls = at ? tctx().lastLvalueAttrCls : nullptr;
     if (lv) {
         // `with @a { .=uc }` — the topic IS @a (or the Hash): the store fills it
         if (target && target->kind == NK::VarExpr && static_cast<VarExpr*>(target)->name == "$_" && tctx().cur)
@@ -8698,6 +8735,9 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
         // `$i .= Str` and `@ints[0] .= Str` die
         const int nb = lv->natBits(); const bool ns = lv->natSigned, nf = lv->natFloat;
         if (nb) { nativeUndefCheck(v, nullptr, lv); nativeAssignCheck(v, nb, nf, containerNameOf(target, '$'), ns); }
+        // …and a typed one checks it: `my Int $x = 5; $x .= Str` kept "5"
+        else if (at) attrSuits(*at, atCls, v);
+        else if (target && target->kind == NK::VarExpr && static_cast<VarExpr*>(target)->name[0] == '$') enforceTypedAssign(static_cast<VarExpr*>(target), v);
         if (target && target->kind == NK::Index)
             if (std::string t = std::exchange(tctx().lastLvalueElemType, {}); !t.empty() && !typeNameLead(t[0]) && isNativeTypeName(t))
                 nativeElemStore(t, v, 'o', tctx().lastLvalueElemIdx);

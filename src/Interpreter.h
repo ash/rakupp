@@ -3166,8 +3166,8 @@ public:
     // --exe: a program with no MAIN of its own still runs one a module
     // exported into it (#112). A usage exit's status; -1 when there is none or it ran.
     int runImportedMain();
-    Value& accessorRef(Value& base, const std::string& name, const std::string** type = nullptr); // $obj.accessor lvalue (used by codegen); `type`: the attribute's declared one
-    Value& accessorRef(Value&& base, const std::string& name, const std::string** type = nullptr) { return accessorRef(base, name, type); } // (…of an object a call answered: the slot is the object's)
+    Value& accessorRef(Value& base, const std::string& name, const ClassAttr** at = nullptr); // $obj.accessor lvalue (used by codegen); `at`: the attribute
+    Value& accessorRef(Value&& base, const std::string& name, const ClassAttr** at = nullptr) { return accessorRef(base, name, at); } // (…of an object a call answered: the slot is the object's)
     Value postfixIPub(Value v) { return postfixI(std::move(v)); } // postfix:<i> (used by codegen)
     void rtUse(const std::string& module, const std::string& arg = "",
                bool isNo = false,
@@ -3268,6 +3268,7 @@ public:
     // Store through an lvalue expression, refusing a readonly container. Used by
     // the `.=` write-backs, which do not go through the assignment operator and
     // so never met its guard.
+    Value storeNil(const VarExpr* v, bool sink);   // `$x = Nil`, for the stores that are no plain `=`
     Value assignChecked(struct Expr* target, Value v, const Value* invVal = nullptr);
     [[noreturn]] void refuseTypeMutate(const Value& type);   // `Int .= new` (InterpreterCalls.cpp)
     void assignListTarget(struct ListExpr* lst, const Value& rhs, bool isBinding = false);
@@ -3640,6 +3641,7 @@ public:
     bool atomicOn(const std::string& op, Value& lv, const ValueList& more,   // `cas` and `$n⚛++` and kin
                   const StoreCheck& suits, Value& out);
     bool takeArrayEnd(const Value& arr, bool back, Value& out);   // what `.pop` and `.shift` take off (false: it is empty)
+    void attrSuits(const ClassAttr& at, ClassInfo* cls, Value& v);   // what `=` asks of a value stored in that attribute
     Value* atomicPlace(Expr* target, StoreCheck& suits);   // …the place, and what `=` asks of a value stored there
     bool importedBuiltinSym(Env* f, const std::string& key, Value& out);   // `use Test`'s &ok in MY::
     void importedBuiltinSyms(Env* f, std::vector<std::pair<std::string, Value>>& out);
@@ -7211,18 +7213,20 @@ void nativeAttrWidth(Value& v, const std::string& ty);   // what a native attrib
 bool coreNativeName(const std::string& ty);
 // …and of what an operator computes into one: an Int wraps (`$!n++` at int.max)
 Value rtNatAttrOp(Value v, const char* ty, char how = 'o');
-bool rtNatAttrType(const std::string& ty);   // is it a native type's name?
-// `$obj.n++`, `$obj.n /= 2`, `$obj.n //= 3` where the accessor may be a native
+bool rtAttrAsks(const ClassAttr& at, const Value& held, char how);   // does its declaration ask something of what `op` leaves?
+void rtAttrOpSuits(Interpreter& I, const ClassAttr& at, const Value& obj, Value& v, char how);
+// `$obj.n++`, `$obj.n /= 2`, `$obj.n //= 3` where the accessor may be a typed
 // attribute's: `op` works on the slot, and what it leaves there is checked, a
 // refusal putting back what the slot held. `how`: '=' stores as `=` does, '~'
 // appends (a Str appended to is one still, and is not copied to be put back).
 template <class Base, class Op>
-Value rtNatAccOp(Interpreter& I, Base&& base, const std::string& name, char how, Op&& op) {
-    const std::string* ty = nullptr;
-    Value& slot = I.accessorRef(std::forward<Base>(base), name, &ty);
-    if (!ty || !rtNatAttrType(*ty) || (how == '~' && *ty == "str")) { op(slot); return slot; }
+Value rtAttrAccOp(Interpreter& I, Base&& base, const std::string& name, char how, Op&& op) {
+    const ClassAttr* at = nullptr;
+    const Value& obj = base;
+    Value& slot = I.accessorRef(std::forward<Base>(base), name, &at);
+    if (!at || !rtAttrAsks(*at, slot, how)) { op(slot); return slot; }
     Value before = slot;
-    try { op(slot); slot = rtNatAttrOp(slot, ty->c_str(), how); }
+    try { op(slot); rtAttrOpSuits(I, *at, obj, slot, how); }
     catch (...) { slot = std::move(before); throw; }
     return slot;
 }
@@ -7547,6 +7551,10 @@ inline bool rtTypedFast(const Value& v, int fast) {
         case RTB_MACHINE_INT: return v.t == VT::Int && !v.big() && !v.x_;   // into `int`: fits, nothing to wrap
         default: return false;
     }
+}
+inline Value rtAttrStore(Interpreter& I, const Value& self, const char* name, const char* owner, Value v, int fast) {
+    if (rtTypedFast(v, fast)) return v;
+    return rtAttrStore(I, self, std::string(name), owner, std::move(v), fast);
 }
 template <class GetRT>
 inline Value rtBindTyped(Value v, const Param& p, int fast, GetRT&& rt) {

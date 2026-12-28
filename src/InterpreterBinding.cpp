@@ -4329,7 +4329,7 @@ Value rtIndexAdverb(Value& base, const Value& keyIn, bool isHash, const std::str
 // $obj.accessor as an assignable slot (native codegen) — same semantics as the
 // interpreter's MethodCall lvalue: FileHandle slots are free-form; a public
 // attribute must be `is rw`; anything else is not assignable.
-Value& Interpreter::accessorRef(Value& base, const std::string& name, const std::string** type) {
+Value& Interpreter::accessorRef(Value& base, const std::string& name, const ClassAttr** at) {
     if (base.t == VT::Hash && base.hashKind == "FileHandle") {
         if (!base.hash()) base.setHash(makePayload<ValueMap>());
         return (*base.hash())[name];
@@ -4353,7 +4353,7 @@ Value& Interpreter::accessorRef(Value& base, const std::string& name, const std:
                     const Value* cur = base.obj()->attrs[acc ? *slot : name].deref();   // "…an immutable Int (42)", as Rakudo names it
                     throwImmutable(cur ? *cur : Value::any());
                 }
-        if (type && acc) *type = &acc->type;
+        if (at) *at = acc;
         return base.obj()->attrs[acc ? *slot : name];
     }
     // a Pair's `.value` is its container, unless it holds a value (`a => 1`): `.value++ for %h.pairs`

@@ -1583,6 +1583,8 @@ static inline void attachBlockPad(Block* b, Env* env) {
     env->pad.resize(b->padLayout->names.size());
 }
 
+bool attrConstrained(const ClassAttr& at);              // InterpreterCalls.cpp: does its declaration ask something of a value?
+bool attrPlainOf(const ClassAttr& at, const Value& v);   // …and is this one plainly of its type?
 [[noreturn]] void noSubstrRw();   // the refusal of a `substr-rw` of what is no container (InterpreterCalls.cpp)
 
 // The source of a loop, while the loop finds the containers of its items

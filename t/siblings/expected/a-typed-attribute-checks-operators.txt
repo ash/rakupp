@@ -1,0 +1,103 @@
+=== through-an-accessor
+[exit 1 X::Syntax::Confused]
+=== in-a-method
+| 5 5 8 8 10 10 10 Int 3 "a7" "4" "44" 3e0 3e0 2.5 5 1.5 10 11 "44" "2.5" 5 18446744073709551617 6 Int Int
+| 5
+| 6
+| "q"
+| ""
+[exit 0]
+=== the-right-side-first
+| 11 11 11 9 10
+| 11
+| 11
+| 11
+| 11
+[exit 0]
+=== a-where-and-a-subset
+| 1 9 X::TypeCheck::Assignment
+| 2 8 -
+| 3 8 X::TypeCheck::Assignment
+| 4 9 X::TypeCheck::Assignment
+| 5 9 X::TypeCheck::Assignment
+| 6 4 -
+| 7 4 X::TypeCheck::Assignment
+| 8 4 X::TypeCheck::Assignment
+| 9 8 X::TypeCheck::Assignment
+| 10 8.0 -
+[exit 0]
+=== smileys-and-coercions
+| 1 5 X::TypeCheck::Assignment
+| 2 5 X::TypeCheck::Assignment
+| 3 6 -
+| 4 6 X::TypeCheck::Assignment
+| 5 Int X::TypeCheck::Assignment
+| 6 Int X::TypeCheck::Assignment
+| 7 2 -
+| 8 27 -
+| 9 27 -
+| 10 42 -
+| 11 42 X::TypeCheck::Assignment
+[exit 0]
+=== a-role-s-type-capture
+| 1 5 X::TypeCheck::Assignment
+| 2 7 -
+| 3 7 X::TypeCheck::Assignment
+| 2
+[exit 0]
+=== other-types
+| 1 "X1" X::TypeCheck::Assignment
+| 2 Date.new(2020,1,2) -
+| 3 Date.new(2020,1,3) -
+| 4 Date.new(2020,1,3) X::TypeCheck::Assignment
+| 5 <1/3> -
+| 6 <1/3> X::TypeCheck::Assignment
+| 7 "5x" -
+| 8 2 -
+| 9 2 X::TypeCheck::Assignment
+| 10 Bool::False X::TypeCheck::Assignment
+| 11 Bool::True -
+[exit 0]
+=== other-operators
+| 1 5 X::TypeCheck::Assignment
+| 2 7 -
+| 3 Int -
+| 4 0 X::TypeCheck::Assignment
+| 5 4 -
+| 6 4 X::TypeCheck::Assignment
+| 7 Int X::TypeCheck::Assignment
+| 8 5 -
+| 9 5 X::TypeCheck::Assignment
+| 10 5 X::TypeCheck::Assignment
+| 11 9 -
+| 12 11 -
+| 13 11 X::TypeCheck::Assignment
+| 14 1 -
+| 15 1 X::TypeCheck::Assignment
+[exit 0]
+=== a-loop-that-ran-a-while
+| 150 200
+| 105
+[exit 0]
+=== dot-assign-to-a-variable
+| 1 5 X::TypeCheck::Assignment
+| 2 6 -
+| 3 9 X::TypeCheck::Assignment
+| 4 "a" X::AdHoc
+| 5 "A" -
+| 6 "5" -
+| 7 "ab" X::TypeCheck::Assignment
+| 8 5 X::TypeCheck::Assignment
+| 9 2 -
+| 10 2e0 X::TypeCheck::Assignment
+| 11 4 -
+| 12 Str -
+[exit 0]
+=== an-inner-object-s-attribute
+| 1 5 X::TypeCheck::Assignment
+| 2 6 -
+| 3 6 X::TypeCheck::Assignment
+| 4 5 X::TypeCheck::Assignment
+| 5 7 -
+| (5, 7).Seq
+[exit 0]

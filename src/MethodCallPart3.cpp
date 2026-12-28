@@ -64,7 +64,16 @@ void nativeAttrWidth(Value& v, const std::string& ty) {
     }
     else if (v.t != VT::Str || v.x_ || !v.hashKind.empty()) g_cbInterp->nativeStrStore(v);
 }
-bool rtNatAttrType(const std::string& ty) { return !ty.empty() && !typeNameLead(ty[0]) && coreNativeName(ty); }
+static bool natAttrType(const std::string& ty) { return !ty.empty() && !typeNameLead(ty[0]) && coreNativeName(ty); }
+bool rtAttrAsks(const ClassAttr& at, const Value& held, char how) {
+    if (at.sigil != '$') return false;
+    if (natAttrType(at.type)) return how != '~' || at.type != "str";
+    return attrConstrained(at) && !(how == '~' && held.t == VT::Str && attrPlainOf(at, held));
+}
+void rtAttrOpSuits(Interpreter& I, const ClassAttr& at, const Value& obj, Value& v, char how) {
+    if (natAttrType(at.type) && !at.where) v = rtNatAttrOp(std::move(v), at.type.c_str(), how);
+    else if (!attrPlainOf(at, v)) I.attrSuits(at, obj.t == VT::Object && obj.obj() ? obj.obj()->cls.get() : nullptr, v);
+}
 Value rtNatAttrOp(Value v, const char* ty, char how) {
     if (how != '=' && v.t == VT::Int && (v.big() || v.natBits()) && ty[0] != 'n' && ty[0] != 's') {
         bool sign = true;
