@@ -3637,8 +3637,10 @@ public:
     static void bareReaderBlocks(ValueList& args);
     void refuseRwOverBareValues(const ForStmt* fs);   // `for 1..3 <-> $x` (X::Parameter::RW)
     bool infixOneArgForm(const std::string& op, const Value& a, Value& out);   // `&infix:<->(10)` is 10
+    using StoreCheck = std::function<void(Value&)>;
     bool atomicOn(const std::string& op, Value& lv, const ValueList& more,   // `cas` and `$n⚛++` and kin
-                  const std::string& varName, Value& out);
+                  const StoreCheck& suits, Value& out);
+    Value* atomicPlace(Expr* target, StoreCheck& suits);   // …the place, and what `=` asks of a value stored there
     bool importedBuiltinSym(Env* f, const std::string& key, Value& out);   // `use Test`'s &ok in MY::
     void importedBuiltinSyms(Env* f, std::vector<std::pair<std::string, Value>>& out);
     bool immutableQuantSource(const Expr* listExpr);
@@ -7471,6 +7473,7 @@ Value  rtAttrNil(const Value& self, const std::string& name, const char* owner, 
 // …and a store into a constrained one (a type, a `where`, a smiley): the
 // interpreter's check (checkAttrParamStore), a value of the type as it is
 Value  rtAttrStore(Interpreter& I, const Value& self, const std::string& name, const char* owner, Value v, int fast);
+Value  rtElemSuits(Interpreter& I, const Value& home, bool isHash, const char* name, Value v);   // what an atomic store puts in an element
 void   rtAttrParam(Interpreter& I, const Value& self, const std::string& pname, const char* owner, const Value& v, bool passed); // `:$!attr` binds (codegen)
 Value  rtPairKeyed(const Value& key, Value value);             // `EXPR => v`: a non-Str key stays itself (codegen)
 Value  rtPairCurry(const Value& key, const Value& value, bool keyIsVar, bool valueIsVar); // `* => v` curries (Any if not)

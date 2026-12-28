@@ -26556,12 +26556,11 @@ Value Interpreter::evalCall(Call* c) {
         // not be mutually atomic. Recursive, because cas's code form runs user
         // code under the stripe and that code may touch the same variable.
         if (special && c->name == "cas" && c->args.size() >= 2 && !tctx().cur->find("&cas")) {
-            Value* lv = nullptr;
-            try { lv = lvalue(c->args[0].get()); } catch (RakuError&) {}
+            Value* lv = nullptr; StoreCheck suits;
+            try { lv = atomicPlace(c->args[0].get(), suits); } catch (RakuError&) {}
             if (lv) {
-                const std::string vn = c->args[0]->kind == NK::VarExpr ? static_cast<VarExpr*>(c->args[0].get())->name : std::string();
                 Value r;
-                atomicOn("cas", *lv, ValueList(args.begin() + 1, args.end()), vn, r);
+                atomicOn("cas", *lv, ValueList(args.begin() + 1, args.end()), suits, r);
                 return r;
             }
             // no container to swap in (`cas([].item, Any, 42)`)
@@ -26607,13 +26606,13 @@ Value Interpreter::evalCall(Call* c) {
         // read-modify-write (the lock already serialises them); they take the
         // container by reference, so operate on its lvalue.
         if (special && c->name.rfind("atomic-", 0) == 0 && !c->args.empty() && !tctx().cur->find(callAmpName(c))) {
-            if (Value* lv = lvalue(c->args[0].get())) {
+            StoreCheck suits;   // (the others store the Int they count)
+            if (Value* lv = c->name == "atomic-assign" ? atomicPlace(c->args[0].get(), suits) : lvalue(c->args[0].get())) {
                 // (operands evaluate OUTSIDE the stripe: user code never runs under it)
                 ValueList more;
                 if (c->args.size() > 1) more.push_back(eval(c->args[1].get()));
-                const std::string vn = c->args[0]->kind == NK::VarExpr ? static_cast<VarExpr*>(c->args[0].get())->name : std::string();
                 Value r;
-                if (atomicOn(c->name, *lv, more, vn, r)) return r;
+                if (atomicOn(c->name, *lv, more, suits, r)) return r;
             }
         }
         if (Value* f = c->sealedName ? sealedLookup(c->sealedSlot, callAmpName(c)) : tctx().cur->find(callAmpName(c))) {

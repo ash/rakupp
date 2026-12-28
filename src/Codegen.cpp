@@ -3415,10 +3415,13 @@ struct Codegen {
                     std::string more = "ValueList{";
                     for (size_t k = 1; k < c->args.size(); k++) more += (k > 1 ? ", " : "") + exArg(c->args[k].get());
                     more += "}";
-                    const std::string vn = c->args[0]->kind == NK::VarExpr ? static_cast<VarExpr*>(c->args[0].get())->name : "";
+                    const std::string suits = atomicSuits(c->name, c->args[0].get(), [&](const VarExpr* v) { std::string ty; return storeKind(v, ty) == 'p' && ty == "atomicint" ? typedStore(v, 't', ty, "std::move(__s)") : scalarStore(v, "std::move(__s)"); },
+                        [&](const VarExpr* v) { return "rtAttrStore(RT, " + self_ + ", " + attrArgs(classDecls_, curClass_, v->name) + ", std::move(__s), RTB_NONE)"; },
+                        [&](const Index* i) { return lvalueExpr(i->base.get()) + (i->isHash ? ", true, " : ", false, ") + cesc(elemName(i)); });
+                    if (suits.empty()) unsupported("a `cas` or atomic store into this place");
                     return viewSyncWrap(c->args[0].get(), "([&]()->Value{ ValueList _m = " + more + "; Value& _r = " +
                            lvalueExpr(c->args[0].get()) + "; Value _o; if (!RT.atomicOn(" + cesc(c->name) +
-                           ", _r, _m, " + cesc(vn) + ", _o)) throw RakuError{Value::typeObj(\"X::AdHoc\"), " +
+                           ", _r, _m, " + suits + ", _o)) throw RakuError{Value::typeObj(\"X::AdHoc\"), " +
                            cesc("Undefined routine '" + c->name + "'") + "}; return _o; }())");
                 }
                 // `E(1)` on the program's own enum: the member with that value, by

@@ -1,0 +1,47 @@
+# A compiled `$x ⚛= "a"` stored the text in a `my Int $x`: the check looked for the
+# variable in the interpreter's scopes, where a compiled variable is not. `cas`,
+# which asks the same way, stored it too. And `$x ⚛= Nil` was refused, where `=`
+# puts the variable back to its default.
+# The class: an atomic store takes what `=` takes, and refuses what `=` refuses.
+=== at-the-top-of-the-program
+my Int $x = 5; try { $x ⚛= "a" }; say $x, ' ', $!.^name; my Str $s = "q"; try { $s ⚛= 3 }; say $s, ' ', $!.^name;
+=== in-a-routine
+sub f { my Int $x = 5; try { $x ⚛= "a" }; say $x, ' ', $!.^name; $x ⚛= 7; $x }; say f;
+=== the-named-routine
+my Int $x = 5; try { atomic-assign($x, "a") }; say $x, ' ', $!.^name; atomic-assign($x, 6); say $x;
+=== cas-with-a-value
+my Int $x = 5; try { cas($x, 5, "a") }; say $x, ' ', $!.^name; cas($x, 5, 6); say $x; sub f { my Str $s = "q"; try { cas($s, "q", 1) }; say $s, ' ', $!.^name }; f;
+=== cas-with-a-block
+my Int $x = 5; try { cas($x, { "a" }) }; say $x, ' ', $!.^name; cas($x, { $_ + 1 }); say $x; sub f { my Int $y = 1; try { cas $y, -> $v { "b" } }; say $y, ' ', $!.^name }; f;
+=== a-class-of-the-program
+class A { }; class B is A { }; my A $x = A.new; $x ⚛= B.new; say $x.^name; try { $x ⚛= 5 }; say $x.^name, ' ', $!.^name; try { cas($x, $x, 5) }; say $x.^name;
+=== a-subset
+subset Low of Int where * < 10; my Low $x = 5; try { $x ⚛= 50 }; say $x, ' ', $!.^name; $x ⚛= 9; say $x; try { cas($x, 9, 90) }; say $x;
+=== a-where-and-a-smiley
+my $x where * < 10 = 5; try { $x ⚛= 50 }; say $x, ' ', $!.defined; my Int:D $y = 5; try { $y ⚛= Int }; say $y, ' ', $!.defined; $y ⚛= 6; say $y;
+=== Nil-is-the-default
+my Int $x = 5; $x ⚛= Nil; say $x.raku; my $y = 5; $y ⚛= Nil; say $y.raku; my $z is default(42) = 5; $z ⚛= Nil; say $z; my Int $w = 5; cas($w, 5, Nil); say $w.raku; sub f { my Str $s = "q"; $s ⚛= Nil; $s.raku }; say f;
+=== an-untyped-one-takes-anything
+my $x = 5; $x ⚛= "a"; say $x; $x ⚛= [1, 2]; say $x.raku; my Any $y = 5; $y ⚛= "b"; say $y; my Cool $c = 1; $c ⚛= "d"; say $c; try { $c ⚛= Any.new }; say $c;
+=== an-atomicint
+my atomicint $x = 5; $x ⚛= 7; say $x; $x⚛++; say $x; $x ⚛+= 5; say $x; say (try { $x ⚛= "a"; 1 }) // 'refused'; say $x;
+=== an-attribute
+class C { has Int $!n = 5; has $.m is rw = 1; method go { try { $!n ⚛= "a" }; say $!n, ' ', $!.^name; $!n ⚛= 8; say $!n; try { cas($!n, 8, "b") }; say $!n } }; C.new.go;
+=== an-element
+my Int @a = 1, 2; try { @a[0] ⚛= "a" }; say @a, ' ', $!.^name; @a[0] ⚛= 9; say @a; my Int %h = k => 1; try { %h<k> ⚛= "a" }; say %h<k>, ' ', $!.^name; try { cas(@a[1], 2, "b") }; say @a;
+=== an-outer-variable
+my Int $x = 5; sub f { $x ⚛= "a" }; try f; say $x, ' ', $!.^name; my $c = { $x ⚛= 6 }; $c(); say $x; my Int $y = 1; my &g = -> { cas($y, 1, "z") }; try g(); say $y;
+=== a-coercing-type
+my Int() $x = 5; $x ⚛= "7"; say $x.raku; sub f { my Str() $s = "a"; $s ⚛= 3; $s.raku }; say f;
+=== the-value-it-answers
+my Int $x = 5; my $r = ($x ⚛= 6); say $r; $r = cas($x, 6, 7); say $r, $x; $r = cas($x, 1, 9); say $r, $x;
+=== in-threads
+my Int $x = 0; await (^4).map: { start { for ^500 { cas $x, { $_ + 1 } } } }; say $x; my Int $y = 1; await (^4).map: -> $n { start { try { $y ⚛= "a$n" } } }; say $y;
+=== a-Nil-into-an-atomicint
+my atomicint $x = 5; quietly { $x ⚛= Nil }; say $x; $x ⚛= 3; say $x; say (try { cas($x, 3, "a"); 1 }) // 'refused'; say $x; sub f { my atomicint $n = 1; try { $n ⚛= "b" }; $n⚛++; $n }; say f;
+=== an-element-of-a-parameter
+sub f(@a, %h) { try { @a[0] ⚛= "x" }; @a[1] ⚛= 7; try { %h<k> ⚛= "y" }; cas(%h<k>, 1, 2); @a[0] ⚛= Nil }; my Int @p = 1, 2; my Int %q = k => 1; f(@p, %q); say @p.raku; say %q<k>; my @u = 1, 2; my %v = k => 1; f(@u, %v); say @u.raku, %v<k>;
+=== an-accessor
+class C { has Int $.n is rw = 5; has Str:D $.s is rw = "q"; has $.w is rw where * < 10 = 1 }; my $c = C.new; try { $c.n ⚛= "a" }; say $c.n; $c.n ⚛= 6; say $c.n; try { $c.s ⚛= Str }; say $c.s; try { $c.w ⚛= 50 }; say $c.w; $c.n ⚛= Nil; say $c.n.raku; cas($c.w, 1, 3); say $c.w;
+=== a-refused-element-leaves-the-length
+my Int @a = 1, 2; try { @a[5] ⚛= "x" }; say @a.elems; my Int %h; try { %h<z> ⚛= "x" }; say %h<k>.raku;

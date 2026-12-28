@@ -43,6 +43,22 @@ inline std::string elemCall(char use, const std::string& base, const std::string
     return (use == '=' ? "rtElem(RT, " : use ? "RtElemRw(RT, " : "rtIndexRef(") + base + ", " + key +
            (isHash ? ", true" : ", false") + (use ? ", " + name : "") + (stepOp.empty() ? "" : ", " + stepOp) + ")";
 }
+// What `cas` and `⚛=` ask of the value they store in `t` (Interpreter::atomicOn):
+// the store `=` makes there, of `__s`, as `scalar` and `attr` spell it, and an
+// element's by its container, which `place` names. Empty: no such store is known.
+inline std::string atomicSuits(const std::string& op, const Expr* t, const std::function<std::string(const VarExpr*)>& scalar,
+                               const std::function<std::string(const VarExpr*)>& attr, const std::function<std::string(const Index*)>& place) {
+    if (op != "cas" && op != "atomic-assign") return "{}";
+    auto check = [](const std::string& store) { return "[&](Value& __s) { __s = " + store + "; }"; };
+    if (t->kind == NK::VarExpr) {
+        auto* v = static_cast<const VarExpr*>(t);
+        if (v->name.size() < 2 || v->name[0] != '$') return "{}";
+        return check(v->name[1] == '!' || v->name[1] == '.' ? attr(v) : scalar(v));
+    }
+    auto* ix = t->kind == NK::Index ? static_cast<const Index*>(t) : nullptr;
+    if (!ix || !ix->base || ix->base->kind != NK::VarExpr) return "";
+    return check("rtElemSuits(RT, " + place(ix) + ", std::move(__s))");
+}
 // Whether running `e` can reach no container: literals, variables, elements
 // and the operators over them, unless the program declares the operator
 bool calmExpr(const Expr* e, const std::function<bool(const std::string&)>& declared);   // (codegen/Operators.cpp)

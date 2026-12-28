@@ -1,0 +1,111 @@
+=== at-the-top-of-the-program
+| 5 X::TypeCheck::Assignment
+| q X::TypeCheck::Assignment
+[exit 0]
+=== in-a-routine
+| 5 X::TypeCheck::Assignment
+| 7
+[exit 0]
+=== the-named-routine
+| 5 X::TypeCheck::Assignment
+| 6
+[exit 0]
+=== cas-with-a-value
+| 5 X::TypeCheck::Assignment
+| 6
+| q X::TypeCheck::Assignment
+[exit 0]
+=== cas-with-a-block
+| 5 X::TypeCheck::Assignment
+| 6
+| 1 X::TypeCheck::Assignment
+[exit 0]
+=== a-class-of-the-program
+| B
+| B X::TypeCheck::Assignment
+| B
+[exit 0]
+=== a-subset
+| 5 X::TypeCheck::Assignment
+| 9
+| 9
+[exit 0]
+=== a-where-and-a-smiley
+| 5 True
+| 5 True
+| 6
+[exit 0]
+=== Nil-is-the-default
+| Int
+| Any
+| 42
+| Int
+| Str
+[exit 0]
+=== an-untyped-one-takes-anything
+| a
+| $[1, 2]
+| b
+| d
+| d
+[exit 0]
+=== an-atomicint
+| 7
+| 8
+| 13
+| refused
+| 13
+[exit 0]
+=== an-attribute
+| 5 X::TypeCheck::Assignment
+| 8
+| 8
+[exit 0]
+=== an-element
+| [1 2] X::TypeCheck::Assignment
+| [9 2]
+| 1 X::TypeCheck::Assignment
+| [9 2]
+[exit 0]
+=== an-outer-variable
+| 5 X::TypeCheck::Assignment
+| 6
+| 1
+[exit 0]
+=== a-coercing-type
+| "7"
+| 3
+[exit 0]
+=== the-value-it-answers
+| 6
+| 67
+| 77
+[exit 0]
+=== in-threads
+| 2000
+| 1
+[exit 0]
+=== a-Nil-into-an-atomicint
+| 0
+| 3
+| refused
+| 3
+| 2
+[exit 0]
+=== an-element-of-a-parameter
+| Array[Int].new(Int, 7)
+| 2
+| [Any, 7]y
+[exit 0]
+=== an-accessor
+| 5
+| 6
+| q
+| 1
+| Int
+| 3
+[exit 0]
+=== a-refused-element-leaves-the-length
+| 2
+| Int
+[exit 0]

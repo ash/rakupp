@@ -5,6 +5,7 @@
 #include "PlainValue.h"
 #include "CallLanes.h"
 #include "HeldPlaces.h"
+#include "Construct.h"
 #include <charconv>
 #include <map>
 #include <mutex>
@@ -1875,18 +1876,78 @@ static bool casSame(const Value& held, const Value& want) {
     return applyArith("===", held, want).truthy();
 }
 
+void coerceElemValue(Interpreter& I, const std::string& want, Value& v, char how = 'o');   // InterpreterBinding.cpp
+// …for an element in compiled code, whose container is at hand
+Value rtElemSuits(Interpreter& I, const Value& home, bool isHash, const char* name, Value v) {
+    if (v.t == VT::Nil) return home.t == VT::Array || home.t == VT::Hash ? nilElemDefault(v, home) : Value::any();
+    I.sliceElemStore(home, isHash, v, name);
+    return v;
+}
+// The place an atomic store writes, `$x`, `$!x`, `$o.x`, `@a[0]` or `%h<k>`, and
+// in `suits` what `=` asks of a value stored there: its type, `where` and `:D`,
+// with a Nil the place's default. Only a variable was asked, so `@a[0] ⚛= "a"`
+// put a Str in an `Int @a`.
+Value* Interpreter::atomicPlace(Expr* target, StoreCheck& suits) {
+    ExecContext& tc = tctx();
+    tc.lastLvalueAttrType.clear(); tc.lastLvalueElemType.clear();
+    tc.lastLvalueAttr = nullptr; tc.lastLvalueAttrWhere = nullptr; tc.lastLvalueAttrDefault = nullptr;
+    tc.lastLvalueGrowBase = nullptr;
+    Value* lv = lvalue(target);
+    if (!lv) return nullptr;
+    const std::string type = std::exchange(tc.lastLvalueAttrType, {}), want = std::exchange(tc.lastLvalueElemType, {});
+    const ClassAttr* const at = std::exchange(tc.lastLvalueAttr, nullptr);
+    const void* const where = std::exchange(tc.lastLvalueAttrWhere, nullptr);
+    const Expr* const dflt = std::exchange(tc.lastLvalueAttrDefault, nullptr);
+    Value* const growBase = std::exchange(tc.lastLvalueGrowBase, nullptr);
+    if (at) {
+        ClassInfo* const cls = tc.lastLvalueAttrCls;
+        suits = [this, at, cls, type, where, dflt](Value& v) {
+            const bool wasNil = v.t == VT::Nil;
+            if (wasNil) v = dflt ? evalAttrDefaultIn(dflt, cls)
+                          : type.empty() || type == "Any" || type == "Mu" ? Value::any() : Value::typeObj(type);
+            checkAttrStore(*this, v, *at, type, wasNil, cls ? cls->declEnv.get() : nullptr);
+            if (where && !wasNil && !attrWhereOk(where, v, cls)) rtWhereRefused(v, ("$!" + at->name).c_str());
+        };
+    }
+    else if (target->kind == NK::Index) {
+        auto* ix = static_cast<Index*>(target);
+        const size_t growSize = tc.lastLvalueGrowSize;
+        const Value* home = growBase;
+        if (!home && ix->base && ix->base->kind == NK::VarExpr) home = tc.cur->find(static_cast<VarExpr*>(ix->base.get())->name);
+        const Value unset = home && (home->t == VT::Array || home->t == VT::Hash) ? nilElemDefault(Value::nil(), *home)
+                          : want.empty() ? Value::any() : Value::typeObj(want);
+        const std::string name = containerNameOf(ix->base.get(), ix->isHash ? '%' : '@');
+        suits = [this, want, name, unset, growBase, growSize](Value& v) {
+            if (v.t == VT::Nil) { v = unset; return; }
+            if (want.empty()) return;
+            coerceElemValue(*this, want, v, '=');
+            checkElemTypeOrShrink(want, v, name, growBase, growSize);
+        };
+    }
+    else if (target->kind == NK::VarExpr && static_cast<VarExpr*>(target)->name[0] == '$') {
+        const VarExpr* const var = static_cast<VarExpr*>(target);
+        suits = [this, var](Value& v) { v = rtOuterScalarStore(std::move(v), var->name.c_str()); };
+    }
+    return lv;
+}
+
 // `cas` and the atomic-* family (`$n⚛++` and kin) on ONE container, for the
 // interpreter's special forms and for the code --exe emits, which called a
 // routine named `atomic-fetch-inc` that does not exist. Both share one
 // striped-lock pool hashed by the container's address: with separate locks,
 // cas against $x⚛++ on the same variable would not be mutually atomic. The
 // pool is recursive because cas's code form may touch the same variable.
-// `more` holds the evaluated operands after the container; `varName` names a
-// `$` variable whose declared type a stored value must suit (empty: none).
-// False when `op` is not one of them.
+// `more` holds the evaluated operands after the container; `suits` makes of a
+// value what the place stores, or refuses it, as `=` does (empty: it takes
+// anything). False when `op` is not one of them.
 bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& more,
-                           const std::string& varName, Value& out) {
-    auto typed = [&](Value& v) { if (!varName.empty() && varName[0] == '$') enforceTypedAssign(varName, v); };
+                           const StoreCheck& suits, Value& out) {
+    auto typed = [&](Value& v) {
+        if (suits) suits(v);
+        if (v.t == VT::Nil) v = Value::any();
+        else if (v.t == VT::Type && v.s == "atomicint") v = Value::integer(0);   // (what a Nil leaves in one)
+        else if (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) v.itemized = true;   // (a scalar holds a list as one item)
+    };
     if (op == "cas") {
         if (more.size() >= 2) {
             // IDENTITY, not `eqv`. Rakudo's cas compares the container's
@@ -1936,7 +1997,7 @@ bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& mo
     Value put;   // what atomic-assign stores (its type check may run a `where` block: not under the stripe)
     if (op == "atomic-assign") {
         put = more.empty() ? Value::any() : more[0];
-        if (!varName.empty()) enforceTypedAssign(varName, put);
+        typed(put);
     }
     std::lock_guard<std::recursive_mutex> alock(atomicStripe(&lv));
     RaceHold rh(&lv, RaceEdge::Atomic); if (g_race) raceSlot(&lv, RaceAcc::Atomic);
@@ -8018,7 +8079,6 @@ bool Interpreter::packedCopy(const Value& rhs, const std::string& keepType, Valu
     return true;
 }
 
-void coerceElemValue(Interpreter& I, const std::string& want, Value& v, char how = 'o');   // InterpreterBinding.cpp
 void checkObjHashKey(const Value& base, Value& k);   // InterpreterCore.cpp
 Value nilElemDefault(const Value& v, const Value& container);   // InterpreterCore.cpp
 
