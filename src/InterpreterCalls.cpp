@@ -927,6 +927,7 @@ void Interpreter::setupRwSlots(const std::vector<Param>* params, std::shared_ptr
 
 void Interpreter::linkLoneRwParam(const std::vector<Param>& ps, std::shared_ptr<Env>& scope, Expr* cond) {
     if (ps.size() != 1 || !ps[0].isRw || !cond) return;
+    if ((cond->kind == NK::MethodCall || cond->kind == NK::Call) && bindSubstrRwArg(ps[0], cond, scope)) return;
     Value* lv = nullptr;
     try { lv = lvalue(cond); } catch (RakuError&) { return; }   // (no container: the parameter stays a value)
     std::vector<Value*> slots{lv};
@@ -3871,6 +3872,10 @@ void Interpreter::substrRwSpan(const std::vector<ExprPtr>& args, size_t at, long
     if (len > nch - from) len = nch - from;
 }
 
+[[noreturn]] void noSubstrRw() {
+    throw RakuError{Value::typeObj("X::AdHoc"), "'substr-rw' requires a writeable container"};
+}
+
 // `$s.substr-rw(from, len)` / `substr-rw($s, from, len)` as the Proxy it answers,
 // over the variable, attribute or element it names; false for any other call.
 // The Proxy reads the place as it is now, and each store splices the text it was
@@ -3930,6 +3935,7 @@ bool Interpreter::substrRwProxyOf(Expr* e, Value& out) {
         { ParStripe rs(I, p); v = *I.raceR(p); }   // torn-copy contract, as makeEnvSlotProxy
         return I.deproxy(v);
     };
+    if (const Value* p = place(*this); p && (p->readonly || p->immutableBind)) noSubstrRw();   // (a readonly parameter, a constant)
     Value text = read(*this);
     // (a number's variable comes to hold its text: `my $n = 123; $n.substr-rw(0, 1)`)
     if (text.isAllomorph() || (text.isNumeric() && text.t != VT::Bool)) {

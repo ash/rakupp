@@ -1583,6 +1583,8 @@ static inline void attachBlockPad(Block* b, Env* env) {
     env->pad.resize(b->padLayout->names.size());
 }
 
+[[noreturn]] void noSubstrRw();   // the refusal of a `substr-rw` of what is no container (InterpreterCalls.cpp)
+
 // The source of a loop, while the loop finds the containers of its items
 // (NamedContainers.cpp): when it is a view of something an expression answers
 // (`f().list`, `@g[k()].grep(…)`), that expression is evaluated once, here.

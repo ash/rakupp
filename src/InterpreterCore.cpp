@@ -15022,6 +15022,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         }
         if (invE) {
             Value* bp = lvalue(invE);
+            if (bp && (bp->readonly || bp->immutableBind)) noSubstrRw();
             // a name bound to a typed variable holds a Proxy over it (`Str $s is rw`):
             // the text it reads is spliced, and stored back through it
             Value* through = nullptr; Value throughText;

@@ -3657,6 +3657,7 @@ public:
     Named namedElement(Index* ix, Value& val, Value& cont);
     Named namedByDims(Index* ix, Value& val, Value& cont);
     Named namedByMethod(MethodCall* mc, Value& val, Value& cont);
+    bool namedSubstr(Expr* e, Value& val, Value& cont);
     Named accessorContainer(const Value& obj, const std::string& name, Value& cont);
     Named answeredContainer(Expr* call, Value& val, Value& cont);
     bool viewed(Expr* e, Value& out);            // the Array or Hash behind `@$x`, `@g[0].list`, `|@a`

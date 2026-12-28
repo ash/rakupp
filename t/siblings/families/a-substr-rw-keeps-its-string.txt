@@ -35,3 +35,29 @@ my $s = "abc"; say (try { $s.substr-rw(9, 1) = "x"; 1 }) // 'refused'; say (try 
 sub f { my $s = "abcdef"; my $p := $s.substr-rw(1, 2); $s = "XYZWVU"; $p = "--"; $s }; say f; my $o = "abc"; { my $p := $o.substr-rw(0, 1); $p = "Z" }; say $o; my $c = do { my $p := $o.substr-rw(1, 1); -> $v { $p = $v } }; $c("1"); $c("222"); say $o;
 === a-loop-over-one
 my $s = "abcdef"; for $s.substr-rw(0, 1) { $_ = "!" }; say $s;
+=== a-loop-with-a-named-variable
+my $s = "abcdef"; for $s.substr-rw(0, 1) -> $x is rw { $x = "!!" }; say $s; for $s.substr-rw(1, 1) <-> $x { $x = "?" }; say $s; for $s.substr-rw(0, 1) -> $x { say (try { $x = "z"; 1 }) // 'refused' }; say $s; for substr-rw($s, 0, 1) { $_ = "k" }; say $s;
+=== a-loop-over-several
+my $s = "abcdef"; my $t = "uvw"; for $s.substr-rw(0, 1), $t.substr-rw(0, 1) { $_ = "!" }; say $s, $t; for $s.substr-rw(0, 1), $t { $_ ~= "+" }; say $s, $t; for ($s.substr-rw(1, 1), $t.substr-rw(1, 1)) -> $a is rw, $b is rw { $a = "A"; $b = "B" }; say $s, $t;
+=== a-loop-that-changes-it-in-place
+my $s = "abcdef"; for $s.substr-rw(1, 2) { .=uc }; say $s; for $s.substr-rw(0, 1) { $_ ~= "-" }; say $s; for $s.substr-rw(0, 2) { s/a/X/ }; say $s; for $s.substr-rw(0, 3) { tr/X/Y/ }; say $s; $_ = "Q" for $s.substr-rw(0, 1); say $s; .say for $s.substr-rw(0, 2);
+=== a-topic-over-one
+my $s = "abcdef"; given $s.substr-rw(0, 1) { $_ = "!" }; say $s; with $s.substr-rw(1, 1) { $_ = "?" }; say $s; $_ = "G" given $s.substr-rw(0, 1); say $s; given $s.substr-rw(0, 2) -> $x is rw { $x = "H" }; say $s; if $s.substr-rw(0, 1) -> $x is rw { $x = "II" }; say $s;
+=== a-loop-in-a-routine
+sub f { my $s = "abcdef"; for $s.substr-rw(0, 1) { $_ = "!" }; $s }; say f; class T { has $.s = "abc"; method go { for $!s.substr-rw(0, 1) { $_ = "Z" }; $!s } }; say T.new.go; my @a = "abc", "def"; for @a[1].substr-rw(0, 1) { $_ = "D" }; say @a;
+=== a-map-over-one
+my $s = "abcdef"; say (try { $s.substr-rw(0, 1).map({ $_ = "!" }).sink; 1 }) // 'refused'; say $s; say $s.substr-rw(0, 2).map({ $_ ~ "." }).join;
+=== a-list-that-holds-one
+my $s = "abcdef"; my @l := ($s.substr-rw(0, 1), 5); say (try { @l[0] = "?"; 1 }) // 'refused'; say $s;
+=== an-array-takes-its-text
+my $s = "abcdef"; my @c = $s.substr-rw(0, 1), 5; @c[0] = "Z"; say $s, @c; my ($x, $y) = $s.substr-rw(0, 1), 1; $x = "W"; say $s, $x; my %h = k => $s.substr-rw(0, 1); %h<k> = "Q"; say $s, %h;
+=== a-loop-over-a-literal-s-or-a-list-s
+say (try { for "abc".substr-rw(0, 1) { $_ = "!" }; 1 }) // 'refused'; my $n = 123; for $n.substr-rw(0, 1) { $_ = 9 }; say $n; for $n.substr-rw(0, 1), $n.substr-rw(1, 1) { $_ = 0 }; say $n;
+=== a-loop-reads-its-arguments-once
+my $s = "abcdef"; my $i = 0; for $s.substr-rw($i++, 1) { $_ = "!" }; say $s, $i; given $s.substr-rw($i++, 1) { $_ = "?" }; say $s, $i; $_ = "%" for $s.substr-rw($i++, 1); say $s, $i;
+=== a-readonly-string-s
+sub f($s) { for $s.substr-rw(0, 1) { $_ = "!" }; $s }; say (try f("abc")) // 'refused'; constant C = "abc"; say (try { for C.substr-rw(0, 1) { $_ = "!" }; C }) // 'refused'; sub g($s) { $s.substr-rw(0, 1) = "!"; $s }; say (try g("abc")) // 'refused'; sub h($s is copy) { $s.substr-rw(0, 1) = "!"; for $s.substr-rw(1, 1) { $_ = "?" }; $s }; say h("abc"); my $v := "abc"; say (try { $v.substr-rw(0, 1) = "!"; 1 }) // 'refused'; say $v;
+=== a-read-of-a-value-s
+sub g($s) { $s.substr-rw(0, 1) }; say (try g("abc")) // 'refused'; say (try "abc".substr-rw(0, 1)) // 'refused';
+=== a-signature-s-container
+my $s = "abcdef"; with $s.substr-rw(0, 1) -> $x is rw { $x = "K" }; say $s; for $s.substr-rw(0, 1) -> Str $x is rw { $x = "L" }; say $s; if $s.substr-rw(0, 1) -> $x is rw { $x ~= "M" }; say $s; given substr-rw($s, 1, 1) -> $x is rw { $x = "" }; say $s;

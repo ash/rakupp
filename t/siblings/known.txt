@@ -803,6 +803,8 @@ an-object-hash-goes-in-under-its-keys-text/classify
 an-object-hash-goes-in-under-its-keys-text/a-pair-as-a-value
 proc-input-ends-with-its-process/the-start-of-a-program-that-is-not-there-breaks
 an-atomic-store-is-checked/a-coercing-type
-a-substr-rw-keeps-its-string/a-loop-over-one
+a-substr-rw-keeps-its-string/a-list-that-holds-one
+a-substr-rw-keeps-its-string/a-map-over-one
+a-substr-rw-keeps-its-string/a-read-of-a-value-s
 mro-kept-between-lookups/parent-added-after-a-call
 mro-kept-between-lookups/role-with-a-parent

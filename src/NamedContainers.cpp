@@ -283,7 +283,16 @@ Named Interpreter::answeredContainer(Expr* call, Value& val, Value& cont) {
     return Named::Found;
 }
 
+// `for $s.substr-rw(0, 1) { $_ = "!" }`: the place is the part of the string
+// the call answers, as a Proxy
+bool Interpreter::namedSubstr(Expr* e, Value& val, Value& cont) {
+    if (!substrRwProxyOf(e, cont)) return false;
+    val = deproxy(cont);
+    return true;
+}
+
 Named Interpreter::namedByMethod(MethodCall* mc, Value& val, Value& cont) {
+    if (opEq(mc->method, "substr-rw") && namedSubstr(mc, val, cont)) return Named::Found;
     if (!plainCall(mc)) { val = eval(mc); return Named::Unknown; }
     if (mc->args.empty())
         if (auto v = endsArrayView(mc); v && v->second.size() == 1 && mc->method != "skip") {   // `@a.head`: the element's own
@@ -311,6 +320,7 @@ Named Interpreter::namedByMethod(MethodCall* mc, Value& val, Value& cont) {
     }
     if (object && answersPlace(*inv.obj()->cls, mc->method)) return answeredContainer(mc, val, cont);
     val = eval(mc);
+    if (!object && opEq(mc->method, "substr-rw")) return Named::None;   // (`"abc".substr-rw(0, 1)`: of no string that is kept)
     if (!object || !mc->args.empty()) return Named::Unknown;
     const Value* own = inv.obj()->cls->findMethodForCall(mc->method);
     if (own && own->t == VT::Code && own->code() && own->code()->ci().body) return Named::Unknown;   // (a method of the class, not its accessor)
@@ -418,6 +428,7 @@ Named Interpreter::namedContainer(Expr* e, Value& val, Value& cont) {
             if (f && f->t == VT::Code && f->code() && f->code()->ci().isMultiDispatcher)
                 for (auto& m : f->code()->cold().candidates) rw = rw || (m.t == VT::Code && m.code() && m.code()->ci().retRw);
             if (rw) return answeredContainer(e, val, cont);
+            if (!f && opEq(c->name, "substr-rw") && namedSubstr(e, val, cont)) return Named::Found;
             val = eval(e);
             return Named::Unknown;
         }
