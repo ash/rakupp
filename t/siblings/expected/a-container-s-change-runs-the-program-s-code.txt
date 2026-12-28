@@ -1,0 +1,127 @@
+=== push-refused-half-way
+| [1 2]
+| [1 2 4]
+| [1 2 4 6]
+[exit 0]
+=== unshift-refused-changes-nothing
+| [1 2]
+| [1 2]
+| [5 6 7 8 1 2]
+[exit 0]
+=== a-where-block-sees-what-is-there
+| [1]
+| [1 2]
+| [1 2 8]
+[exit 0]
+=== a-coercion
+| (12 6 8 10)
+| [7 8 9]
+| (Int)
+[exit 0]
+=== native-arrays
+| [0 1 2 3]
+| [0 1 2 3]
+| [44]
+| [z a b]
+[exit 0]
+=== an-array-given-to-its-own-method
+| [1 2 1 2]
+| 8
+| [1 1 2 3 3]
+| [1 2 2]
+[exit 0]
+=== lazy-and-gathered-arguments
+| [1 0 1]
+| [1 0 1 10 11 12]
+| [1 1 0 1 10 11 12]
+[exit 0]
+=== pop-and-shift
+| 4
+| $[2, 3]
+| 1
+| True
+| True
+| 2
+| 9
+| X::Cannot::Empty
+[exit 0]
+=== grab-with-a-block
+| (5 5)
+| 4
+| (5 5)
+| 2
+| 2
+| Nil
+| 0
+[exit 0]
+=== splice-with-blocks
+| [7 8]
+| [0 1 2 3 4 5 6 9]
+| [6]
+| [0 1 2 3 4 5 a b 9]
+| [2 3 4 5 a b 9]
+| [0 1]
+| [0 1]
+| []
+[exit 0]
+=== splice-refused-changes-nothing
+| [1 2 3] X::TypeCheck::Splice
+| [1 2 3] X::OutOfRange
+| [1 2 3] X::OutOfRange
+| [1 2] [7 8 9 3]
+[exit 0]
+=== a-store-through-a-proxy
+| 10
+| 12 [12]
+| Jello
+[exit 0]
+=== a-set-asks-which
+| (2 3)
+| 1
+| 2.5
+[exit 0]
+=== cas-is-by-identity
+| 1
+| 1
+| 6
+| k => 1
+| 8
+| 6
+| 7
+| 2
+[exit 0]
+=== an-atomic-assignment-is-checked
+| 5
+| 7
+| 7
+[exit 0]
+=== exists-and-slices-of-a-hash
+| TrueFalse
+| (1 [2 3])
+| (a 1 b [2 3])
+| [2 3]
+| False
+| 1 => x
+| False
+| 0
+[exit 0]
+=== a-list-of-containers-in-a-variable
+| 7
+| (10 4)
+| 11 (11 4)
+[exit 0]
+=== a-hole-shifted-off-a-typed-array
+| (Int)
+[exit 0]
+=== a-substr-rw-after-its-string-was-replaced
+| Qello
+[exit 0]
+=== a-weight-of-0-takes-an-object-out
+| 1
+[exit 0]
+=== a-False-takes-an-object-out
+| 0
+[exit 0]
+=== an-atomic-assignment-refused
+| 5 True
+[exit 0]

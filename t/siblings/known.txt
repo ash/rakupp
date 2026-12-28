@@ -808,5 +808,9 @@ a-map-variable-keeps-its-values/empty
 an-object-hash-goes-in-under-its-keys-text/classify
 an-object-hash-goes-in-under-its-keys-text/a-pair-as-a-value
 proc-input-ends-with-its-process/the-start-of-a-program-that-is-not-there-breaks
+a-container-s-change-runs-the-program-s-code/a-hole-shifted-off-a-typed-array
+a-container-s-change-runs-the-program-s-code/a-substr-rw-after-its-string-was-replaced
+a-container-s-change-runs-the-program-s-code/a-weight-of-0-takes-an-object-out
+a-container-s-change-runs-the-program-s-code/a-False-takes-an-object-out
 mro-kept-between-lookups/parent-added-after-a-call
 mro-kept-between-lookups/role-with-a-parent

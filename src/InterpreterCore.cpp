@@ -28367,9 +28367,7 @@ Value Interpreter::evalIndex(Index* idx) {
                     }
                 }
                 else if (base.t == VT::Hash && base.hash()) {
-                    ParStripe es(*this, base.hash());   // (another thread may be adding or deleting a key)
-                    auto it = base.hash()->find(key);
-                    if (it != base.hash()->end()) { exists = true; val = slotRead(&it->second); }
+                    exists = hashEntryRead(*base.hash(), key, val);   // (another thread may be adding or deleting a key)
                 }
                 // a Pair is Associative on its ONE key
                 else if (base.t == VT::Pair && key == base.s) {
@@ -30305,8 +30303,8 @@ Value Interpreter::eval(Expr* e) {
             if (ExecContext& tc = tctx(); !tc.bindRawTails) {
                 if (Value* p = padPtrIn(ve, tc.cur.get())) {
                     if (!(p->t == VT::Hash && p->hashKind == "Proxy")) {
-                        SlotStripe rs(*this, p, RaceAcc::Read);   // torn-copy contract, as in evalVarExpr
-                        Value out = *p;
+                        Value out;
+                        { SlotStripe rs(*this, p, RaceAcc::Read); out = *p; }   // torn-copy contract, as in evalVarExpr
                         out.readonly = out.immutableBind = false;
                         return listOfContainersRead(*this, std::move(out), ve->name.empty() ? '$' : ve->name[0]);
                     }
@@ -30316,8 +30314,8 @@ Value Interpreter::eval(Expr* e) {
                 else if (ve->name.size() > 1 && (nameLetterAt(ve->name, 1) || ve->name[1] == '_')) {
                     if (Value* p = tc.cur->find(ve->name)) {
                         if (!(p->t == VT::Hash && p->hashKind == "Proxy")) {
-                            ParStripe rs(*this, p);
-                            Value out = *raceR(p);
+                            Value out;
+                            { ParStripe rs(*this, p); out = *raceR(p); }
                             out.readonly = out.immutableBind = false;
                             return listOfContainersRead(*this, std::move(out), ve->name.empty() ? '$' : ve->name[0]);
                         }
@@ -30995,8 +30993,8 @@ Value Interpreter::evalVarExpr(Expr* e) {
         // ancestor of the CURRENT scope (padPtr) — see PADS-PLAN.md.
         if (Value* p = padPtr(ve)) {
             if (!(p->t == VT::Hash && p->hashKind == "Proxy")) {
-                SlotStripe rs(*this, p, RaceAcc::Read); // torn-copy contract, as below
-                Value out = *p;
+                Value out;
+                { SlotStripe rs(*this, p, RaceAcc::Read); out = *p; } // torn-copy contract, as below
                 out.readonly = out.immutableBind = false;
                 return listOfContainersRead(*this, std::move(out), ve->name.empty() ? '$' : ve->name[0]);
             }
@@ -31019,14 +31017,15 @@ Value Interpreter::evalVarExpr(Expr* e) {
                 // striped store in evalAssignInner — a reader can no
                 // longer copy a half-overwritten pointer-carrying
                 // Value (refcount corruption). Under the GIL this is
-                // one predicted branch.
-                ParStripe rs(*this, p);
+                // one predicted branch. (Only the copy: a list's containers
+                // are read below, each under a stripe of its own.)
+                Value out;
+                { ParStripe rs(*this, p); out = *raceR(p); }
                 // The readonly flag marks the CONTAINER, not the value.
                 // A value read OUT of a readonly parameter is an ordinary
                 // value: `my $y = $x` and `my @a = $x, 2` build writable
                 // slots of their own. (The `$_`/`$/` readonly tests read
                 // their slot directly, so they still see the flag.)
-                Value out = *raceR(p);
                 out.readonly = out.immutableBind = false;
                 return listOfContainersRead(*this, std::move(out), ve->name.empty() ? '$' : ve->name[0]);
             }

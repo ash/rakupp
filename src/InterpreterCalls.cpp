@@ -1041,10 +1041,14 @@ void Interpreter::rwWriteThrough(Expr* target) {
         Expr* tgt = peelIncDec(it->second.first);
         if (!assignMultiDimSlice(tgt, v))
             if (Value* lv = lvalue(tgt)) {
-                ParStripe ws(*this, lv);
-                // an element that is a Proxy takes it through STORE
-                if (ncIsPlace(*lv)) place = *lv;
-                else if (tgt->kind == NK::Index) storeThrough(*lv, v); else raceW(lv) = v;
+                bool through = false;   // an element that is a Proxy takes it through STORE, with no stripe held
+                {
+                    ParStripe ws(*this, lv);
+                    if (ncIsPlace(*lv)) place = *lv;
+                    else if (tgt->kind == NK::Index) through = true;
+                    else raceW(lv) = v;
+                }
+                if (through) storeThrough(*lv, v);
             }
     } catch (...) {}
     tctx().cur = savedCur;
@@ -1862,6 +1866,15 @@ bool Interpreter::infixOneArgForm(const std::string& op, const Value& a, Value& 
     return true;
 }
 
+// Whether `cas` finds `want` in the container. An object or a Pair is the one it
+// is, as in Rakudo: another with an equal WHICH is not it, and a WHICH the user
+// wrote does not run here, under the container's stripe.
+static bool casSame(const Value& held, const Value& want) {
+    if (held.t == VT::Object || held.t == VT::Pair || want.t == VT::Object || want.t == VT::Pair)
+        return held.t == want.t && held.pk_ == want.pk_ && held.p_ == want.p_ && held.i == want.i && held.s == want.s;
+    return applyArith("===", held, want).truthy();
+}
+
 // `cas` and the atomic-* family (`$n⚛++` and kin) on ONE container, for the
 // interpreter's special forms and for the code --exe emits, which called a
 // routine named `atomic-fetch-inc` that does not exist. Both share one
@@ -1888,7 +1901,7 @@ bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& mo
             std::lock_guard<std::recursive_mutex> lk(atomicStripe(&lv));
             RaceHold rh(&lv, RaceEdge::Atomic); if (g_race) raceSlot(&lv, RaceAcc::Atomic);   // (inside the stripe: the clocks keep the ops' order)
             Value seen = lv;
-            if (applyArith("===", seen, more[0]).truthy()) lv = nv;
+            if (casSame(seen, more[0])) lv = nv;
             out = seen;
             return true;
         }
@@ -1910,7 +1923,7 @@ bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& mo
                 typed(next);
                 std::lock_guard<std::recursive_mutex> lk(atomicStripe(&lv));
                 RaceHold rh(&lv, RaceEdge::Atomic); if (g_race) raceSlot(&lv, RaceAcc::Atomic);
-                if (applyArith("===", lv, seen).truthy()) { lv = next; out = next; return true; }
+                if (casSame(lv, seen)) { lv = next; out = next; return true; }
             }
         }
         std::lock_guard<std::recursive_mutex> lk(atomicStripe(&lv));
@@ -1920,6 +1933,11 @@ bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& mo
     }
     // REAL atomicity (the GIL used to be the only serialization — in parallel
     // mode these lost updates: 12,540 of 20,000 in the stress suite's first run)
+    Value put;   // what atomic-assign stores (its type check may run a `where` block: not under the stripe)
+    if (op == "atomic-assign") {
+        put = more.empty() ? Value::any() : more[0];
+        if (!varName.empty()) enforceTypedAssign(varName, put);
+    }
     std::lock_guard<std::recursive_mutex> alock(atomicStripe(&lv));
     RaceHold rh(&lv, RaceEdge::Atomic); if (g_race) raceSlot(&lv, RaceAcc::Atomic);
     const long long cur = lv.toInt();
@@ -1943,11 +1961,9 @@ bool Interpreter::atomicOn(const std::string& op, Value& lv, const ValueList& mo
         // the same typed-assign contract as plain `=`: a declared Int/Str/...
         // rejects mismatches, atomicint coerces numerics; an undeclared Scalar
         // takes anything (⚛ on a plain container is atomic REFERENCE assignment)
-        Value nv = more.empty() ? Value::any() : more[0];
-        if (!varName.empty()) enforceTypedAssign(varName, nv);
-        if (plainInt && nv.t == VT::Int && nv.pk_ == PK::None && nv.hashKind.empty()) lv.i = nv.i;
-        else lv = nv;
-        out = nv;
+        if (plainInt && put.t == VT::Int && put.pk_ == PK::None && put.hashKind.empty()) lv.i = put.i;
+        else lv = put;
+        out = put;
     }
     else return false;
     return true;
@@ -2683,8 +2699,13 @@ Value Interpreter::proxyStoreHeld(const Value& proxy, const Value& v) {
 // user's Proxy) goes through it, as the single-element store does. A slice or
 // a list assignment wrote the slot outright, unbinding `$c` instead.
 void Interpreter::storeThrough(Value& slot, const Value& v) {
-    if (slot.t == VT::Hash && slot.hashKind == proxyKind() && slot.hash()) { Value p = slot; proxyStore(p, v); }
-    else slotStore(&slot, v);   // (a list assignment's scalar, or an element: the classifier decides)
+    Value p;
+    {
+        SlotStripe ws(*this, &slot, RaceAcc::None);   // (a list assignment's scalar, or an element: the classifier decides)
+        if (!(slot.t == VT::Hash && slot.hashKind == proxyKind() && slot.hash())) { raceW(&slot) = v; return; }
+        p = slot;
+    }
+    proxyStore(p, v);   // (it may run the user's STORE: not under the stripe)
 }
 
 Value Interpreter::makePathProxy(std::shared_ptr<Env> scope, Expr* path) {
@@ -3749,7 +3770,7 @@ Value Interpreter::substrRwProxy(std::shared_ptr<Env> owner, const std::string& 
     store.code()->ciM().builtin = [owner, vname, cur, from, len](Interpreter& I, ValueList& sa) -> Value {
         Value nv = sa.empty() ? Value::str("") : sa.back();
         Value out = I.spliceStr(cur(I), from, len, nv);
-        if (Value* p = owner->local(vname)) { ParStripe ws(I, p); I.storeThrough(*p, out); }
+        if (Value* p = owner->local(vname)) I.storeThrough(*p, out);
         return nv;
     };
     (*proxy.hash())["FETCH"] = fetch;
@@ -7546,8 +7567,10 @@ Value Interpreter::quantStore(Value& q, Value kv, Value rhs) {
                         kv.typeName() + " (" + typeCheckRepr(kv) + ")");
     }
     const bool set = q.hashKind == "SetHash";
+    const std::string at = hashSubKey(kv, &q);   // (it may run the user's WHICH: not under the stripe)
+    const auto elem = baggyKey(kv);
     ParStripe gs(*this, q.hash());
-    const bool in = quantPut(*q.hash(), q.hashKind.str(), hashSubKey(kv, &q), baggyKey(kv), rhs);
+    const bool in = quantPut(*q.hash(), q.hashKind.str(), at, elem, rhs);
     return set ? Value::boolean(in) : rhs;
 }
 

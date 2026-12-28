@@ -1,0 +1,52 @@
+# `push`, `splice`, `.grab({ … })`, a store into a SetHash and `cas` may run the
+# program's own code: a `where` block, a coercion, a WHICH, a STORE. That code
+# ran under the lock the container shares with others, and two threads, each
+# with containers of its own, waited for each other for ever
+# (t/regression/threads-hold-one-lock-at-a-time.raku has the threads).
+# The class: the code runs first, then the change is made. What the change does
+# is the same as before: what was added before a refusal stays, a refused splice
+# changes nothing, an array may be an argument to its own method.
+=== push-refused-half-way
+my Int @a; try @a.push(1, 2, "x", 3); say @a; try @a.append(4, "y", 5); say @a; try @a.append([6, "z"]); say @a;
+=== unshift-refused-changes-nothing
+my Int @a = 1, 2; try @a.unshift(7, "x"); say @a; try @a.prepend([8, "x"]); say @a; @a.unshift(7, 8); @a.prepend([5, 6]); say @a;
+=== a-where-block-sees-what-is-there
+my @seen; my @plain; subset S of Int where { @seen.push(@plain.elems); True }; my S @a; @a.push(1); say @a; my $lim = 3; subset Low of Int where { $_ < $lim }; my Low @b; try @b.push(1, 2, 3, 0); say @b; $lim = 9; @b.push(8); say @b;
+=== a-coercion
+class P { has $.v; method COERCE(Int $v) { P.new(v => $v * 2) } }; my P() @a; @a.push(3); @a.append(4, 5); @a.unshift(6); say @a.map(*.v); my Int() @i; @i.push("7"); @i.append(<8 9>); say @i; say @i[0].WHAT;
+=== native-arrays
+my int @a; @a.push(1); @a.append([2, 3]); @a.unshift(0); say @a; try @a.push("x"); say @a; my int8 @b; @b.push(300); say @b; my str @s; @s.append(<a b>); @s.prepend("z"); say @s;
+=== an-array-given-to-its-own-method
+my @a = 1, 2; @a.append(@a); say @a; @a.prepend(@a); say @a.elems; @a = 1, 2, 3; @a.splice(1, 1, @a); say @a; @a = 1, 2; @a.push(@a.elems); say @a;
+=== lazy-and-gathered-arguments
+my $n = 0; my @a = 1; @a.append(gather { take $n; take @a.elems }); say @a; @a.append((^3).map({ $_ + 10 })); say @a; @a.prepend((^2).grep(* > 0)); say @a;
+=== pop-and-shift
+my @a = 1, [2, 3], 4; say @a.pop; say @a.pop.raku; say @a.shift; say @a.pop ~~ Failure; say @a.shift ~~ Failure; my Int @b; @b[2] = 5; @b.shift; say @b.elems; my @c is default(9); @c[1] = 1; say @c.shift; say (try { my $x = [].pop; $x + 1 }) // $!.^name;
+=== grab-with-a-block
+my @a = 5 xx 6; say @a.grab({ 2 }); say @a.elems; say @a.grab({ $_ div 2 }); say @a.elems; say @a.grab(*).elems; say @a.grab; say [].grab(3).elems;
+=== splice-with-blocks
+my @a = ^10; say @a.splice({ $_ - 3 }, { $_ - 1 }); say @a; say @a.splice(*-2, *-1, 'a', 'b'); say @a; say @a.splice(2, 100); say @a; say @a.splice; say @a;
+=== splice-refused-changes-nothing
+my Int @a = 1, 2, 3; try @a.splice(1, 1, "x"); say @a, ' ', $!.^name; try @a.splice(9); say @a, ' ', $!.^name; try @a.splice(0, -1); say @a, ' ', $!.^name; my @r = @a.splice(0, 2, 7, 8, 9); say @r, ' ', @a;
+=== a-store-through-a-proxy
+my $h = 1; my @a; @a[0] := Proxy.new(FETCH => { $h }, STORE => -> $, $v { $h = $v * 2 }); sub put($x is rw, $v) { $x = $v }; put(@a[0], 5); say $h; @a[0] = 6; say $h, ' ', @a; my $s = 'hello'; my $r := $s.substr-rw(0, 1); $r = 'J'; say $s;
+=== a-set-asks-which
+class N { has $.n; method WHICH { ObjAt.new("N|$!n") } }; my $b = BagHash.new; $b{N.new(n => $_ % 2)}++ for ^5; say $b.values.sort; my $s = SetHash.new; $s{N.new(n => 1)} = True for ^3; say $s.elems; my $m = MixHash.new; $m{N.new(n => 1)} = 2.5; say $m.total;
+=== cas-is-by-identity
+class N { has $.n; method WHICH { print 'asked '; ObjAt.new("N|$!n") } }; my $a = N.new(n => 1); my $c = $a; say (cas $c, N.new(n => 1), 5).n; say $c.n; cas $c, $a, 6; say $c; my $p = (k => 1); my $q = $p; cas $q, (k => 1), 7; say $q; cas $q, $p, 8; say $q; my $i = 5; cas $i, 5, 6; cas $i, 5, 7; say $i; cas $i, { $_ + 1 }; say $i; my $o = N.new(n => 1); cas $o, { N.new(n => .n + 1) }; say $o.n;
+=== an-atomic-assignment-is-checked
+my Int $x = 1; $x ⚛= 5; say $x; my atomicint $y = 1; $y ⚛= 7; say $y; say ⚛$y;
+=== exists-and-slices-of-a-hash
+my %h = a => 1, b => [2, 3], c => Any; say %h<a>:exists, %h<z>:exists; say %h<a z b>:v; say %h<a z b>:kv; say %h<b>:delete; say %h<b>:exists; my %t{Int} = 1 => 'x'; say %t{1}:p; say %t{2}:exists; %t{1}:delete; say %t.elems;
+=== a-list-of-containers-in-a-variable
+my ($p, $q) = 3, 4; sub f(\l) { my $c = l; $c[0] + $c[1] }; say f(($p, $q)); my $l = ($p, $q); $p = 10; say $l; my $m := ($p, $q); $m[0] = 11; say $p, ' ', $m;
+=== a-hole-shifted-off-a-typed-array
+my Int @b; @b[2] = 5; say @b.shift;
+=== a-substr-rw-after-its-string-was-replaced
+my $s = 'hello'; my $r := $s.substr-rw(0, 1); $s = 'xyz'; $r = 'Q'; say $s;
+=== a-weight-of-0-takes-an-object-out
+class N { has $.n; method WHICH { ObjAt.new("N|$!n") } }; my $b = BagHash.new; $b{N.new(n => $_ % 2)}++ for ^5; $b{N.new(n => 0)} = 0; say $b.elems;
+=== a-False-takes-an-object-out
+class N { has $.n; method WHICH { ObjAt.new("N|$!n") } }; my $s = SetHash.new; $s{N.new(n => 1)} = True; $s{N.new(n => 1)} = False; say $s.elems;
+=== an-atomic-assignment-refused
+my Int $x = 5; try { $x ⚛= "a" }; say $x, ' ', $!.defined;

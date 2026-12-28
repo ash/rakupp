@@ -6021,7 +6021,22 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             // mutators below run under the array's stripe — unguarded
             // concurrent pushes are still a race for the USER's data (loss is
             // allowed), but vector growth can no longer corrupt the runtime.
-            Interpreter::ParStripe mutStripe(*this, inv.arr()); if (RAKUPP_RACE_ON()) raceLenImpl(inv.arr(), raceResizes(m.s) ? RaceAcc::Write : RaceAcc::Read);
+            // Only the change itself: a `where` block, a coercion, a lazy
+            // argument or `.grab({ … })` runs the user's code, and that takes
+            // stripes of its own. Two threads, each pushing to its own array,
+            // could wait for each other for ever.
+            auto locked = [&] {
+                Interpreter::ParStripe g(*this, inv.arr());
+                if (RAKUPP_RACE_ON()) raceLenImpl(inv.arr(), raceResizes(m.s) ? RaceAcc::Write : RaceAcc::Read);
+                return g;
+            };
+            // …and an argument that IS the array is read under it too (`@a.append(@a)`)
+            auto lockedIfOwn = [&](const Value& a) {
+                std::unique_lock<std::recursive_mutex> l;
+                if (a.t == VT::Array && a.arr() == inv.arr() && !a.ext()) l = std::move(locked().l);
+                return l;
+            };
+            const bool checksElems = natArr || !boxedElem.empty();
             // a native-int element array (`uint32 @W`) wraps each stored value to
             // its bit width (SHA1's `@W.push: S(...)` relies on uint32 overflow)
             auto natMask = [&](Value v) -> Value {
@@ -6065,7 +6080,21 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     else out.push_back(x);
                 return out;
             };
-            if (m == "push") { for (auto& a : slipped(args)) { Value v = natMask(a); elemCheck(v); inv.arr()->push_back(elemDef(v)); } return inv; } // returns the array (shared storage)
+            // each value checked, then added; a value refused leaves those before it in
+            auto addAll = [&](ValueList vals) {
+                if (!checksElems) {
+                    auto g = locked();
+                    for (auto& a : vals) inv.arr()->push_back(elemDef(m == "push" ? natMask(a) : a));
+                }
+                else for (auto& a : vals) {
+                    Value v = m == "push" ? natMask(a) : a;
+                    elemCheck(v);
+                    v = elemDef(v);
+                    auto g = locked();
+                    inv.arr()->push_back(std::move(v));
+                }
+            };
+            if (m == "push") { addAll(slipped(args)); return inv; } // returns the array (shared storage)
             // append/prepend follow the single-argument rule: a lone Positional arg is
             // treated as the list of values (flattened one level); multiple args are each
             // added as-is (nested lists preserved, exactly like push).
@@ -6112,10 +6141,13 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                          (m != "push")))   // push adds the Range itself, unflattened
                         throwTyped("X::Cannot::Lazy", {{"action", m.s}},
                                    "Cannot " + m + " a lazy list onto an Array");
-            if (m == "append") { for (auto& a : appendValues(args)) { elemCheck(a); inv.arr()->push_back(elemDef(a)); } return inv; }
+            auto valuesToAdd = [&] { auto own = lockedIfOwn(args.size() == 1 ? args[0] : Value()); return appendValues(args); };
+            if (m == "append") { addAll(valuesToAdd()); return inv; }
             if (m == "unshift") { ValueList u; for (auto& a : slipped(args)) { elemCheck(a); u.push_back(elemDef(a)); }
+                                  auto g = locked();
                                   inv.arr()->insert(inv.arr()->begin(), u.begin(), u.end()); return inv; }
-            if (m == "prepend") { auto f = appendValues(args); for (auto& a : f) { elemCheck(a); a = elemDef(a); }
+            if (m == "prepend") { auto f = valuesToAdd(); for (auto& a : f) { elemCheck(a); a = elemDef(a); }
+                                  auto g = locked();
                                   inv.arr()->insert(inv.arr()->begin(), f.begin(), f.end()); return inv; }
             // popping/shifting an EMPTY Array yields a FAILURE, not a bare
             // undefined value: it boolifies False — so `while @a.shift -> $x`
@@ -6126,7 +6158,16 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     if (av.t != VT::Pair)
                         throw RakuError{Value::typeObj("X::Multi::NoMatch"),
                             "Cannot resolve caller " + m.s + "(Array:D, " + av.typeName() + ") — " + m.s + " takes no argument"};
-                if (inv.arr()->empty()) {
+                Value v; bool took = false;
+                {
+                    auto g = locked();
+                    if (!inv.arr()->empty()) {
+                        took = true;
+                        v = m == "pop" ? inv.arr()->back() : inv.arr()->front();
+                        if (m == "pop") inv.arr()->pop_back(); else inv.arr()->erase(inv.arr()->begin());
+                    }
+                }
+                if (!took) {
                     // the WHAT is the container's own type: `array[int]` for a native one
                     const std::string what = inv.typeName();
                     Value f = rakuppNewFailure();
@@ -6136,8 +6177,6 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     (*f.hash())["message"] = Value::str("Cannot " + m + " from an empty " + what);
                     return f;
                 }
-                Value v = m == "pop" ? inv.arr()->back() : inv.arr()->front();
-                if (m == "pop") inv.arr()->pop_back(); else inv.arr()->erase(inv.arr()->begin());
                 if (v.t == VT::Array) v.itemized = true;
                 // a HOLE pops or shifts as the container's default, the same
                 // value reading that slot would have given (sheet LA-23)
@@ -6156,12 +6195,13 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 bool all = !one && (args[0].t == VT::Whatever ||
                                     (args[0].t == VT::Type && args[0].s == "Whatever") ||
                                     (args[0].isNumeric() && std::isinf(args[0].toNum())));
-                long long have = (long long)inv.arr()->size();
+                long long have = [&] { auto g = locked(); return (long long)inv.arr()->size(); }();
                 long long n = one ? 1 : all ? have
                             : args[0].t == VT::Code
                                 ? callCallable(args[0], ValueList{Value::integer(have)}).toInt()
                                 : args[0].toInt();
                 Value out = Value::seq();
+                auto g = locked();
                 for (long long k = 0; k < n && !inv.arr()->empty(); k++) {
                     size_t j = (size_t)(randDouble() * inv.arr()->size());
                     out.arr()->push_back((*inv.arr())[j]);
@@ -6190,7 +6230,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     long s0 = args.size() > 0 ? args[0].toInt() : 0;
                     materializeLazy(inv, args.size() > 1 ? (size_t)(std::max(0L, s0) + args[1].toInt()) : kDrainAll);
                 }
-                long n = (long)inv.arr()->size();
+                long n = [&] { auto g = locked(); return (long)inv.arr()->size(); }();
                 // `*-2` / `{ $_ - 2 }` resolve against the length, like .head/.tail
                 // do — .toInt() on a WhateverCode is 0, so `splice(*-2, *-1)` was
                 // splicing nothing at the front.
@@ -6222,7 +6262,6 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 count = std::min(count, n - start);   // a size past the end clamps
                 Value removed = Value::array(); // the removed elements are an Array
                 removed.ofTypeM() = inv.ofType(); // …of the SAME type as the source
-                for (long k = 0; k < count; k++) removed.arr()->push_back((*inv.arr())[start + k]);
                 ValueList repl;
                 for (size_t k = 2; k < args.size(); k++) {
                     // (a Nil ARGUMENT is Any, as any slurpy sees it; not the array's default)
@@ -6245,6 +6284,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                          args[k].rTo() >= 9000000000000000000LL))
                         throwTyped("X::Cannot::Lazy", {{"action", "splice in"}},
                                    "Cannot splice in a lazy list");
+                    auto own = lockedIfOwn(args[k]);
                     for (auto& x : toList(args[k])) repl.push_back(x);
                 }
                 // a typed array checks its REPLACEMENTS before any of them lands
@@ -6266,6 +6306,11 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                             "Type check failed in splice; expected " + want +
                                 " but got " + x.typeName() + " (" + x.typeName() + ")");
                     }
+                auto g = locked();
+                n = (long)inv.arr()->size();   // (another thread may have shortened it since)
+                start = std::min(start, n);
+                count = std::min(count, n - start);
+                for (long k = 0; k < count; k++) removed.arr()->push_back((*inv.arr())[start + k]);
                 inv.arr()->erase(inv.arr()->begin() + start, inv.arr()->begin() + start + count);
                 inv.arr()->insert(inv.arr()->begin() + start, repl.begin(), repl.end());
                 return removed;

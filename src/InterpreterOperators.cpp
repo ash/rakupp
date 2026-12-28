@@ -3012,6 +3012,24 @@ std::unique_lock<std::recursive_mutex> Interpreter::lockStripe(const void* p) {
     return std::unique_lock<std::recursive_mutex>(m);
 }
 
+// Two stripes are needed: the hash's, so the entry is not deleted, and the
+// entry's own, so the value is not stored to while it is copied. The second is
+// only tried. When another thread has it, both are let go and taken again.
+bool Interpreter::hashEntryRead(const ValueHash& h, const std::string& key, Value& out) const {
+    for (;;) {
+        ParStripe hs(*this, &h);
+        auto it = h.find(key);
+        if (it == h.end()) return false;
+        if (!hs.l.owns_lock()) { out = it->second; return true; }   // (no other thread is running)
+        if (std::unique_lock<std::recursive_mutex> es(atomicStripe(&it->second), std::try_to_lock); es.owns_lock()) {
+            out = it->second;
+            return true;
+        }
+        hs.l.unlock();
+        std::this_thread::yield();
+    }
+}
+
 // What `op=` starts an undefined target from, the operator's answer to no
 // operands: `my $x; $x *= 2` is 1 * 2. False where the operator has its own
 // way with an undefined left side (`max`, `+|`); one that has no such answer

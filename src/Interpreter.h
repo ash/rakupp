@@ -3907,11 +3907,17 @@ public:
     static std::recursive_mutex& atomicStripe(const void* p);
     // …and that stripe, locked: what ParStripe takes (RAKUPP_STRIPE_STATS counts here)
     static std::unique_lock<std::recursive_mutex> lockStripe(const void* p);
+    // a copy of the entry under `key`, taken while no other thread can delete
+    // the entry or store to it; false when there is none (InterpreterOperators.cpp)
+    bool hashEntryRead(const ValueHash& h, const std::string& key, Value& out) const;
     // Parallel-mode-only stripe over a USER container's structural op (Array
     // growth, Hash find-or-insert) — the no-crash half of the memory model
     // (P3). Under the GIL it constructs to nothing, so the single-threaded
     // hot path pays a predicted branch and nothing else. Never hold one
-    // around user code.
+    // around user code, and never WAIT for one while holding another: two
+    // addresses with nothing in common can share a stripe, so two threads,
+    // each on data of its own, would wait for each other for ever.
+    // (hashEntryRead is how to hold two.)
     struct ParStripe {
         std::unique_lock<std::recursive_mutex> l;
         ParStripe(const Interpreter& I, const void* p) {
