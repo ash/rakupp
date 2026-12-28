@@ -100,6 +100,4 @@ names-a-module-hands-over/an-exception-passed-on
 a-write-to-a-typed-rw-name-reaches-the-variable/in-a-loop
 a-write-to-a-typed-rw-name-reaches-the-variable/is-raw
 a-module-s-code-names-its-file-and-its-module/const
-a-container-s-change-runs-the-program-s-code/a-False-takes-an-object-out
-a-container-s-change-runs-the-program-s-code/a-weight-of-0-takes-an-object-out
 a-container-s-change-runs-the-program-s-code/an-atomic-assignment-refused

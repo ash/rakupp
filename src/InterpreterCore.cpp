@@ -15579,10 +15579,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // $bh<k> = 0 deletes from a BagHash/MixHash; true/nonzero (re)sets.
         // A SLICE subscript falls through to the slice branch below, which applies
         // the same rule per key (`$sh<a b> = False, True`).
-        if (opEq(a->op, "=") && a->target->kind == NK::Index &&
-            static_cast<Index*>(a->target.get())->isHash &&
-            !sliceSubscript(static_cast<Index*>(a->target.get()))) {
-            auto* ix = static_cast<Index*>(a->target.get());
+        auto quantElemStore = [&](Index* ix, Value& took) {
             Value* bp = nullptr;
             // (a NESTED base is asked as a value first: its lvalue would create
             // the outer slot before the right-hand side runs, and the store
@@ -15613,9 +15610,14 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             if (bp && bp->t == VT::Hash && bp->hash() &&
                 (bp->hashKind == "SetHash" || bp->hashKind == "BagHash" || bp->hashKind == "MixHash")) {
                 Value kv = subscriptKey(ix->index.get());
-                Value took = quantStore(*bp, std::move(kv), rhsValueOf(a));
-                return sink ? Value::any() : took;
+                took = quantStore(*bp, std::move(kv), rhsValueOf(a));
+                return true;
             }
+            return false;
+        };
+        if (opEq(a->op, "=") && a->target->kind == NK::Index) {
+            auto* ix = static_cast<Index*>(a->target.get());
+            if (Value took; ix->isHash && !sliceSubscript(ix) && quantElemStore(ix, took)) return sink ? Value::any() : took;
         }
         // multidim slice assignment: @a[*;0;*] = v1,v2,… / %h{*;"b";"c"} = v —
         // expand the star/list dims into concrete per-branch tuples, then
@@ -15721,6 +15723,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     // not a slice after all — hand this answer to the ordinary
                     // path below rather than running the subscript a second time
                     parkSubscript(ix->index.get(), keys);
+                    // (`$b{"A".lc} = 0`: one key of a quant hash, which takes the element out)
+                    if (Value took; ix->isHash && quantElemStore(ix, took)) return sink ? Value::any() : took;
                 }
                 if (many) {
                     ValueList ks;

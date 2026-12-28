@@ -1,0 +1,39 @@
+# `$b{"A".lc} = 0` left "a" in the BagHash with a weight of 0, and `$s{f()} = 5`
+# stored 5 in a SetHash: a key that is a call may answer a list, so the store went
+# the way of a slice, and when the call answered one key it never came back to the
+# store a SetHash, BagHash or MixHash has.
+# The class: how a key is written does not change what the store does.
+=== a-method-call-as-the-key
+my $b = BagHash.new(<a b>); $b{"A".lc} = 0; say $b.elems, $b<a>:exists; $b{"B".lc} = 4; say $b<b>; $b{"C".lc} = 2; say $b.total;
+=== a-routine-call-as-the-key
+sub f { "a" }; my $b = BagHash.new(<a b>); $b{f()} = 0; say $b.keys; my $s = SetHash.new(<a b>); $s{f()} = False; say $s.keys; my $m = MixHash.new(<a b>); $m{f()} = 0; say $m.keys;
+=== what-a-SetHash-holds
+sub f { "a" }; my $s = SetHash.new; $s{f()} = 5; say $s{f()}.raku; $s{"B".lc} = "x"; say $s<b>.raku; $s{f()} = ""; say $s.keys; say $s.total;
+=== a-weight-that-is-text
+sub f { "a" }; my $b = BagHash.new; $b{f()} = "2"; say $b<a>.raku; say (try { $b{f()} = "zz"; 1 }) // $!.^name; say $b<a>;
+=== below-zero
+sub f { "a" }; my $b = BagHash.new(<a b>); $b{f()} = -3; say $b.keys; my $m = MixHash.new(<a b>); $m{f()} = -3; say $m<a>, ' ', $m.total;
+=== an-object-with-its-own-WHICH
+class K { has $.n; method WHICH { ValueObjAt.new("K|$!n") } }; my $b = BagHash.new(K.new(n => 1), K.new(n => 2)); $b{K.new(n => 1)} = 0; say $b.elems; $b{K.new(n => 2)} = 5; say $b.total, $b.elems; my $s = SetHash.new(K.new(n => 1)); $s{K.new(n => 1)} = False; say $s.elems; my $m = MixHash.new(K.new(n => 1)); $m{K.new(n => 1)} = 0; say $m.elems;
+=== other-kinds-of-key
+my $b = BagHash.new(1, 2, 3); $b{"xx".chars} = 0; say $b.keys.sort; $b{1.Int} = 0; say $b.keys; $b{(3)} = 0; say $b.elems; my @k = 7; $b{@k[0]} = 1; $b{@k.head} = 0; say $b.elems; $b{do { 9 }} = 1; $b{do { 9 }} = 0; say $b.elems;
+=== a-call-that-answers-a-list
+sub two { <a b> }; sub one { ("a",) }; my $b = BagHash.new(<a b c>); $b{two()} = 0, 5; say $b<b>, $b.elems; $b{one()} = (3,); say $b<a>; $b{one()} = 0; say $b.elems; my $s = SetHash.new(<a b c>); $s{two()} = False, True; say $s.keys.sort;
+=== in-an-attribute-and-an-element
+sub f { "a" }; class O { has $.b = BagHash.new(<a b>); method go { $!b{f()} = 0; $!b.elems } }; say O.new.go; my $o = O.new; $o.b{f()} = 0; say $o.b.elems; my %h = x => BagHash.new(<a b>); %h<x>{f()} = 0; say %h<x>.elems; my @a = SetHash.new(<a b>),; @a[0]{f()} = False; say @a[0].elems;
+=== a-hash-sigil
+sub f { "a" }; my %b is BagHash = <a b>; %b{f()} = 0; say %b.elems; my %s is SetHash = <a b>; %s{"A".lc} = False; say %s.elems; my SetHash $u; $u{f()} = True; say $u.elems;
+=== what-the-assignment-answers
+sub f { "a" }; my $b = BagHash.new(<a b>); my $r = ($b{f()} = 3); say $r; my $s = SetHash.new(<a b>); $r = ($s{f()} = 0); say $r;
+=== a-typed-one-refuses-a-key
+my $b = BagHash[Int].new(1, 2); $b{1.Int} = 0; say $b.elems; say (try { $b{"x".uc} = 1; 1 }) // 'refused'; say $b.elems;
+=== the-key-is-computed-once
+my $n = 0; sub f { $n++; "a" }; my $b = BagHash.new(<a b>); $b{f()} = 0; say $n; my %h; %h{f()} = 1; say $n; my $s = SetHash.new; $s{f()} = True; say $n; $b{f()} = 5; say $n, $b<a>;
+=== the-container-is-computed-once
+my $n = 0; my $b = BagHash.new(<a b>); sub c { $n++; $b }; sub f { "a" }; c(){f()} = 0; say $n, $b.elems; my %h; sub d { $n++; %h }; d(){f()} = 7; say $n, %h<a>;
+=== other-operators
+sub f { "a" }; my $b = BagHash.new(<a b>); $b{f()}--; say $b.elems; $b{f()} += 2; say $b<a>; $b{f()} -= 2; say $b.elems; $b{f()} ||= 4; say $b<a>; $b{f()}:delete; say $b.elems;
+=== an-immutable-one-refuses
+sub f { "a" }; my $b = bag <a b>; say (try { $b{f()} = 0; 1 }) // 'refused'; my $s = set <a b>; say (try { $s{"A".lc} = False; 1 }) // 'refused'; say $b.elems, $s.elems;
+=== a-plain-hash-is-as-it-was
+sub f { "a" }; my %h = a => 1, b => 2; %h{f()} = 0; say %h.elems, %h<a>; %h{"B".lc} = False; say %h<b>; my %t{Int}; %t{1.Int} = 0; say %t.elems; my Int %i; say (try { %i{f()} = "x"; 1 }) // 'refused';
