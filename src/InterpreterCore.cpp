@@ -12181,6 +12181,13 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
         }
     }
     // method-call lvalue: $obj.accessor = value  (rw accessors)
+    // `$s.substr-rw(0, 1) ~= "k"`, `f($s.substr-rw(2, 2))`: the Proxy it answers
+    // (`=` splices where it stands: evalAssignInner)
+    if (!asInvocant && ((e->kind == NK::MethodCall && opEq(static_cast<MethodCall*>(e)->method, "substr-rw")) ||
+                        (e->kind == NK::Call && opEq(static_cast<Call*>(e)->name, "substr-rw")))) {
+        static thread_local Value substrHold;
+        if (Value made; substrRwProxyOf(e, made)) { substrHold = std::move(made); return &substrHold; }
+    }
     if (e->kind == NK::MethodCall) {
         auto* mc = static_cast<MethodCall*>(e);
         // `$obj."$name"() = v` — a dynamic method call as an ASSIGNMENT
@@ -15020,36 +15027,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     }
                     return b;
                 };
-                // The position may be a Range (`2..2`, `0^..^1`) naming both
-                // ends, or a Callable called with the length (`*-3`); the
-                // width a Callable (called with what is left), `*` or Inf
-                Value fv = srArgs->size() > argOfs ? eval((*srArgs)[argOfs].get()) : Value::integer(0);
-                long long from = 0, len = -1;
-                if (fv.t == VT::Range) {
-                    from = fv.rFrom() + (fv.rExFrom() ? 1 : 0);
-                    long long to = fv.rTo() - (fv.rExTo() ? 1 : 0);
-                    len = to - from + 1;
-                }
-                else if (fv.t == VT::Code) from = callCallable(fv, ValueList{Value::integer(nch)}).toInt();
-                else from = fv.toInt();
-                if (srArgs->size() > argOfs + 1) {
-                    Value lv = eval((*srArgs)[argOfs + 1].get());
-                    if (lv.t == VT::Whatever || (lv.t == VT::Num && std::isinf(lv.n))) len = nch - from;
-                    else if (lv.t == VT::Code) len = callCallable(lv, ValueList{Value::integer(nch - from)}).toInt();
-                    else len = lv.toInt();
-                }
-                else if (fv.t != VT::Range) len = nch - from;
-                if (from < 0) negIndexThrow(from); // Rakudo: X::OutOfRange, no from-the-end wrap
-                if (from > nch || len < 0) {       // …nor past the end, nor a length below none
-                    const char* what = from > nch ? "Start" : "Number of characters";
-                    const std::string in = from > nch ? "0.." + std::to_string(nch) : std::string("0..^Inf");
-                    throwTypedV("X::OutOfRange",
-                        {{"what", Value::str(std::string(what) + " argument to substr-rw")},
-                         {"got", Value::integer(from > nch ? from : len)}, {"range", Value::str(in)}},
-                        std::string(what) + " argument to substr-rw out of range. Is: " +
-                            std::to_string(from > nch ? from : len) + ", should be in " + in);
-                }
-                if (len > nch - from) len = nch - from;
+                long long from = 0, len = 0;
+                substrRwSpan(*srArgs, argOfs, nch, from, len);
                 Value rhs = rhsOf(a);
                 size_t b0 = byteAt(from), b1 = byteAt(from + len);
                 bp->s = bp->s.substr(0, b0) + rhs.toStr() + bp->s.substr(b1);

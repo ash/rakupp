@@ -3572,12 +3572,11 @@ public:
     Value makePairCellProxy(PRef<Value> cell);   // a Pair's value container, as a Proxy
     Value stashEntryOf(const Value& slot);       // a package global as its Stash holds it (a cell as its Proxy)
     void stashDeleteSymbol(const std::string& pkg, const std::string& key);   // `Foo::<$x>:delete`'s global
-    // `$s.substr-rw(from, len)` as a Proxy over the variable `vname` in `owner`:
-    // reading reads the text there now, assigning splices into the variable
-    // (len -1: to the end). substrRwProxyOf builds one for a `substr-rw` call
-    // whose target is a plain variable and whose positions are plain Ints.
-    Value substrRwProxy(std::shared_ptr<Env> owner, const std::string& vname, long long from, long long len);
+    // `$s.substr-rw(from, len)` as the Proxy it answers, and where one starts
+    // and ends in a string of `nch` characters
+    void substrRwSpan(const std::vector<ExprPtr>& args, size_t at, long long nch, long long& from, long long& len);
     bool substrRwProxyOf(Expr* e, Value& out);
+    bool bindSubstrRwArg(const Param& p, Expr* ae, std::shared_ptr<Env>& env);   // …as an `is rw` parameter's argument
     // the Str `s` with [from, from+len) replaced — a Str mixin keeps its class
     Value spliceStr(const Value& s, long long from, long long len, const Value& repl);
     ValueList* slotProxyTarget(const Value& proxy, size_t& idxOut); // compact array slot, or null

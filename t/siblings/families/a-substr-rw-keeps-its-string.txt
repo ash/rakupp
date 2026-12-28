@@ -1,0 +1,37 @@
+# `my $p := $s.substr-rw(1, 2); $s = "XYZWVU"; $p = "--"` put the dashes into
+# the new text. The proxy keeps the text it was made from and splices THAT each
+# time it is assigned; what it reads is the variable as it is now.
+# The class: every substr-rw is that proxy, whether it is bound, passed, or
+# assigned where it stands, with `=` or with an operator.
+=== the-string-was-replaced
+my $s = "abcdef"; my $p := $s.substr-rw(1, 2); $s = "XYZWVU"; say $p; $p = "--"; say $s; say $p;
+=== the-routine
+my $s = "abcdef"; my $p := substr-rw($s, 1, 2); $s = "XYZWVU"; say $p; $p = "--"; say $s;
+=== assigned-twice
+my $s = "abcdef"; my $p := $s.substr-rw(1, 2); $p = "1"; say $s; $p = "22222"; say $s; say $p; $p = ""; say $s;
+=== two-of-one-string
+my $s = "abcdef"; my $p := $s.substr-rw(1, 2); my $q := $s.substr-rw(3, 2); $p = "PPPP"; say $s; $q = "Q"; say $s; say $p, ' ', $q;
+=== without-a-length
+my $s = "abcdef"; my $p := $s.substr-rw(4); $p = "XYZ"; say $s; say $p; $p = "0123"; say $s; my $t = "abc"; my $q := $t.substr-rw(1); $t = "12345"; say $q;
+=== a-range
+my $s = "abcdef"; my $p := $s.substr-rw(1..2); $p = "-"; say $s; $p = "=="; say $s; my $q := $s.substr-rw(1^..3); $q = "+"; say $s;
+=== assigned-where-it-stands
+my $s = "abcdef"; $s.substr-rw(1, 2) = "ZZZ"; say $s; substr-rw($s, 0, 1) = "k"; say $s; $s.substr-rw(0, 0) = ">"; say $s; $s.substr-rw(*-1) = "<"; say $s;
+=== with-an-operator
+my $s = "abcdef"; $s.substr-rw(0, 1) ~= "k"; say $s; substr-rw($s, 1, 1) ~= "l"; say $s; $s.substr-rw(0, 2) x= 2; say $s; my $n = "a5b"; $n.substr-rw(1, 1) += 3; say $n;
+=== an-operator-on-the-proxy
+my $s = "abcdef"; my $p := $s.substr-rw(1, 2); $p ~= "+"; say $s; $p .= uc; say $s; my $n = "a5b"; my $q := $n.substr-rw(1, 1); $q++; say $n;
+=== given-to-a-routine
+my $s = "abcdef"; sub f($x is rw) { $x = "-" }; f($s.substr-rw(2, 2)); say $s; sub g($x is rw) { $s = "123456"; $x = "-" }; $s = "abcdef"; g($s.substr-rw(2, 2)); say $s;
+=== an-is-raw-routine
+class T { has $.s = "abcdef"; method at($i) is raw { $!s.substr-rw($i, 1) } }; my $t = T.new; $t.at(1) = "X"; say $t.s; sub at(\s, $i) is raw { s.substr-rw($i, 1) }; my $v = "abc"; at($v, 1) = "Y"; say $v;
+=== an-attribute-and-an-element
+class T { has $.s is rw = "abcdef"; method go { $!s.substr-rw(0, 2) = "X"; my $p := $!s.substr-rw(0, 1); $p = "YY"; $!s } }; say T.new.go; my @a = "abc", "def"; @a[1].substr-rw(0, 1) = "D"; say @a; my $p := @a[0].substr-rw(1, 1); $p = "BB"; say @a; my %h = k => "xyz"; my $q := %h<k>.substr-rw(0, 1); $q = "XX"; say %h<k>;
+=== a-number
+my $s = 12345; my $p := $s.substr-rw(1, 2); $p = "x"; say $s.raku; my $t = 12345; $t.substr-rw(0, 1) = "9"; say $t.raku;
+=== what-it-refuses
+my $s = "abc"; say (try { $s.substr-rw(9, 1) = "x"; 1 }) // 'refused'; say (try { my $p := $s.substr-rw(9, 1); $p = "x"; 1 }) // 'refused'; say $s;
+=== in-a-block-of-its-own
+sub f { my $s = "abcdef"; my $p := $s.substr-rw(1, 2); $s = "XYZWVU"; $p = "--"; $s }; say f; my $o = "abc"; { my $p := $o.substr-rw(0, 1); $p = "Z" }; say $o; my $c = do { my $p := $o.substr-rw(1, 1); -> $v { $p = $v } }; $c("1"); $c("222"); say $o;
+=== a-loop-over-one
+my $s = "abcdef"; for $s.substr-rw(0, 1) { $_ = "!" }; say $s;

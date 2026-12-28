@@ -9055,6 +9055,7 @@ bool Interpreter::bindArgCell(const Param& p, Expr* ae, std::shared_ptr<Env>& en
     if (!ae || p.coerce || p.isCopy || p.name.empty() ||
         (p.name.size() < 2 && p.sigil != '\\') || p.name == "$_" || !tctx().cur)
         return false;
+    if (ae->kind == NK::MethodCall || ae->kind == NK::Call) return bindSubstrRwArg(p, ae, env);
     // a SIGILLESS argument that holds a container hands THAT container on:
     // `method new(\times) { self.bless!SET-SELF: times }` passes $times's cell
     // down a second sigilless parameter (the argument parses as a bare name)

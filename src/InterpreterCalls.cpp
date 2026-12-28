@@ -3804,79 +3804,141 @@ Value Interpreter::spliceStr(const Value& s, long long from, long long len, cons
     return nv;
 }
 
-// `my $r := $str.substr-rw(0, 5)`, and the same call as the value of an `is raw`
-// routine (`method AT-POS(\SELF: $i) is raw { SELF.substr-rw($i, 1) }`): the
-// positions are fixed when the Proxy is made, as in Rakudo — a sibling proxy
-// keeps pointing at the same place when this one changes the string's length.
-Value Interpreter::substrRwProxy(std::shared_ptr<Env> owner, const std::string& vname, long long from,
-                                 long long len) {
-    escapeName(owner.get(), vname);   // PARALLEL-SCALING-PLAN P2, as makeEnvSlotProxy
-    auto cur = [owner, vname](Interpreter& I) -> Value {
-        Value* p = owner->local(vname);
+bool pureSubscriptBase(const Expr* b);   // InterpreterOperators.cpp
+// Where a `substr-rw` of a string of `nch` characters starts and how many it
+// takes: the positions as written, a Range naming both ends, a Callable called
+// with the length (`*-3`), the width a Callable (called with what is left), `*`
+// or Inf. Refuses what lies outside, as Rakudo does.
+void Interpreter::substrRwSpan(const std::vector<ExprPtr>& args, size_t at, long long nch, long long& from, long long& len) {
+    Value fv = args.size() > at ? eval(args[at].get()) : Value::integer(0);
+    len = -1;
+    if (fv.t == VT::Range) {
+        from = fv.rFrom() + (fv.rExFrom() ? 1 : 0);
+        const long long to = fv.rTo() - (fv.rExTo() ? 1 : 0);
+        len = to >= nch ? std::max(nch - from, 0LL) : to - from + 1;
+    }
+    else if (fv.t == VT::Code) from = callCallable(fv, ValueList{Value::integer(nch)}).toInt();
+    else from = fv.toInt();
+    if (args.size() > at + 1) {
+        Value lv = eval(args[at + 1].get());
+        if (lv.t == VT::Whatever || (lv.t == VT::Num && std::isinf(lv.n))) len = nch - from;
+        else if (lv.t == VT::Code) len = callCallable(lv, ValueList{Value::integer(nch - from)}).toInt();
+        else len = lv.toInt();
+    }
+    else if (fv.t != VT::Range) len = nch - from;
+    if (from < 0) negIndexThrow(from); // Rakudo: X::OutOfRange, no from-the-end wrap
+    if (from > nch || len < 0) {       // …nor past the end, nor a length below none
+        const char* what = from > nch ? "Start" : "Number of characters";
+        const std::string in = from > nch ? "0.." + std::to_string(nch) : std::string("0..^Inf");
+        throwTypedV("X::OutOfRange",
+            {{"what", Value::str(std::string(what) + " argument to substr-rw")},
+             {"got", Value::integer(from > nch ? from : len)}, {"range", Value::str(in)}},
+            std::string(what) + " argument to substr-rw out of range. Is: " +
+                std::to_string(from > nch ? from : len) + ", should be in " + in);
+    }
+    if (len > nch - from) len = nch - from;
+}
+
+// `$s.substr-rw(from, len)` / `substr-rw($s, from, len)` as the Proxy it answers,
+// over the variable, attribute or element it names; false for any other call.
+// The Proxy reads the place as it is now, and each store splices the text it was
+// MADE from, as in Rakudo: after `my $p := $s.substr-rw(1, 2)`, `$p = "-"` puts
+// back what else $s held then, whatever was assigned to $s, or through $p or a
+// sibling proxy, in between.
+bool Interpreter::substrRwProxyOf(Expr* e, Value& out) {
+    if (!e) return false;
+    Expr* invE = nullptr; const std::vector<ExprPtr>* srArgs = nullptr; size_t argOfs = 0;
+    if (e->kind == NK::MethodCall && opEq(static_cast<MethodCall*>(e)->method, "substr-rw")) {
+        auto* mc = static_cast<MethodCall*>(e);
+        if (mc->meta || mc->hyper || mc->methodExpr) return false;
+        invE = mc->inv.get(); srArgs = &mc->args;
+    }
+    else if (e->kind == NK::Call && opEq(static_cast<Call*>(e)->name, "substr-rw") &&
+             !static_cast<Call*>(e)->args.empty()) {
+        auto* c = static_cast<Call*>(e);
+        invE = c->args[0].get(); srArgs = &c->args; argOfs = 1;
+    }
+    if (!invE || srArgs->size() > argOfs + 2) return false;
+    std::function<Value*(Interpreter&)> place;
+    const std::shared_ptr<Env> scope = tctx().cur;
+    if (invE->kind == NK::Index) {   // an element: its container and its key, as they are now
+        auto* ix = static_cast<Index*>(invE);
+        if (!ix->base || !ix->index || ix->multiDim || ix->semicolonSub || ix->zen || !ix->adverb.empty()) return false;
+        if (!pureSubscriptBase(ix->index.get()) || !peekElemSlot(ix)) return false;   // (the subscript runs twice)
+        Value* base = lvalue(ix->base.get(), /*asInvocant=*/true);
+        if (!base || !(ix->isHash ? base->t == VT::Hash && base->hash() && base->hashKind.empty() : base->t == VT::Array && base->arr() && !base->isList)) return false;
+        place = [home = *base, key = subscriptKey(ix->index.get()), isHash = ix->isHash](Interpreter&) mutable -> Value* {
+            return &rtIndexRef(home, key, isHash);
+        };
+    }
+    else if (invE->kind == NK::VarExpr && static_cast<VarExpr*>(invE)->name.size() > 2 && static_cast<VarExpr*>(invE)->name[0] == '$' &&
+             std::strchr("!.", static_cast<VarExpr*>(invE)->name[1])) {   // an attribute, of the `self` here
+        escapeRefs(invE, scope.get());
+        place = [scope, invE](Interpreter& I) -> Value* {
+            struct In { ExecContext& t; std::shared_ptr<Env> was; ~In() { t.cur = was; } } in{I.tctx(), I.tctx().cur};
+            in.t.cur = scope;
+            return I.lvalue(invE);
+        };
+    }
+    else {   // a `$` variable, or a sigilless one (`\SELF`, `\x`)
+        std::string vname;
+        if (invE->kind == NK::VarExpr) vname = static_cast<VarExpr*>(invE)->name;
+        else if (invE->kind == NK::NameTerm) vname = static_cast<NameTerm*>(invE)->name;
+        if (vname.empty() || (invE->kind == NK::VarExpr && vname[0] != '$')) return false;
+        std::shared_ptr<Env> owner;
+        for (auto en = scope; en; en = en->parent) if (en->local(vname)) { owner = en; break; }
+        if (!owner) return false;
+        escapeName(owner.get(), vname);   // PARALLEL-SCALING-PLAN P2, as makeEnvSlotProxy
+        place = [owner, vname](Interpreter&) { return owner->local(vname); };
+    }
+    auto read = [place](Interpreter& I) mutable -> Value {
+        Value* p = place(I);
         if (!p) return Value::str("");
         Value v;
         { ParStripe rs(I, p); v = *I.raceR(p); }   // torn-copy contract, as makeEnvSlotProxy
         return I.deproxy(v);
     };
-    Value proxy = Value::makeHash(); proxy.hashKind = proxyKind();
+    Value text = read(*this);
+    // (a number's variable comes to hold its text: `my $n = 123; $n.substr-rw(0, 1)`)
+    if (text.isAllomorph() || (text.isNumeric() && text.t != VT::Bool)) {
+        text = Value::str(text.toStr());
+        if (Value* p = place(*this); p && !p->readonly) storeThrough(*p, text);
+    }
+    const bool mixin = text.t == VT::Object && text.obj() && text.obj()->hasBoxed && text.obj()->boxed().t == VT::Str;
+    if (!mixin && (text.t != VT::Str || !text.hashKind.empty())) return false;
+    const Value plain = mixin ? text.obj()->boxed() : text;
+    long long from = 0, len = 0;
+    substrRwSpan(*srArgs, argOfs, methodCall(plain, "chars", {}).toInt(), from, len);
+    out = Value::makeHash(); out.hashKind = proxyKind();
     Value fetch; fetch.t = VT::Code; fetch.setCode(makePayload<Callable>());
-    fetch.code()->ciM().builtin = [cur, from, len](Interpreter& I, ValueList&) -> Value {
-        Value s = cur(I);
+    fetch.code()->ciM().builtin = [read, from, len](Interpreter& I, ValueList&) mutable -> Value {
+        Value s = read(I);
         if (s.t == VT::Object && s.obj() && s.obj()->hasBoxed) s = s.obj()->boxed();
-        ValueList sa{Value::integer(from)};
-        if (len >= 0) sa.push_back(Value::integer(len));
-        return I.methodCall(s, "substr", sa);
+        const long long nch = I.methodCall(s, "chars", {}).toInt();
+        return from > nch ? Value::str("") : I.methodCall(s, "substr", ValueList{Value::integer(from), Value::integer(len)});
     };
     Value store; store.t = VT::Code; store.setCode(makePayload<Callable>());
-    store.code()->ciM().builtin = [owner, vname, cur, from, len](Interpreter& I, ValueList& sa) -> Value {
+    store.code()->ciM().builtin = [place, text, from, len](Interpreter& I, ValueList& sa) mutable -> Value {
         Value nv = sa.empty() ? Value::str("") : sa.back();
-        Value out = I.spliceStr(cur(I), from, len, nv);
-        if (Value* p = owner->local(vname)) I.storeThrough(*p, out);
+        Value spliced = I.spliceStr(text, from, len, nv);
+        if (Value* p = place(I)) I.storeThrough(*p, spliced);
         return nv;
     };
-    (*proxy.hash())["FETCH"] = fetch;
-    (*proxy.hash())["STORE"] = store;
-    return proxy;
-}
-
-bool Interpreter::substrRwProxyOf(Expr* e, Value& out) {
-    if (!e) return false;
-    Expr* invE = nullptr; const std::vector<ExprPtr>* srArgs = nullptr; size_t argOfs = 0;
-    if (e->kind == NK::MethodCall && static_cast<MethodCall*>(e)->method == "substr-rw") {
-        auto* mc = static_cast<MethodCall*>(e);
-        if (mc->meta || mc->hyper || mc->methodExpr) return false;
-        invE = mc->inv.get(); srArgs = &mc->args;
-    }
-    else if (e->kind == NK::Call && static_cast<Call*>(e)->name == "substr-rw" &&
-             !static_cast<Call*>(e)->args.empty()) {
-        auto* c = static_cast<Call*>(e);
-        invE = c->args[0].get(); srArgs = &c->args; argOfs = 1;
-    }
-    if (!invE) return false;
-    // a `$` variable, or a sigilless one (`\SELF`, `\x`)
-    std::string vname;
-    if (invE->kind == NK::VarExpr) vname = static_cast<VarExpr*>(invE)->name;
-    else if (invE->kind == NK::NameTerm) vname = static_cast<NameTerm*>(invE)->name;
-    if (vname.empty() || (invE->kind == NK::VarExpr && vname[0] != '$')) return false;
-    std::shared_ptr<Env> owner;
-    for (auto en = tctx().cur; en; en = en->parent) if (en->local(vname)) { owner = en; break; }
-    if (!owner) return false;
-    ValueList pos;
-    for (size_t k = argOfs; k < srArgs->size(); k++) pos.push_back(eval((*srArgs)[k].get()));
-    if (pos.empty() || pos.size() > 2) return false;
-    // a Range is a start and a length (an empty one, `^0`, inserts)
-    if (pos.size() == 1 && pos[0].t == VT::Range) {
-        const long long lo = pos[0].rFrom() + (pos[0].rExFrom() ? 1 : 0);
-        const long long hi = pos[0].rTo() - (pos[0].rExTo() ? 1 : 0);
-        if (lo < 0 || hi < lo - 1) return false;
-        out = substrRwProxy(owner, vname, lo, hi > INT32_MAX ? -1 : hi - lo + 1);
-        return true;
-    }
-    for (auto& pv : pos) if (pv.t != VT::Int) return false;
-    out = substrRwProxy(owner, vname, pos[0].toInt(), pos.size() > 1 ? pos[1].toInt() : -1);
+    (*out.hash())["FETCH"] = fetch;
+    (*out.hash())["STORE"] = store;
     return true;
 }
 
+// `f($s.substr-rw(2, 2))`: an `is rw` parameter is the Proxy the call answers
+// (made again here, so only from positions that may run twice)
+bool Interpreter::bindSubstrRwArg(const Param& p, Expr* ae, std::shared_ptr<Env>& env) {
+    const bool meth = ae->kind == NK::MethodCall;
+    if (!opEq(meth ? static_cast<MethodCall*>(ae)->method : static_cast<Call*>(ae)->name, "substr-rw")) return false;
+    for (auto& x : meth ? static_cast<MethodCall*>(ae)->args : static_cast<Call*>(ae)->args)
+        if (!pureSubscriptBase(x.get())) return false;
+    Value made;
+    return substrRwProxyOf(ae, made) && bindParamToProxy(p, made, env);
+}
 
 // The array-slot proxy is COMPACT: the target lives in the proxy itself (the two
 // hidden keys below) and FETCH/STORE are one SHARED pair of builtins that read it
