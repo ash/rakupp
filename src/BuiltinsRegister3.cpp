@@ -396,10 +396,7 @@ void Interpreter::registerBuiltinsPart5() {
             throw RakuError{Value::typeObj("X::Cannot::Lazy"), "Cannot pop a lazy list"};
         // a List refuses resizing — the METHOD arm owns the X::Immutable throw
         if (!a.empty() && a[0].t == VT::Array && a[0].isList) { ValueList none; return I.methodCall(a[0], "pop", none); }
-        if (!a.empty() && a[0].t == VT::Array) {   // (the emptiness test under the stripe too, see push)
-            Interpreter::ParStripe ps(I, a[0].arr());
-            if (!a[0].arr()->empty()) { Value v = a[0].arr()->back(); a[0].arr()->pop_back(); if (v.t == VT::Array) v.itemized = true; return v; }
-        }
+        if (Value v; !a.empty() && a[0].t == VT::Array && I.takeArrayEnd(a[0], true, v)) return v;
         // empty: the METHOD's Failure, not a silent Any (see B["shift"])
         if (!a.empty() && a[0].t == VT::Array) { ValueList none; return I.methodCall(a[0], "pop", none); }
         return Value::any();
@@ -409,10 +406,7 @@ void Interpreter::registerBuiltinsPart5() {
         if (!a.empty() && a[0].t == VT::Array && a[0].ext() && std::static_pointer_cast<LazySeqState>(a[0].ext())->infinite) I.materializeLazy(a[0], 1);
         // a List refuses resizing — the METHOD arm owns the X::Immutable throw
         if (!a.empty() && a[0].t == VT::Array && a[0].isList) { ValueList none; return I.methodCall(a[0], "shift", none); }
-        if (!a.empty() && a[0].t == VT::Array) {   // (the emptiness test under the stripe too, see push)
-            Interpreter::ParStripe ps(I, a[0].arr());
-            if (!a[0].arr()->empty()) { Value v = a[0].arr()->front(); a[0].arr()->erase(a[0].arr()->begin()); if (v.t == VT::Array) v.itemized = true; return v; }
-        }
+        if (Value v; !a.empty() && a[0].t == VT::Array && I.takeArrayEnd(a[0], false, v)) return v;
         // empty: hand off to the METHOD so the sub answers the same Failure
         // (X::Cannot::Empty) instead of a silent Any
         if (!a.empty() && a[0].t == VT::Array) { ValueList none; return I.methodCall(a[0], "shift", none); }

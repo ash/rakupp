@@ -69,6 +69,24 @@ static void pushLoopPayload(ValueList& out, const Value& v) {
 }
 
 Value arrayMissingDefaultPublic(const Value& base);
+
+// What `.pop`, `.shift` and the routines of those names take off an Array: false
+// when it is empty. A HOLE comes off as what reading it would have given, the
+// array's `is default`, else its element type (`my Int @a; @a[2] = 1; @a.shift`
+// is Int), and an Array as the item it was.
+bool Interpreter::takeArrayEnd(const Value& arr, bool back, Value& out) {
+    {
+        ParStripe gs(*this, arr.arr());
+        if (RAKUPP_RACE_ON()) raceLenImpl(arr.arr(), RaceAcc::Write);
+        ValueList& a = *arr.arr();
+        if (a.empty()) return false;
+        out = std::move(back ? a.back() : a.front());
+        if (back) a.pop_back(); else a.erase(a.begin());
+    }
+    if (out.t == VT::Array) out.itemized = true;
+    if (out.isHole()) out = arr.elemDefault() || !arr.ofType().empty() ? arrayMissingDefaultPublic(arr) : Value::any();
+    return true;
+}
 Value coerceHash(const Value& v, bool store, bool objKeyed);
 Value coerceArray(const Value& v, bool nativeTarget, bool storeNil);
 
@@ -6158,16 +6176,8 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     if (av.t != VT::Pair)
                         throw RakuError{Value::typeObj("X::Multi::NoMatch"),
                             "Cannot resolve caller " + m.s + "(Array:D, " + av.typeName() + ") — " + m.s + " takes no argument"};
-                Value v; bool took = false;
-                {
-                    auto g = locked();
-                    if (!inv.arr()->empty()) {
-                        took = true;
-                        v = m == "pop" ? inv.arr()->back() : inv.arr()->front();
-                        if (m == "pop") inv.arr()->pop_back(); else inv.arr()->erase(inv.arr()->begin());
-                    }
-                }
-                if (!took) {
+                Value v;
+                if (!takeArrayEnd(inv, m == "pop", v)) {
                     // the WHAT is the container's own type: `array[int]` for a native one
                     const std::string what = inv.typeName();
                     Value f = rakuppNewFailure();
@@ -6177,10 +6187,6 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     (*f.hash())["message"] = Value::str("Cannot " + m + " from an empty " + what);
                     return f;
                 }
-                if (v.t == VT::Array) v.itemized = true;
-                // a HOLE pops or shifts as the container's default, the same
-                // value reading that slot would have given (sheet LA-23)
-                if (v.isHole()) { if (inv.elemDefault()) return *inv.elemDefault(); v = Value::any(); }
                 return v;
             }
             // `.grab` is `.pick` that CONSUMES: the drawn elements leave the

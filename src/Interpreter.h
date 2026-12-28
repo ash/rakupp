@@ -3640,6 +3640,7 @@ public:
     using StoreCheck = std::function<void(Value&)>;
     bool atomicOn(const std::string& op, Value& lv, const ValueList& more,   // `cas` and `$n⚛++` and kin
                   const StoreCheck& suits, Value& out);
+    bool takeArrayEnd(const Value& arr, bool back, Value& out);   // what `.pop` and `.shift` take off (false: it is empty)
     Value* atomicPlace(Expr* target, StoreCheck& suits);   // …the place, and what `=` asks of a value stored there
     bool importedBuiltinSym(Env* f, const std::string& key, Value& out);   // `use Test`'s &ok in MY::
     void importedBuiltinSyms(Env* f, std::vector<std::pair<std::string, Value>>& out);

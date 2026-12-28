@@ -1,0 +1,28 @@
+# `my Int @a; @a[2] = 1; @a.shift` answered (Any), where `@a[0]` answers (Int):
+# taking an element off the end looked only at an `is default`, not at the type,
+# and the routines `shift(@a)` and `pop(@a)` looked at neither.
+# The class: an element nobody stored reads the same however it is read.
+=== shift-and-pop
+my Int @a; @a[2] = 1; say @a.shift.raku; say @a.elems; my Str @b; @b[2] = "x"; @b.pop; @b[1]:delete; my Str @c; @c[1] = "x"; say @c.shift.raku; say @c.pop.raku;
+=== the-routines
+my Int @a; @a[2] = 1; say shift(@a).raku; say @a.elems; say shift(@a).raku; say pop(@a).raku; my @d is default(7); @d[1] = 1; say shift(@d).raku; my @u; @u[1] = 1; say shift(@u).raku;
+=== an-is-default
+my @a is default(7); @a[2] = 1; say @a.shift, @a[0], @a.pop, @a.pop; my Int @b is default(3); @b[1] = 1; say @b.shift; say @b.shift;
+=== an-untyped-array
+my @a; @a[2] = 1; say @a.shift.raku; say @a.pop.raku; say @a.pop.raku; say @a.elems;
+=== a-deleted-element
+my Int @a = 1, 2, 3; @a[0]:delete; say @a.shift.raku; say @a; my Int @b = 1, 2, 3; @b[1]:delete; @b.pop; say @b.pop.raku; say @b;
+=== a-class-of-the-program
+class C { }; my C @a; @a[1] = C.new; say @a.shift.raku; subset Low of Int where * < 9; my Low @b; @b[1] = 1; say @b.shift.^name;
+=== a-native-array
+my int @a; @a[2] = 1; say @a.shift.raku; say shift(@a).raku; my num @n; @n[1] = 1e0; say @n.shift.raku;
+=== an-attribute-and-an-element
+class C { has Int @.a; method go { @!a[1] = 3; @!a.shift } }; say C.new.go.raku; my $c = C.new; $c.a[1] = 3; say $c.a.shift.raku; my %h = k => Array[Int].new; %h<k>[1] = 3; say %h<k>.shift.raku; my Array[Int] $r = Array[Int].new; $r[1] = 3; say $r.shift.raku; say $r.pop.raku;
+=== in-a-loop
+my Int @a; @a[3] = 1; my @seen; while @a.elems { @seen.push(@a.shift.raku) }; say @seen; sub f { my Str @s; @s[2] = "x"; my @r; @r.push(@s.pop.raku) while @s; @r }; say f;
+=== what-is-taken-can-be-stored
+my Int @a; @a[1] = 1; my Int $x = @a.shift; say $x.raku; my Int @b; @b.push(@a.shift); say @b; my Int @c; @c[1] = 5; my Int @d; @d.push(@c.shift); say @d.raku;
+=== a-splice
+my Int @a; @a[2] = 1; say @a.splice(0, 2).raku; say @a.raku; my @b; @b[2] = 1; say @b.splice(0, 2).raku;
+=== an-element-that-is-there
+my Int @a = 1, Int, 3; @a.shift; say @a.shift.raku; my @b = [1, 2], 3; my $x = @b.shift; say $x.raku; say @b; my @n = Nil, 1; say @n.shift.raku; my Int @e; say @e.shift ~~ Failure; say pop(@e) ~~ Failure;

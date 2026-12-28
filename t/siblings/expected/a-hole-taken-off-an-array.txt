@@ -1,0 +1,69 @@
+=== shift-and-pop
+| Int
+| 2
+| Str
+| "x"
+[exit 0]
+=== the-routines
+| Int
+| 2
+| Int
+| 1
+| 7
+| Any
+[exit 0]
+=== an-is-default
+| 7717
+| 3
+| 1
+[exit 0]
+=== an-untyped-array
+| Any
+| 1
+| Any
+| 0
+[exit 0]
+=== a-deleted-element
+| Int
+| [2 3]
+| Int
+| [1]
+[exit 0]
+=== a-class-of-the-program
+| C
+| Low
+[exit 0]
+=== a-native-array
+| 0
+| 0
+| 0e0
+[exit 0]
+=== an-attribute-and-an-element
+| Int
+| Int
+| Int
+| Int
+| 3
+[exit 0]
+=== in-a-loop
+| [Int Int Int 1]
+| ["x" Str Str]
+[exit 0]
+=== what-is-taken-can-be-stored
+| Int
+| [1]
+| Array[Int].new(Int)
+[exit 0]
+=== a-splice
+| Array[Int].new(Int, Int)
+| Array[Int].new(1)
+| [Any, Any]
+[exit 0]
+=== an-element-that-is-there
+| Int
+| $[1, 2]
+| [3]
+| Any
+| True
+| True
+[exit 0]
