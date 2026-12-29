@@ -181,6 +181,26 @@ upgrade`. To remove it, run
 The `.deb` is a system-wide install by itself: it puts `rakupp` in `/usr/bin`,
 and its site store is `/usr/share/rakupp/site`.
 
+### Packaging a module as a deb or rpm
+
+`rakupp install --no-deps` installs one module and none of its dependencies,
+so that the package manager can bring those. In the package's build script,
+from the module's directory:
+
+```sh
+rakupp install --no-deps --to="$DESTDIR/usr/share/rakupp/site" .
+```
+
+`$DESTDIR` is the directory the package is built from (`%{buildroot}` in an rpm
+spec). Without `--no-deps`, the installer finds no dependencies in that empty
+directory and puts a copy of each into the package. The build step and the
+tests still run, and use the dependencies installed on the build machine; add
+`--no-test` to skip the tests. For every install in a build at once, set
+`RAKUPP_INSTALL_NO_DEPS=1`.
+
+Both are new after v5.13.0. More in
+[without the dependencies](CLI.md#without-the-dependencies).
+
 ## The Unix installer in detail
 
 `tools/install.sh` is POSIX `sh`, so it runs under dash on Debian, ash on

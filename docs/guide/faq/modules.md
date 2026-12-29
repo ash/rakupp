@@ -28,12 +28,33 @@ distribution's own test suite before marking it installed, and writes the same
 ```sh
 rakupp install Foo:ver<1.2.3>   # a specific version (installs are additive)
 rakupp install --dry-run Foo    # print the plan, write nothing
+rakupp install --no-test Foo    # skip the distribution's own test suite
+rakupp install --no-deps Foo    # Foo alone, none of its dependencies
 rakupp install --list           # what is installed: identity, installer,
                                 # module files, bin wrappers (-q: identities)
 rakupp deps Foo                 # the dependency tree under Foo (--reverse:
                                 # what installed depends on it)
 rakupp uninstall Foo            # remove what THIS installer put there
 ```
+
+## How do I package a module as a deb or an rpm?
+
+Install it with `--no-deps` into the package's own directory, and let the
+package declare its dependencies:
+
+```sh
+rakupp install --no-deps --to="$DESTDIR/usr/share/rakupp/site" .
+```
+
+Without `--no-deps` the installer finds none of the dependencies in that empty
+directory and puts a copy of each into the package, where they conflict with
+the ones the package manager installs. The build step and the tests still run,
+and find the dependencies already on the machine. One that is nowhere is named
+in a warning, and the install goes on.
+
+`RAKUPP_INSTALL_NO_DEPS=1` does the same for every `rakupp install` in a
+build. Both are new after v5.13.0.
+[CLI.md](../CLI.md#without-the-dependencies) has the details.
 
 ## A program printed `installed Foo… for app.raku`. Where did that come from?
 

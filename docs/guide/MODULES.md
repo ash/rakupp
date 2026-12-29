@@ -139,8 +139,11 @@ differs is integrity — nothing in a URL names the bytes it should deliver, so
 there is no checksum to verify and the installer says so. An index install does
 verify: a fez archive's URL carries its SHA-1 and a mismatch is refused.
 
-Its full option list — version pins, `--dry-run`, `--list`, `uninstall`,
-`reinstall`, `test` — is in [CLI.md](CLI.md#installing-modules). How much of the ecosystem runs today:
+To install a module without its dependencies, as a deb or rpm build needs, add
+[`--no-deps`](CLI.md#without-the-dependencies).
+
+Its full option list — version pins, `--dry-run`, `--no-test`, `--list`,
+`uninstall`, `reinstall`, `test` — is in [CLI.md](CLI.md#installing-modules). How much of the ecosystem runs today:
 all 2,547 distributions, each with its sweep verdict, are listed at
 [raku.online/modules/ecosystem](https://raku.online/modules/ecosystem/).
 
