@@ -128,6 +128,7 @@ A first argument that is one of these words is a command, not a program file.
 | `RAKUPP_NO_CWD_LIB=1` | do not search `lib` and `rakulib` under the current directory |
 | `RAKUPP_OPT` | options prepended to every command line; options only, never a program |
 | `RAKUPP_DEPS=0` | make `--auto` do nothing, for a harness whose children inherit it through `RAKUPP_OPT` |
+| `RAKUPP_INSTALL_NO_DEPS=1` | `rakupp install` installs only what is named, none of its dependencies, for a deb or rpm build |
 | `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` | the settings and cache directories |
 
 ### The parse cache

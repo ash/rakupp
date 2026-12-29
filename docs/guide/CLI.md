@@ -1721,6 +1721,39 @@ tests, with `build-depends` and `test-depends` installed like runtime deps.
 Test and build children see the target store as `-I inst#<prefix>`, so the
 suite imports exactly what the plan installed, wherever `--to` pointed.
 
+### Without the dependencies
+
+`--no-deps` installs what you name and nothing it depends on. It is for
+building a deb or rpm package, where the package manager installs the
+dependencies and a second copy inside the package would conflict with them:
+
+```console
+$ rakupp install --no-deps --to="$DESTDIR/usr/share/rakupp/site" .
+```
+
+Without it, that command finds none of the dependencies in the empty
+directory it writes to, and installs them all there. For a whole build, set
+`RAKUPP_INSTALL_NO_DEPS=1` instead; empty and `0` are off, and `--no-deps` or
+`--/no-deps` on the command line wins over it.
+
+The build step and the test suite still run, and find the dependencies in any
+store `use` searches: the site store, `~/.raku`, and Rakudo's `site` and
+`vendor`. A dependency that none of them holds is named in a warning, and the
+install goes on, because the package manager may bring it later:
+
+```
+warning: 1 module was not installed:
+  JSON::Fast — Foo needs it, and it is in no store rakupp searches (--no-deps)
+```
+
+If the build step or the suite needs that module, it fails as usual;
+`--no-test` skips the suite, and leaves test dependencies out of the warning.
+
+`rakupp test` and `rakupp reinstall` take the option too. A program
+(`rakupp install --no-deps app.raku`) is refused, since installing a program
+means installing the modules it uses, and so is `--auto` with `--no-deps`.
+The variable alone does not change `--auto`; `RAKUPP_DEPS=0` turns that off.
+
 A name nothing answers is usually a name mistyped, so every command that
 reports one names the nearest names it knows:
 

@@ -16,6 +16,7 @@
 #   rakupp install Foo::Bar              install newest satisfying, plus deps
 #   rakupp install Foo:ver<1.2.3>        a specific version (still additive)
 #   rakupp install --dry-run Foo         the full plan, nothing written
+#   rakupp install --no-deps .           this dist alone, for a deb or rpm build
 #   rakupp install [-r] lib/Foo          module files with no META6.json
 #   rakupp install app.raku              the modules a program uses
 #   rakupp install --list                what is installed in the home store:
@@ -840,9 +841,43 @@ sub resolve-one(@index, %want, @installed --> Hash) {
     %(entry => @c[0])
 }
 
+# RAKUPP_INSTALL_NO_DEPS=1 is --no-deps for every run that inherits it: a deb
+# or rpm build sets it once and its recipes stay as they are. Empty and 0 are
+# off, and --no-deps or --/no-deps on the command line wins over it.
+sub no-deps-env(--> Bool) {
+    (%*ENV<RAKUPP_INSTALL_NO_DEPS> // '') ne '' | '0' ?? True !! False
+}
+
+# What --no-deps left out and nothing has: identity -> the plan's dists that
+# declare it. A package manager is trusted to bring the dependencies, and may
+# do it after this run, so this is said and never fatal. "Has" means a store
+# `use` searches, not only the one being written: a build into an empty root
+# finds its dependencies in the site store, or in Rakudo's vendor. The auth is
+# not compared, as `use Foo` does not ask for one either.
+sub missing-deps(@plan, Str $prefix, Bool :$no-test --> Hash) {
+    my @stores = $prefix, |$*REPO.repo-chain.map({ (try .prefix.Str) // Empty });
+    my @have = |@plan, |@stores.unique.map({ |installed-entries($_) });
+    my %missing;
+    for @plan -> %e {
+        my %phase = dep-phases(%e);
+        for |%phase<runtime>, |%phase<build>, |($no-test ?? () !! %phase<test>) -> $id {
+            next if $id.starts-with('any(');   # an alternation: not ours to judge
+            my %want = parse-identity($id);
+            next if %want<from> ne '' | 'Raku' | 'Perl6';   # a system library, a tool, another language
+            next if builtin-module(%want<name>) || SHADOWED{%want<name>}
+                 || engine-answers(%want<name>, %want<ver>);
+            %want<auth> = '';
+            next if candidates(@have, %want);
+            %missing{$id} = (|(%missing{$id} // ()), %e<name>).unique.List;
+        }
+    }
+    %missing
+}
+
 # The dependency-first install plan for the requested identities. Each plan
 # entry is the index entry hash; %notes collects what was skipped and why.
-sub resolve(@index, @wants, %notes, Str :$prefix = '') {
+# :no-deps plans the wants themselves and nothing they declare.
+sub resolve(@index, @wants, %notes, Str :$prefix = '', Bool :$no-deps) {
     my @plan;
     my %planned;   # dist identity -> True
     my @installed = $prefix eq '' ?? () !! installed-entries($prefix);
@@ -870,6 +905,8 @@ sub resolve(@index, @wants, %notes, Str :$prefix = '') {
         %planned{$identity} = True;
         %planned{$_} = True for (%e<provides> // {}).keys;
         %planned{%e<name>} = True;
+        @plan.push(%e);
+        next if $no-deps;
         # build-depends power the Build.rakumod hook, test-depends the suite —
         # both run here, so both install (zef's default stance)
         for <depends build-depends test-depends> -> $field {
@@ -877,7 +914,6 @@ sub resolve(@index, @wants, %notes, Str :$prefix = '') {
             %notes{$_} = 'an alternation this installer does not choose between'
                 for dep-unresolved(%e{$field});
         }
-        @plan.push(%e);
     }
     # Dependencies first — a topological order over the plan, NOT the reverse
     # of discovery. Discovery is breadth-first, and reversing it puts a dist
@@ -3305,6 +3341,7 @@ sub MAIN(
     Bool :$reverse,            #= (with deps) the installed distributions that depend on it
     Bool :$dot,                #= (with deps) print the graph for Graphviz
     Bool :$no-test,            #= skip the per-distribution test suites
+    Bool :$no-deps is copy,    #= install only what is named, none of its dependencies
     Bool :$test-only,          #= build + run the named dists' suites; install only their deps (rakupp test)
     Bool :$force,              #= reinstall / uninstall despite refusals
     Bool :$refresh,            #= refetch the ecosystem index (else cached 24h)
@@ -3317,6 +3354,13 @@ sub MAIN(
 ) {
     my $site = $to eq 'site';
     $to = store-prefix($to);
+    # --auto is there to make a program run, and a module without what it
+    # depends on would not. Only the option clashes: RAKUPP_INSTALL_NO_DEPS set
+    # for a whole build leaves --auto as it is (RAKUPP_DEPS=0 turns that off).
+    if $auto && $no-deps {
+        note "rakupp install: --auto and --no-deps pull in opposite directions — pick one";
+        exit 2;
+    }
     if $auto {
         $QUIET = True;
         CATCH { default { trace("FATAL (auto): " ~ .Str); note .Str.lines[0]; exit 1 } }
@@ -3410,6 +3454,20 @@ sub MAIN(
     if $check {
         exit store-check($to);
     }
+    my $no-deps-by-env = !$no-deps.defined && no-deps-env();
+    $no-deps //= $no-deps-by-env;
+    # A program installs as the modules it uses, so without them there is
+    # nothing left to do. Said before anything is fetched or removed.
+    if $no-deps && !$uninstall && !$gc {
+        with @modules.first({ program-url($_) || (is-path-arg($_) && program-arg($_)) }) -> $p {
+            my $cmd = $test-only ?? 'test' !! $reinstall ?? 'reinstall' !! 'install';
+            note "rakupp $cmd --no-deps: $p is a program, and installing a program means";
+            note "  installing the modules it uses, which --no-deps leaves out. Nothing was done.";
+            note "  RAKUPP_INSTALL_NO_DEPS is set; --/no-deps overrides it for one run" if $no-deps-by-env;
+            note "  rakupp deps $p   lists what it uses" unless program-url($p);
+            exit 2;
+        }
+    }
     ensure-writable($to, :$site) if !$dry-run && ($gc || $uninstall || $reinstall || @modules);
     if $gc {
         # the lock, because this REMOVES files another process may be about to
@@ -3497,6 +3555,9 @@ sub MAIN(
               --gc             remove the blobs --check counts as unreferenced;
                                with --dry-run, list them and remove nothing
               --no-test        skip the per-distribution test suites
+              --no-deps        install only what is named, none of its dependencies:
+                               for a deb or rpm build, whose package manager brings
+                               them (also RAKUPP_INSTALL_NO_DEPS=1)
               --force          reinstall / uninstall despite refusals
               --refresh        refetch the ecosystem index(es) (else cached 24h);
                                alone: refresh and stop
@@ -3553,6 +3614,7 @@ sub MAIN(
             $n.starts-with('warning:') ?? note($n) !! progress($n);
             trace("scan: $n");
         }
+        next if $no-deps;
         @scanned.append(@(%e<scanned-wants> // []));
         for <depends build-depends test-depends> -> $field {
             @wants.append(dep-identities(%e{$field}));
@@ -3597,7 +3659,7 @@ sub MAIN(
     }
     my %local-names;
     %local-names{.<name>} = True for @local-entries;
-    my @plan = (@wants ?? resolve(@index, @wants, %notes, :prefix($to)) !! ())
+    my @plan = (@wants ?? resolve(@index, @wants, %notes, :prefix($to), :$no-deps) !! ())
         .grep(-> %e { !%local-names{%e<name>} });
     @plan.append(@local-entries);
 
@@ -3627,6 +3689,12 @@ sub MAIN(
         inform("nothing to install");
         trace("plan: empty — nothing to install");
         return;
+    }
+    if $no-deps {
+        trace('no-deps: ' ~ ($no-deps-by-env ?? 'RAKUPP_INSTALL_NO_DEPS' !! 'the command line'));
+        for missing-deps(@plan, $to, :$no-test) {
+            %notes{.key} = "{.value.join(', ')} needs it, and it is in no store rakupp searches (--no-deps)";
+        }
     }
     trace("plan: {@plan.elems} — " ~ (@plan ?? @plan.map(-> %e { %e<dist> // %e<name> }).join(', ') !! '(empty)'));
     trace("skipped: {.key} — {.value}") for %notes.sort;

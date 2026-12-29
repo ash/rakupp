@@ -295,6 +295,13 @@ plan (6 distributions, dependencies first):
 dry run: nothing written
 ```
 
+`--no-deps`, or `RAKUPP_INSTALL_NO_DEPS=1`, stops the walk at the names given.
+It is for deb and rpm builds: the resolver looks only in the store it writes,
+which for a package is an empty directory, so it would copy into the package
+every dependency the package manager had already installed. A declared
+dependency that no store on the search path holds is reported and is not an
+error.
+
 **Fetch and verify.** Transport is `curl` and `tar` — present on every
 platform this targets, TLS certificate verification on (the installer never
 passes `-k`). And the archive URLs above contain their own second factor: fez
