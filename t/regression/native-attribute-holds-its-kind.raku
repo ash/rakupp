@@ -1,7 +1,7 @@
 # `has int $!n; $!n = Int` stored the type object and `$!n /= 2` a Rat: a native
 # attribute takes, refuses and wraps what a native variable does.
 use Test;
-plan 27;
+plan 33;
 sub v(\x) { x }   # (a value the compiler cannot see)
 class C {
     has int $.n = 7; has str $.s = "q"; has num $.f = 1e0; has atomicint $.a = 1; has uint $.u = 1;
@@ -34,3 +34,8 @@ my $a = A.new; $a.n++; is $a.n, -9223372036854775808, 'an increment through an a
 $a.n = 5; try { $a.n /= 2 }; is $a.n, 5, '…and a division is refused there';
 try { $a.n &&= v("x") }; is $a.n, 5, '…and what `&&=` would store';
 $a.s ~= 5; try { $a.s &&= v(7) }; is $a.s, 'a5', '…in a str as well';
+class U { has uint64 $.n is rw = 0; has uint $!p; method p($v) { $!p = $v; "$!p" }; method up { $!p++; "$!p" } }
+my $u = U.new(n => 2**64 - 1); is $u.n, 18446744073709551615, 'an unsigned one holds its largest value';
+$u.n = 2**63; is $u.n, 9223372036854775808, '…and 2**63'; $u.n = -1; is $u.n, 18446744073709551615, '…and -1 is its largest';
+$u.n++; is $u.n, 0, '…which wraps to 0'; $u.n--; is $u.n, 18446744073709551615, '…and back';
+is ($u.p(2**64 - 1), $u.up).join(' '), '18446744073709551615 0', '…in a method as well';

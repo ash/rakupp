@@ -293,7 +293,7 @@ struct NatAttrSlot {
         if (!slot || slot->natBits() || type.empty() || typeNameLead(type[0]) || !coreNativeName(type)) return;
         if ((isStr = type == "str") || (slot->t != VT::Int && slot->t != VT::Num)) return;
         lent = slot;
-        slot->setNatBits(64); slot->natFloat = type[0] == 'n'; slot->natSigned = type[0] != 'n';
+        slot->setNatBits(64); slot->natFloat = type[0] == 'n'; slot->natSigned = type[0] != 'n' && type[0] != 'u';
     }
     ~NatAttrSlot() { if (lent) dropNativeTags(*lent); }
 };

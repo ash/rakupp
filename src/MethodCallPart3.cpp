@@ -41,12 +41,11 @@ bool coreNativeName(const std::string& ty) {
     return ty == "int" || ty == "str" || ty == "num" || ty == "uint" || ty == "atomicint" || ty == "num32" || ty == "num64" ||
            Value::natWidthOfType(ty, sg) != 0;
 }
-// A full-width native, as an attribute holds it: without the tags, and an unsigned
-// one as the signed word Rakudo's accessor reads (`has uint $.x = -1` is -1)
+// A full-width native, as an attribute holds it: at its width already, and without
+// the tags. An unsigned one stays unsigned, 2**64 - 1 as well (Rakudo reads that as -1
+// through a read-only accessor, and as itself through an `is rw` one or in a method)
 static void attrWord(Value& v) {
-    if (v.natBits() != 64) return;
-    if (v.t == VT::Int && v.big()) v = Value::integer((long long)v.big()->toU64Wrap());
-    dropNativeTags(v);
+    if (v.natBits() == 64) dropNativeTags(v);
 }
 // A NATIVE attribute (`has uint8 $.x`, `has num $.n`, `has str $.s`) holds what
 // a `my uint8` does: 666 as 154, True as 1, and "a" or a type object not at all.
