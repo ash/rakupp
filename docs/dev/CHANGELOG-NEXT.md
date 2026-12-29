@@ -14,6 +14,19 @@ here.*
 
 ### New
 
+- **`rakupp install --no-deps`** installs what you name and none of its
+  dependencies (github issue #409). It is for deb and rpm builds, where the
+  package manager brings the dependencies and the installer used to put a
+  second copy of each into the package:
+
+      rakupp install --no-deps --to="$DESTDIR/usr/share/rakupp/site" .
+
+  `RAKUPP_INSTALL_NO_DEPS=1` does the same for a whole build, and `--/no-deps`
+  overrides it for one run. The build step and the test suite still run, with
+  the dependencies found in any store `use` searches; one that no store holds
+  is named in a warning. A program, or `--auto`, with `--no-deps` is refused.
+  (d35a13bc)
+
 ### Faster
 
 ### Fixed: silent wrong answers
