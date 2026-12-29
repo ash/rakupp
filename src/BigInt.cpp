@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <future>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -104,23 +105,104 @@ int BigInt::cmp(const BigInt& a, const BigInt& b) {
     return a.sign > 0 ? m : -m;
 }
 
+// ---------------------------------------------------------------------------
+// Adding and subtracting runs of limbs.
+//
+// Limb by limb, each carry waits for the one before it: 1.3 ns a limb on an M4,
+// whatever the width of the core. So a block of limbs is added with no carries,
+// and then each limb takes the carry of its neighbour, which can be read off
+// that neighbour's own sum. Both passes vectorise, and a limb costs 0.15 ns.
+//
+// The one thing this misses is a carry that runs on: a limb of 999,999,999 that
+// takes a carry in reaches BASE itself. The block notices, and goes over its
+// limbs once more in order.
+// ---------------------------------------------------------------------------
+namespace {
+
+const std::size_t CARRY_BLOCK = 64;
+
+// r[0, n) = a[0, n) + b[0, n), base 1e9; returns the carry out. r may be a or b.
+uint32_t sumLimbs(uint32_t* r, const uint32_t* a, const uint32_t* b, std::size_t n) {
+    const uint32_t B = BigInt::BASE;
+    uint32_t c = 0;
+    std::size_t i = 0;
+    for (; i + CARRY_BLOCK <= n; i += CARRY_BLOCK) {
+        uint32_t t[CARRY_BLOCK + 1], full = 0;       // t[k + 1] is limb k's sum
+        t[0] = c ? B : 0;
+        for (std::size_t k = 0; k < CARRY_BLOCK; k++) t[k + 1] = a[i + k] + b[i + k];
+        for (std::size_t k = 0; k < CARRY_BLOCK; k++) {
+            const uint32_t s = t[k + 1], v = (s >= B ? s - B : s) + (t[k] >= B);
+            full |= v == B;
+            r[i + k] = v;
+        }
+        c = t[CARRY_BLOCK] >= B;
+        if (full) {
+            uint32_t on = 0;
+            for (std::size_t k = 0; k < CARRY_BLOCK; k++) {
+                const uint32_t v = r[i + k] + on;
+                on = v >= B;
+                r[i + k] = on ? v - B : v;
+            }
+            c += on;                                 // never both: a sum is under 2·BASE^n
+        }
+    }
+    for (; i < n; i++) {
+        const uint32_t t = a[i] + b[i] + c;
+        c = t >= B;
+        r[i] = c ? t - B : t;
+    }
+    return c;
+}
+
+// r[0, n) = a[0, n) - b[0, n); returns the borrow out. r may be a or b. The top
+// bit of a 32-bit difference is its borrow, for limbs are under 2^30.
+uint32_t diffLimbs(uint32_t* r, const uint32_t* a, const uint32_t* b, std::size_t n) {
+    const uint32_t B = BigInt::BASE;
+    uint32_t c = 0;
+    std::size_t i = 0;
+    for (; i + CARRY_BLOCK <= n; i += CARRY_BLOCK) {
+        uint32_t t[CARRY_BLOCK + 1], below = 0;
+        t[0] = c << 31;
+        for (std::size_t k = 0; k < CARRY_BLOCK; k++) t[k + 1] = a[i + k] - b[i + k];
+        for (std::size_t k = 0; k < CARRY_BLOCK; k++) {
+            const uint32_t s = t[k + 1], v = s + ((0u - (s >> 31)) & B) - (t[k] >> 31);
+            below |= v;
+            r[i + k] = v;
+        }
+        c = t[CARRY_BLOCK] >> 31;
+        if (below >> 31) {
+            uint32_t on = 0;
+            for (std::size_t k = 0; k < CARRY_BLOCK; k++) {
+                const uint32_t v = r[i + k] - on;
+                on = v >> 31;
+                r[i + k] = on ? v + B : v;
+            }
+            c += on;
+        }
+    }
+    for (; i < n; i++) {
+        const uint32_t s = b[i] + c;
+        c = a[i] < s;
+        r[i] = c ? a[i] + B - s : a[i] - s;
+    }
+    return c;
+}
+
+} // namespace
+
 BigInt BigInt::addMag(const BigInt& a, const BigInt& b) {
-    // Sized once, the shorter one's limbs added into the longer one's. Two
-    // limbs and a carry stay under 2·BASE, so the carry is a compare where it
-    // was a division and a growing push_back per limb: a Fibonacci step at
-    // 4,000 digits was most of rakudo#2844's remaining time.
+    // Sized once, the shorter one's limbs added into the longer one's
     const BigInt& lo = a.mag.size() >= b.mag.size() ? a : b;
     const BigInt& sh = &lo == &a ? b : a;
     const size_t n = lo.mag.size(), m = sh.mag.size();
     BigInt r;
-    r.mag.resize(n + 1);
+    r.mag.resizeRaw(n + 1);
     uint32_t* o = r.mag.data();
     const uint32_t* x = lo.mag.data();
-    const uint32_t* y = sh.mag.data();
-    uint32_t carry = 0;
-    size_t i = 0;
-    for (; i < m; i++) { const uint32_t c = x[i] + y[i] + carry; carry = c >= BASE; o[i] = carry ? c - BASE : c; }
-    for (; i < n; i++) { const uint32_t c = x[i] + carry; carry = c >= BASE; o[i] = carry ? c - BASE : c; }
+    uint32_t carry = sumLimbs(o, x, sh.mag.data(), m);
+    size_t i = m;
+    for (; carry && i < n; i++) { const uint32_t c = x[i] + 1; carry = c == BASE; o[i] = carry ? 0 : c; }
+    std::copy(x + i, x + n, o + i);
     o[n] = carry;
     r.sign = 1;
     r.trim();
@@ -128,13 +210,15 @@ BigInt BigInt::addMag(const BigInt& a, const BigInt& b) {
 }
 
 BigInt BigInt::subMag(const BigInt& a, const BigInt& b) { // assumes |a| >= |b|
+    const size_t n = a.mag.size(), m = b.mag.size();
     BigInt r;
-    int64_t borrow = 0;
-    for (size_t i = 0; i < a.mag.size(); i++) {
-        int64_t cur = (int64_t)a.mag[i] - borrow - (i < b.mag.size() ? b.mag[i] : 0);
-        if (cur < 0) { cur += BASE; borrow = 1; } else borrow = 0;
-        r.mag.push_back((uint32_t)cur);
-    }
+    r.mag.resizeRaw(n);
+    uint32_t* o = r.mag.data();
+    const uint32_t* x = a.mag.data();
+    uint32_t borrow = diffLimbs(o, x, b.mag.data(), m);
+    size_t i = m;
+    for (; borrow && i < n; i++) { borrow = x[i] == 0; o[i] = borrow ? BASE - 1 : x[i] - 1; }
+    std::copy(x + i, x + n, o + i);
     r.sign = 1;
     r.trim();
     return r;
@@ -142,17 +226,20 @@ BigInt BigInt::subMag(const BigInt& a, const BigInt& b) { // assumes |a| >= |b|
 
 BigInt BigInt::operator-() const { BigInt c = *this; c.sign = -c.sign; return c; }
 
-BigInt BigInt::operator+(const BigInt& o) const {
-    if (sign == 0) return o;
-    if (o.sign == 0) return *this;
-    if (sign == o.sign) { BigInt r = addMag(*this, o); r.sign = sign; r.trim(); return r; }
-    int m = cmpMag(*this, o);
-    if (m == 0) return BigInt();
-    if (m > 0) { BigInt r = subMag(*this, o); r.sign = sign; r.trim(); return r; }
-    BigInt r = subMag(o, *this); r.sign = o.sign; r.trim(); return r;
+// a + b, with b's sign read as `bSign`, so a difference copies nothing
+static BigInt addSigned(const BigInt& a, const BigInt& b, int bSign) {
+    if (a.sign == 0) { BigInt r = b; r.sign = bSign; return r; }
+    if (bSign == 0) return a;
+    BigInt r;
+    if (a.sign == bSign) { r = BigInt::addMag(a, b); r.sign = bSign; return r; }
+    const int m = BigInt::cmpMag(a, b);
+    if (m == 0) return r;
+    r = m > 0 ? BigInt::subMag(a, b) : BigInt::subMag(b, a);
+    r.sign = m > 0 ? a.sign : bSign;
+    return r;
 }
-
-BigInt BigInt::operator-(const BigInt& o) const { return *this + (-o); }
+BigInt BigInt::operator+(const BigInt& o) const { return addSigned(*this, o, o.sign); }
+BigInt BigInt::operator-(const BigInt& o) const { return addSigned(*this, o, -o.sign); }
 
 // The magnitude as a uint64. Only valid when fitsU64(), which is what the two
 // fast paths below check first; the intermediate never overflows because that
@@ -287,7 +374,7 @@ static BigInt mulLimb(const BigInt& a, uint32_t m) {
     BigInt r;
     if (m == 0 || a.sign == 0) return r;
     const std::size_t n = a.mag.size();
-    r.mag.resize(n + 1);
+    r.mag.resizeRaw(n + 1);
     mulRun(r.mag.data(), a.mag.data(), n, m);
     r.sign = a.sign;
     r.trim();
@@ -331,27 +418,9 @@ namespace {
 typedef std::vector<uint32_t> Limbs;
 const uint32_t LBASE = BigInt::BASE;
 
-// r[0, n) += a[0, n), base 1e9; returns the carry out
-uint32_t addLimbs(uint32_t* r, const uint32_t* a, std::size_t n) {
-    uint32_t c = 0;
-    for (std::size_t i = 0; i < n; i++) {
-        const uint32_t t = r[i] + a[i] + c;
-        c = t >= LBASE;
-        r[i] = c ? t - LBASE : t;
-    }
-    return c;
-}
-
-// r[0, n) -= a[0, n); returns the borrow out
-uint32_t subLimbs(uint32_t* r, const uint32_t* a, std::size_t n) {
-    uint32_t b = 0;
-    for (std::size_t i = 0; i < n; i++) {
-        const uint32_t s = a[i] + b;
-        b = r[i] < s;
-        r[i] = b ? r[i] + LBASE - s : r[i] - s;
-    }
-    return b;
-}
+// r[0, n) += a[0, n) and r[0, n) -= a[0, n): the carry or the borrow out
+inline uint32_t addLimbs(uint32_t* r, const uint32_t* a, std::size_t n) { return sumLimbs(r, r, a, n); }
+inline uint32_t subLimbs(uint32_t* r, const uint32_t* a, std::size_t n) { return diffLimbs(r, r, a, n); }
 
 // a carry of 0 or 1 added at r[0] and carried up through r[0, n); returns
 // what carries out
@@ -676,7 +745,7 @@ BigInt BigInt::operator*(const BigInt& o) const {
     if (o.mag.size() == 1) { BigInt r = mulLimb(*this, o.mag[0]); if (r.sign) r.sign = sign * o.sign; return r; }
     if (mag.size() == 1)   { BigInt r = mulLimb(o, mag[0]);       if (r.sign) r.sign = sign * o.sign; return r; }
     BigInt r;
-    r.mag.resize(mag.size() + o.mag.size());
+    r.mag.resizeRaw(mag.size() + o.mag.size());
     mulMag(r.mag.data(), mag.data(), mag.size(), o.mag.data(), o.mag.size());
     r.sign = sign * o.sign;
     r.trim();
@@ -855,87 +924,199 @@ BigInt BigInt::rangeProduct(unsigned long long lo, unsigned long long hi) {
     return rangeProductPar(lo, hi);
 }
 
+// ---------------------------------------------------------------------------
+// Division past 128 bits.
+//
+// Long division works out one limb of the quotient at a time and subtracts that
+// limb times the whole divisor, a limb-by-limb pass each time. Splitting it
+// turns nearly all of those passes into a few large products (Burnikel and
+// Ziegler): half of the quotient comes from the top of the dividend and the top
+// half of the divisor alone, and what the rest of the divisor owes is one
+// product, subtracted at once. The halves split in turn, down to
+// DIVIDE_LIMBS_MIN limbs.
+//
+// So a division costs what its products do, and they are mulMag's: columns
+// that vectorise, then Karatsuba, then the transform. Halving also beat
+// Newton's iteration for the reciprocal at every length measured, 2,000 to
+// 128,000 digits; the table is in docs/dev/plans/NUMERIC-KERNELS-PLAN.md.
+//
+// Everywhere below, v is the divisor scaled so that its top limb is at least
+// BASE/2. That is what bounds an estimate made from the top limbs alone to two
+// too many.
+// ---------------------------------------------------------------------------
+namespace {
+
+// 8 to 16 measured alike from 100 to 64,000 digits, 24 and up were slower
+const std::size_t DIVIDE_LIMBS_MIN = 12;
+
+// q[0, n) = a[0, n) / d for one limb d; returns the remainder. q may be a.
+uint32_t divideByLimb(uint32_t* q, const uint32_t* a, std::size_t n, uint32_t d) {
+    uint64_t r = 0;
+    for (std::size_t i = n; i-- > 0;) {
+        const uint64_t t = r * LBASE + a[i], h = t / d;
+        q[i] = (uint32_t)h;
+        r = t - h * d;
+    }
+    return (uint32_t)r;
+}
+
+// u[0, n + qn) divided by v[0, n): q[0, qn) is the quotient and u[0, n) the
+// remainder; u[n, n + qn) ends as zeros. Needs n >= 2 and u[qn, qn + n) < v, so that the
+// quotient fits. Knuth's algorithm D; tmp is n + 1 limbs.
+void divideSchool(uint32_t* q, uint32_t* u, const uint32_t* v, std::size_t n, std::size_t qn, uint32_t* tmp) {
+    const uint64_t v1 = v[n - 1], v2 = v[n - 2];
+    for (std::size_t j = qn; j-- > 0;) {
+        uint32_t* const w = u + j;
+        const uint64_t top = (uint64_t)w[n] * LBASE + w[n - 1];
+        uint64_t h = top / v1, left = top - h * v1;
+        while (h >= LBASE || h * v2 > left * LBASE + w[n - 2]) {
+            h--;
+            left += v1;
+            if (left >= LBASE) break;
+        }
+        uint64_t owed = 0;                           // w -= h·v
+        if (n < 32) {
+            for (std::size_t i = 0; i < n; i++) {
+                const uint64_t p = h * v[i] + owed;
+                owed = p / LBASE;
+                const uint32_t d = (uint32_t)(p - owed * LBASE), x = w[i];
+                const bool under = x < d;
+                w[i] = under ? x + LBASE - d : x - d;
+                owed += under;
+            }
+        }
+        else {                                       // (long enough for mulRun's chains)
+            mulRun(tmp, v, n, (uint32_t)h);
+            owed = (uint64_t)tmp[n] + diffLimbs(w, w, tmp, n);
+        }
+        if (w[n] < owed) {                           // one too many: add v back
+            h--;
+            addLimbs(w, v, n);
+        }
+        w[n] = 0;
+        q[j] = (uint32_t)h;
+    }
+}
+
+// The same for any qn <= n, by halves. tmp is n + 1 limbs.
+void divideLimbs(uint32_t* q, uint32_t* u, const uint32_t* v, std::size_t n, std::size_t qn, uint32_t* tmp) {
+    if (n <= DIVIDE_LIMBS_MIN || qn <= 2) { divideSchool(q, u, v, n, qn, tmp); return; }
+    if (qn == n) {
+        const std::size_t l = n / 2;
+        divideLimbs(q + l, u + l, v, n, n - l, tmp);
+        divideLimbs(q, u, v, n, l, tmp);
+        return;
+    }
+    // A quotient shorter than the divisor: from the top qn limbs of v alone,
+    // then less what the other k limbs of v owe
+    const std::size_t k = n - qn;
+    const uint32_t* const vtop = v + k;
+    int64_t over = 0;                                // what u[0, n) stands for past its n limbs
+    if (std::equal(vtop, vtop + qn, u + n)) {        // the quotient would be BASE^qn: one less
+        std::fill(q, q + qn, LBASE - 1);
+        std::fill(u + n, u + n + qn, 0u);
+        over = addLimbs(u + k, vtop, qn);
+    }
+    else divideLimbs(q, u + k, vtop, qn, qn, tmp);
+    mulMag(tmp, q, qn, v, k);
+    over -= subLimbs(u, tmp, n);
+    while (over < 0) {                               // twice at most
+        for (std::size_t i = 0; q[i]-- == 0; i++) q[i] = LBASE - 1;
+        over += addLimbs(u, v, n);
+    }
+}
+
+} // namespace
+
 // truncated division: q = trunc(a/b), r = a - q*b (sign of a)
 void BigInt::divmod(const BigInt& a, const BigInt& b, BigInt& q, BigInt& r) {
-    q = BigInt(); r = BigInt();
-    if (b.sign == 0) return; // div by zero -> 0,0 (caller guards)
-    if (cmpMag(a, b) < 0) { r = a; return; }
-    // Fast path: one hardware divide instead of the base-1e9 long division
-    // below. (That loop was a per-limb BINARY SEARCH costing ~30 BigInt
-    // multiplications when these numbers were taken; it is Knuth's algorithm D
-    // now — see the comment there — so the ratio below is better than stated.)
-    // Measured on values that fit in 64 bits, divmod was 2.1 us and gcd — which
-    // is Euclid over divmod — was 15.8 us, so every Rat construction (gcd plus
-    // two divmods, i.e. every decimal literal and every p/q in Raku) cost ~10 us
-    // before this. Almost every Rat in real code is small.
+    if (b.sign == 0) { q = BigInt(); r = BigInt(); return; }   // (the caller guards)
+    if (cmpMag(a, b) < 0) {
+        BigInt rem = a;
+        q = BigInt();
+        r = std::move(rem);
+        return;
+    }
+    // One hardware divide when both fit 64 bits. Almost every Rat in real code
+    // is small, and making one takes a gcd and two of these.
     if (a.fitsU64() && b.fitsU64()) {
         unsigned long long am = magU64(a), bm = magU64(b);
-        q = fromMagU64(am / bm, a.sign * b.sign);
-        r = fromMagU64(am % bm, a.sign);
+        const int sa = a.sign, sq = a.sign * b.sign;
+        q = fromMagU64(am / bm, sq);
+        r = fromMagU64(am % bm, sa);
         return;
     }
 #if defined(__SIZEOF_INT128__)
     // …and one 128-bit divide for the next band up. `($x * $x + $c) % $n` with a
-    // ~1e17 modulus lands here on every Pollard-rho step: the dividend is ~1e34,
-    // so it misses the u64 path and used to run algorithm D, which allocates a
-    // BigInt per quotient limb. Two hardware divides instead.
+    // ~1e17 modulus lands here on every Pollard-rho step: the dividend is ~1e34.
     if (a.fitsU128() && b.fitsU128()) {
         unsigned __int128 am = magU128(a), bm = magU128(b);
-        q = fromMagU128(am / bm, a.sign * b.sign);
-        r = fromMagU128(am % bm, a.sign);
+        const int sa = a.sign, sq = a.sign * b.sign;
+        q = fromMagU128(am / bm, sq);
+        r = fromMagU128(am % bm, sa);
         return;
     }
 #endif
-    // Long division on magnitudes, base 1e9 — Knuth's algorithm D. The quotient
-    // limb is ESTIMATED from the leading limbs and then corrected, instead of
-    // binary-searched: the search cost ~30 full BigInt multiplications per limb,
-    // which made gcd (Euclid over divmod, and every Rat construction calls it)
-    // 865ms on a 1437-digit/812-digit pair where Rakudo takes 3ms. That was not
-    // a corner: Math::NumberTheory's FatRat digit expansions reduce Rats with
-    // ~600-digit parts on every step, and the file simply never finished.
-    //
-    // Normalizing by `f` so the divisor's top limb is at least BASE/2 is what
-    // bounds the estimate's error to 2 — without it a small leading limb can
-    // make the estimate wrong by a factor of BASE.
-    BigInt babs = b.abs(), aabs = a.abs();
-    uint32_t f = (uint32_t)((uint64_t)BASE / ((uint64_t)babs.mag.back() + 1));
-    if (f > 1) { aabs = aabs * BigInt((long long)f); babs = babs * BigInt((long long)f); }
-    const size_t n = babs.mag.size();
-    const uint64_t vtop = babs.mag[n - 1];
-    BigInt cur;          // running remainder (magnitude, positive)
-    q.mag.assign(aabs.mag.size(), 0);
-    for (int i = (int)aabs.mag.size() - 1; i >= 0; i--) {
-        // cur = cur*BASE + aabs.mag[i]
-        cur.mag.insert(cur.mag.begin(), aabs.mag[i]);
-        cur.sign = 1; cur.trim();
-        uint32_t x = 0;
-        if (cmpMag(cur, babs) >= 0) {
-            // cur < babs*BASE here, so it is at most one limb longer than babs
-            size_t m = cur.mag.size();
-            uint64_t top = cur.mag[m - 1];
-            if (m > n) top = top * (uint64_t)BASE + cur.mag[m - 2];
-            uint64_t est = top / vtop;
-            if (est > (uint64_t)BASE - 1) est = (uint64_t)BASE - 1;
-            x = (uint32_t)est;
-            BigInt t = babs * BigInt((long long)x);
-            while (x > 0 && cmpMag(t, cur) > 0) { x--; t = subMag(t, babs); }   // at most 2
-            for (;;) { BigInt t2 = t + babs; if (cmpMag(t2, cur) > 0) break; x++; t = t2; }
-            cur = subMag(cur, t);
-        }
-        q.mag[i] = x;
+    const std::size_t m = a.mag.size(), n = b.mag.size();
+    BigInt quot, rem;                                // (q and r may be a and b)
+    if (n == 1) {
+        quot.mag.resizeRaw(m);
+        rem.mag.push_back(divideByLimb(quot.mag.data(), a.mag.data(), m, b.mag[0]));
     }
-    q.sign = a.sign * b.sign;
-    q.trim();
-    if (f > 1) { // undo the normalization on the remainder (f divides it exactly)
-        uint64_t carry = 0;
-        for (int i = (int)cur.mag.size() - 1; i >= 0; i--) {
-            uint64_t v = carry * (uint64_t)BASE + cur.mag[i];
-            cur.mag[i] = (uint32_t)(v / f);
-            carry = v % f;
+    else {
+        // The scaled dividend, the scaled divisor and the products, in one
+        // piece: on the stack for the lengths a Rat's parts mostly have
+        const std::size_t need = (m + 1) + (n + 1) + (n + 1), qn = m + 1 - n;
+        uint32_t small[128];
+        std::unique_ptr<uint32_t[]> large;
+        if (need > 128) large.reset(new uint32_t[need]);
+        uint32_t* const u = large ? large.get() : small;
+        uint32_t* const v = u + m + 1;
+        uint32_t* const tmp = v + n + 1;
+        const uint32_t f = (uint32_t)((uint64_t)BASE / ((uint64_t)b.mag.back() + 1));
+        mulRun(u, a.mag.data(), m, f);
+        mulRun(v, b.mag.data(), n, f);
+        quot.mag.resizeRaw(qn);
+        // From the top, as many limbs of quotient at a time as the divisor has;
+        // the odd ones first
+        std::size_t at = qn, k = qn % n ? qn % n : n;
+        for (; at; k = n) {
+            at -= k;
+            divideLimbs(quot.mag.data() + at, u + at, v, n, k, tmp);
         }
-        cur.sign = 1; cur.trim();
+        rem.mag.resizeRaw(n);
+        divideByLimb(rem.mag.data(), u, n, f);       // the scale divides it exactly
     }
-    r = cur; r.sign = (cur.mag.empty() ? 0 : a.sign); r.trim();
+    quot.sign = a.sign * b.sign;
+    rem.sign = a.sign;
+    quot.trim();
+    rem.trim();
+    q = std::move(quot);
+    r = std::move(rem);
+}
+
+// A quotient of qn limbs is decided, nearly always, by the first qn + 2 limbs of
+// the divisor and the dividend's down to the same place: call them v and u, and
+// u = q·v + r. What was dropped can only lower a/b as far as u/(v + 1), which
+// still has the quotient q when r >= q, and can never raise it to q + 1. An
+// exact division is the case that has to go the long way.
+BigInt BigInt::quotient(const BigInt& a, const BigInt& b) {
+    BigInt q, r;
+    const std::size_t m = a.mag.size(), n = b.mag.size(), keep = m + 1 - n + 2;
+    if (m >= n && n >= 16 && keep + 8 <= n) {
+        const std::size_t drop = n - keep;
+        BigInt u, v;
+        u.mag.assignFrom(a.mag.data() + drop, m - drop);
+        v.mag.assignFrom(b.mag.data() + drop, keep);
+        u.sign = v.sign = 1;
+        divmod(u, v, q, r);
+        if (cmpMag(r, q) >= 0) {
+            if (q.sign) q.sign = a.sign * b.sign;
+            return q;
+        }
+    }
+    divmod(a, b, q, r);
+    return q;
 }
 
 BigInt BigInt::pow(long long e) const {

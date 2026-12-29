@@ -13127,6 +13127,15 @@ static inline bool bareRatValue(const Value& v) {
     // (its parts are its PK::Rat body, and a bare Rat has no cold block at all)
     return !v.fatRat();
 }
+// The same of an Int past a machine word: a cold block with its magnitude and
+// nothing else in it.
+static inline bool bareBigValue(const Value& v) {
+    if (v.t != VT::Int || !v.x_ || !v.x_->big || v.natBits() || v.pk_ != PK::None || !v.hashKind.empty() ||
+        v.readonly || v.itemized || v.isList || v.immutableBind || v.pairValRO || v.namedArg)
+        return false;
+    const ValueExt& x = *v.x_;
+    return x.enumName.empty() && x.enumType.empty() && !x.pairKey && !x.seqTok && !x.view.src && !x.cont;
+}
 
 // The operators that hand back their right side's value untouched once they
 // evaluate it — the steps ctlOnStmtPath may take down an expression.
@@ -13362,9 +13371,9 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                     // op= arm below is what the long path reaches anyway (its extra
                     // machinery is Proxy stores, `is rw` links and infix overloads,
                     // none of which a plain Int has), and the two shapes the arm
-                    // does care about are excluded by name. Plain `=` keeps the
-                    // strict test: it overwrites the box wholesale and has never
-                    // needed to look inside it.
+                    // does care about are excluded by name. Plain `=` overwrites
+                    // the box wholesale, so it asks that the magnitude be all there
+                    // is in it (bareBigValue).
                     // …and a Rat keeps its numerator and denominator there, with
                     // the same argument: `$t += $r` over Rats is an accumulator
                     // too, and the op= arm's applyArith is where the long path
@@ -13379,7 +13388,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                                   (sv >= 2 && slot->t == VT::Rat && slot->enumName().empty() &&
                                    slot->natBits() == 0 && !slot->ext() && !slot->shape() &&
                                    slot->ofType().empty() && !slot->elemDefault() && !slot->hasPairKey()) ||
-                                  (sv == 1 && bareRatValue(*slot));
+                                  (sv == 1 && (bareRatValue(*slot) || bareBigValue(*slot)));
                     // …and an op= whose operator a user multi may take over core
                     // operands (`multi infix:<+>(Int, Int $b where * > 100)`)
                     // leaves the lane: the long path asks userInfixOverCore
@@ -17730,22 +17739,21 @@ static BigInt bigBitwise(const BigInt& a, const BigInt& b, char which) {
 
 // `+>` past the 128-bit window: floor(x / 2**sh), the arithmetic shift.
 //
-// Long division by 2**sh costs about (n - m)·m for n limbs of x and m of the
-// divisor, so a shift by half the bits was quadratic: 2.3 s at a million
-// bits. Through binary it is two subquadratic conversions and a word shift,
-// 43 ms there, but those cost the same whatever the count, where division by
-// a one- or two-limb power is a single pass: 1.8 ms against 76 for `+> 1` on
-// a million bits. Division wins while m < n/2 and (n - m + 1)·m < 0.3·n^1.585,
-// which every measured case from ten thousand to a million bits agreed with.
+// As a division, or through binary with a word shift between the two
+// conversions. The conversions cost the same whatever the count; division
+// follows the shorter of quotient and divisor, and from 80 limbs (2,400 bits)
+// it won at every count measured, by up to five times. Below that the two are
+// within half a microsecond, and division has the small counts.
 static BigInt bigShiftRight(const BigInt& x, long long sh) {
     const double n = (double)x.mag.size(), m = (double)sh / 29.897352853986263 + 1;
     if ((double)sh >= 29.897352853986263 * n)        // n limbs are under 2**(29.9·n)
         return x.sign < 0 ? BigInt(-1) : BigInt(0);
-    if (m < n / 2 && (n - m + 1) * m < 0.3 * std::pow(n, 1.585)) {
+    if (n >= 80 || m < n / 4) {
+        const BigInt p = BigInt(1LL << 62).pow(sh / 62) * BigInt(1LL << sh % 62);   // 2**sh
+        if (x.sign >= 0) return BigInt::quotient(x, p);
         BigInt q, rem;
-        BigInt::divmod(x, BigInt(2).pow(sh), q, rem);
-        if (x.sign < 0 && !rem.isZero()) q = q - BigInt(1);   // floor
-        return q;
+        BigInt::divmod(x, p, q, rem);
+        return rem.isZero() ? q : q - BigInt(1);     // floor
     }
     const std::vector<uint64_t> w = x.toBinary();
     const size_t ws = (size_t)(sh / 64);
@@ -19418,6 +19426,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
             const BigInt& a = l.toBigRef(ta);
             const BigInt& b = r.toBigRef(tb);
             if (b.isZero()) return divZeroResult(l, op);
+            if (a.sign == b.sign && opEq(op, "div")) return Value::bigint(BigInt::quotient(a, b));
             BigInt q, rem; BigInt::divmod(a, b, q, rem);
             // Raku `div` floors (rounds toward -∞); BigInt::divmod truncates toward
             // zero, so adjust when the remainder is nonzero and the signs differ.
@@ -22720,7 +22729,7 @@ bool Interpreter::declLaneRhs(Expr* e, Value& out) {
             if (!p) p = cur->find(ve->name);
             if (!p) return false;
             SlotStripe rs(*this, p, RaceAcc::Read);
-            if (p->isCell() || p->natBits() || !p->hashKind.empty() || p->x_ || p->pk_ != PK::None ||
+            if (p->isCell() || p->natBits() || !p->hashKind.empty() || (p->x_ && !bareBigValue(*p)) || p->pk_ != PK::None ||
                 !p->enumName().empty() || !p->enumType().empty() || p->isList || p->itemized)
                 return false;
             if (p->t != VT::Int && p->t != VT::Num && p->t != VT::Str && p->t != VT::Bool) return false;
@@ -22750,9 +22759,20 @@ bool Interpreter::declLaneRhs(Expr* e, Value& out) {
                 if (p->t == VT::Num) { o.f = TN_NUM; o.n = p->n; return true; }
                 return false;
             };
+            // …or a sum, difference or product with an Int past a machine word in it
+            auto wide = [&](Expr* x, bool isLit) -> const Value* {
+                const Value* p = isLit ? static_cast<const Value*>(b->litVal.get()) : padPtrIn(static_cast<VarExpr*>(x), cur);
+                return p && p->t == VT::Int && !p->natBits() && (p->x_ ? bareBigValue(*p) : p->hashKind.empty()) ? p : nullptr;
+            };
             TNum l, r;
-            if (!leaf(b->lhs.get(), b->fastShape == 2, l) || !leaf(b->rhs.get(), b->fastShape == 1, r))
-                return false;
+            if (!leaf(b->lhs.get(), b->fastShape == 2, l) || !leaf(b->rhs.get(), b->fastShape == 1, r)) {
+                if (b->op.size() != 1 || !std::strchr("+-*", b->op[0])) return false;
+                const Value* const lp = wide(b->lhs.get(), b->fastShape == 2);
+                const Value* const rp = lp ? wide(b->rhs.get(), b->fastShape == 1) : nullptr;
+                if (!rp) return false;
+                out = applyArith(b->op, *lp, *rp);
+                return true;
+            }
             if (typedOpArith(b->op)) {
                 TNum o;
                 if (!typedArith(b->op[0], l, r, b->lhs.get(), b->rhs.get(), o)) return false;

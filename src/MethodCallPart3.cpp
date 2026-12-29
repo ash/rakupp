@@ -1248,9 +1248,7 @@ static Value polymodOf(Interpreter& I, const Value& inv, const ValueList& args) 
         // A bigint invocant divides in BigInt: `inv.toInt()` saturates, so
         // `0xFFFF_FFFF_FFFF_FFFF.polymod(256 xx 7)` answered a leading 0x7F
         // instead of 0xFF — which is how SHA-512 lost its top byte on the way
-        // out of the digest. (The lazy-divisor branch below still works in
-        // long long; a bigint there wants the same treatment when something
-        // needs it.)
+        // out of the digest.
         if (inv.big()) {
             BigInt bn = *inv.big();
             auto emit = [&](const BigInt& v) {
@@ -1283,9 +1281,10 @@ static Value polymodOf(Interpreter& I, const Value& inv, const ValueList& args) 
                                 "Attempt to divide " + std::to_string(n) +
                                 " by zero using polymod"};
             if (d.toNum() <= 1) break;
-            long long dv = d.toInt();
-            out.arr()->push_back(Value::integer(n % dv));
-            n /= dv;
+            const long long dv = d.toInt();
+            const bool past = d.big() != nullptr;    // a divisor past an int64 leaves all of n
+            out.arr()->push_back(Value::integer(past ? n : n % dv));
+            n = past ? 0 : n / dv;
         }
         out.arr()->push_back(Value::integer(n)); // trailing remainder
         return out;
@@ -1295,12 +1294,12 @@ static Value polymodOf(Interpreter& I, const Value& inv, const ValueList& args) 
     std::shared_ptr<LazySeqState> st;
     if (tail.t == VT::Array && tail.arr()) { tcache = *tail.arr(); st = std::static_pointer_cast<LazySeqState>(tail.ext()); }
     long long rnext = tail.t == VT::Range ? tail.rFrom() + (tail.rExFrom() ? 1 : 0) : 0;
-    auto next = [&](long long& d) -> bool {
-        if (fi < fin.size()) { d = fin[fi++].toInt(); return true; }
-        if (tail.t == VT::Range) { d = rnext++; return true; }
+    auto next = [&](Value& d) -> bool {
+        if (fi < fin.size()) { d = fin[fi++]; return true; }
+        if (tail.t == VT::Range) { d = Value::integer(rnext++); return true; }
         if (st) {
             while (ti >= tcache.size()) if (!st->appendNext(tcache)) return false;
-            d = tcache[ti++].toInt();
+            d = tcache[ti++];
             return true;
         }
         return false;
@@ -1311,24 +1310,28 @@ static Value polymodOf(Interpreter& I, const Value& inv, const ValueList& args) 
     if (inv.big()) {
         BigInt bn = *inv.big();
         while (!bn.isZero()) {
-            long long d;
-            if (!next(d) || d == 1) {
+            Value dv;
+            const bool more = next(dv);
+            const BigInt d = !more ? BigInt(1) : dv.big() ? *dv.big() : BigInt(dv.toInt());   // (past an int64 too)
+            if (d.fitsLL() && d.toLL() == 1) {
                 out.arr()->push_back(bn.fitsLL() ? Value::integer(bn.toLL()) : Value::bigint(bn));
                 break;
             }
-            if (d == 0)
+            if (d.isZero())
                 throw RakuError{Value::typeObj("X::Numeric::DivideByZero"),
                                 "Attempt to divide " + bn.toString() + " by zero using polymod"};
             BigInt q, r;
-            BigInt::divmod(bn, BigInt(d), q, r);
+            BigInt::divmod(bn, d, q, r);
             out.arr()->push_back(r.fitsLL() ? Value::integer(r.toLL()) : Value::bigint(r));
             bn = q;
         }
         return out;
     }
     while (n != 0) {
-        long long d;
-        if (!next(d) || d == 1) { out.arr()->push_back(Value::integer(n)); break; }
+        Value dv;
+        const bool more = next(dv);
+        const long long d = more ? dv.toInt() : 1;
+        if (d == 1 || (dv.big() && dv.big()->sign > 0)) { out.arr()->push_back(Value::integer(n)); break; }   // (n is all that is left)
         if (d == 0)   // (it ended the list and dropped what was left)
             throw RakuError{Value::typeObj("X::Numeric::DivideByZero"),
                             "Attempt to divide " + std::to_string(n) + " by zero using polymod"};
@@ -1733,34 +1736,40 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
 
         long long cap; bool pad;
         if (want >= 0)      { cap = want;    pad = true;  }
-        else if (whatever)  { cap = 100000;  pad = false; }
-        else if (inv.t == VT::Num) {
+        else if (inv.t == VT::Num) {          // (`*` is no count either)
             cap = (long long)std::floor(8.0 / std::log10((double)b)); pad = false;
-        } else if (inv.t == VT::Rat) {
-            long long k = 0; rakupp::BigInt p(1);
-            while (rakupp::BigInt::cmpMag(p, den) <= 0 && k < 100000) { p = p * rakupp::BigInt(b); k++; }
-            cap = std::max(6LL, k); pad = false;
+        }
+        else if (whatever)  { cap = 100000;  pad = false; }
+        else if (inv.t == VT::Rat) {
+            // Rakudo's count: six places for a denominator under b**6, and from
+            // there one more than its logarithm rounded up
+            const std::string dd = magnitudeDigits(den, (unsigned)b);
+            const bool power = dd[0] == '1' && dd.find_first_not_of('0', 1) == std::string::npos;
+            cap = dd.size() <= 6 ? 6 : (long long)dd.size() + !power; pad = false;
         } else { cap = 0; pad = true; }
 
         static const char* BD = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        const rakupp::BigInt B(b);
         rakupp::BigInt ip, rem;
         rakupp::BigInt::divmod(num, den, ip, rem);
         std::string frac;
-        frac.reserve((size_t)std::min(cap, 4096LL));
-        for (long long i = 0; i < cap; i++) {
-            if (rem.isZero()) { if (!pad) break; frac += '0'; continue; }
-            // divmod must not be handed `rem` as both dividend and remainder:
-            // it writes the output before it has finished reading the input.
-            rakupp::BigInt scaled = rem * B, d, next;
-            rakupp::BigInt::divmod(scaled, den, d, next);
-            rem = next;
-            frac += BD[d.fitsLL() ? (size_t)d.toLL() : 0];
+        bool up;                               // what is left over rounds the last digit up
+        if (inv.t == VT::Num && want < 0) {
+            // With no count asked for, Rakudo steps through the double itself and
+            // stops when nothing is left: 0.1e0 is 0.1, and 1e-10 0.00000000.
+            double whole, f = std::modf(std::fabs(inv.n), &whole);
+            for (long long k = 0; k < cap && f != 0; k++) {
+                f = std::modf(f * (double)b, &whole);
+                frac += BD[(int)whole];
+            }
+            up = 2 * f >= 1;
+        } else {
+            frac = fractionDigits(rem, den, (unsigned)b, cap, pad);
+            up = rakupp::BigInt::cmpMag(rem + rem, den) >= 0;
         }
         // What is left over is at least half a digit when 2*rem >= den: round
         // the last digit up and let the carry run into the integer part
         // (`(98/99).base(10, 0)` is "1", not "0").
-        if (rakupp::BigInt::cmpMag(rem + rem, den) >= 0) {
+        if (up) {
             size_t k = frac.size(); bool carry = true;
             while (carry && k-- > 0) {
                 const char* at = std::strchr(BD, frac[k]);
@@ -1770,9 +1779,15 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             }
             if (carry) ip = ip + rakupp::BigInt(1);
         }
+        // (a Rat's zeros at the end stay only when a count was asked for)
+        if (!pad && inv.t == VT::Rat) while (!frac.empty() && frac.back() == '0') frac.pop_back();
         const std::string istr = magnitudeDigits(ip, (unsigned)b);
         std::string out = frac.empty() ? istr : istr + "." + frac;
-        return Value::str(neg && out.find_first_not_of("0.") != std::string::npos ? "-" + out : out);
+        // A small negative number keeps its sign when only zeros are left of it,
+        // except as a Rat rounded to no places, which is an Int by then.
+        const bool sign = neg && (out.find_first_not_of("0.") != std::string::npos ||
+                                  (!num.isZero() && (want != 0 || inv.t == VT::Num)));
+        return Value::str(sign ? "-" + out : out);
     }
     if (m == "polymod" && (inv.t == VT::Int || inv.t == VT::Bool || inv.t == VT::Num || inv.t == VT::Rat))
         return polymodOf(*this, inv, args);   // successive divmod by each divisor

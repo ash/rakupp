@@ -1,0 +1,67 @@
+# Division went a limb at a time and digits were read one by one; division works
+# by halves now, and digits split at a power of the base.
+# Class: a big integer divided, shifted or written out is exact whatever the
+# lengths and signs, through every operator and method that divides.
+=== every-operator
+my ($a, $b) = 7**400 + 5, 3**310; for ($a, $b), (-$a, $b), ($a, -$b), (-$a, -$b) -> ($x, $y) { my ($q, $r) = $x div $y, $x mod $y; print $q * $y + $r == $x, " ", $r.sign, " ", $x % $y == $r, " ", $x %% $y, " ", ($x / $y).floor == $q, " ", ($x / $y).ceiling - $q, " ", ($x / $y).truncate - $q, " " }; say ""
+=== exact
+my $b = 3**310; my $a = $b * 7**100; say ($a div $b == 7**100, (-$a) div $b == -(7**100), $a %% $b, ($a - 1) div $b == 7**100 - 1, (1 - $a) div $b == -(7**100) , ($a + 1) mod $b, ($a - 1) mod $b == $b - 1).join(" ")
+=== short-quotient
+my $b = 10**400 + 3; say (^12).map({ ($b * $_ + $b - 1) div $b }).join(" "), " ", (1..12).map({ ($b * $_ - 1) div $b }).join(" "), " ", (1..5).map({ ($b * -$_ - 1) div $b }).join(" ")
+=== quotient-of-nines
+my $b = 5 * 10**300 + 7**90; say (($b * 10**90 - 1) div $b, ($b * 10**90 - $b) div $b, ($b * 10**90) div $b).map({ .chars, .comb.sum }).join(" ")
+=== carries-that-run-on
+my $n = 10**700; say ($n - 1).comb.sum, " ", ($n - 1 + 1 == $n), " ", (($n - 1) + ($n - 1)).comb.sum, " ", ($n - 10**9).comb.sum, " ", ((10**1400 - 1) - ($n - 1)).comb.sum, " ", (1 - $n).comb.grep(/\d/).sum
+=== assigned
+my $a = 2**70; my $b = $a; $b = $b + 1; my $c = $a + $b; my $d = $c - $a; $a = 5; $c = $a; my Int $e = $d; $e = $d + $e; $d = "x"; say ($a, $b, $c, $d, $e).join(" ")
+=== assigned-in-a-loop
+my $x = 0; my $y = 1; for ^400 { my $t = $x + $y; $x = $y; $y = $t }; my $k = $y; $k = 3; $k = $k + 1; say $x, " ", $k, " ", ($y - $x).WHAT.raku
+=== small-again
+my $a = 2**64; my $b = 2**64 - 1; my $c = $a - $b; $a = $c; $a = $a + 1; my $d = $a * $a; say $a, " ", $c, " ", $d, " ", $a.WHAT.raku, " ", ($a, $c, $d).raku
+=== an-enum-or-a-mixin-is-kept
+enum E (Big => 2**70); my $e = Big; my $f = $e; my $g = $f + 1; my $h = 2**70 but "tagged"; my $i = $h; say $f.raku, " ", $g, " ", $i, " ", $i + 1
+=== a-user-operator
+{ my multi sub infix:<+>(Int $a, Int $b where * > 2**65) { "mine" }; my $x = 2**70; my $y = 3; my $s = $y + $x; my $t = $x + $y; say $s, " ", $t }
+=== shifts
+my $n = 3**2000; say (1, 40, 61, 62, 63, 124, 700, 1500, 2399, 2400, 3160, 3169, 3170, 9999).map({ my $q = $n +> $_; my $m = -$n +> $_; ($q == $n div 2**$_, $m == -$n div 2**$_, $m + $q).join(",") }).join(" ")
+=== every-base-there-and-back
+my $n = 7**900 + 5; say (2..36).grep({ $n.base($_).parse-base($_) != $n || -$n != "-{$n.base($_)}".parse-base($_) }).elems, " ", $n.base(7).chars, " ", (7**900).base(7).comb.unique.sort.join, " ", (7**900 - 1).base(7).comb.unique.join
+=== by-every-spelling
+my $h = "1" ~ "0f" x 300; my $n = $h.parse-base(16); say ($n == :16($h), $n == "0x$h".Int, $n == ":16<$h>".Int, $n == +"0x$h", $n == EVAL("0x$h"), $n == EVAL(":16<$h>"), $n.base(16).lc eq $h, sprintf("%x", $n) eq $h).join(" ")
+=== underscores-and-points
+say ("1_0".parse-base(16), "zz.z".parse-base(36), "-1.1".parse-base(3), "0.10".parse-base(2), "00012".parse-base(5), :16("ff.8"), :2("1_0.0_1"), "0x1.8".Numeric).join(" ")
+=== parse-base-with-a-long-fraction
+say ("1" x 200 ~ "." ~ "1" x 100).parse-base(2).raku, " ", ("3." ~ "6" x 30).parse-base(10).^name
+=== a-long-radix-literal
+say (:16<ffffffffffffffff.8>, :2<1111111111111111111111111111111111111111111111111111111111111111111111.1>, :16<FFFF_FFFF_FFFF_FFFF_F>, :36<zzzzzzzzzzzzzzzzzzzz>, :16<dead_beef_dead_beef_00*16**8>, :16<ffffffffffffffff.8*2**3>, :16<8000000000000000>, :16<7fffffffffffffff>, :3<0.1>, :2<1.1*10**10>).map(*.raku).join(" ")
+=== not-digits
+for { "12z".parse-base(10) }, { "1__0".parse-base(10) }, { "".parse-base(10) }, { "1.".parse-base(10) }, { :16("xyz") }, { :10("") } -> &c { my $r = try c(); print $! ?? $!.^name !! $r.defined ?? $r !! $r.exception.^name, " " }; say ""
+=== a-base-in-the-string
+for ":2<101>", ":36<z>", ":37<1>", ":40<11>", ":1<0>", ":99999999999<11>" -> $s { my $r = try :10($s); print $! ?? $!.^name !! $r, " " }; say ""
+=== fraction-digits
+my $f = FatRat.new(1, 3**60); say $f.base(10, 80), " ", $f.base(3, 60), " ", $f.base(3, 59), " ", (-$f).base(2, 5), " ", FatRat.new(2, 3).base(10, 0), " ", (1/8).base(10, 40), " ", (1/8).base(10, 3), " ", (1/8).base(10, 2), " ", (999/1000).base(10, 2)
+=== fraction-digits-by-default
+say ((1/3).base(10), (1/7).base(2), (355/113).base(16), (1/1024).base(2), (1/1024).base(10), (22/7).base(36), FatRat.new(1, 7**30).base(7), (1/3).base(3), (2**62 / 3**39).base(10)).join(" ")
+=== the-default-count-of-digits
+for 63, 64, 65, 99999, 100000, 100001, 999999, 1000000, 1000001, 3**39, 10**18 -> $d { print (1/$d).base($_), " " for 2, 7, 10, 16; say $d < 10**15 ?? (($d - 1)/$d).base(10) !! "" }
+=== a-fraction-that-is-nearly-one
+say (1 - 1/3**39).base(10), " ", (1 - 1/10**18).base(10), " ", (1 - 1/3**20).base(10)
+=== the-default-count-of-long-fractions
+say (FatRat.new(1, 10**30), FatRat.new(1, 10**30 + 1), FatRat.new(-1, 3**70), FatRat.new(1, 7**40 + 1), FatRat.new(1, 3**700)).map({ .base(10).chars, .base(7).chars }).join(" ")
+=== a-num-in-a-base
+for 0.1e0, 0.1e0 + 0.2e0, 1.1e0, 1e-5, 1e-10, 1.5e-8, 5e-9, 0.99999999999e0, 0.29e0, 1e15/7, -1e-10, 1e10 -> $n { say (2, 3, 10, 16, 36).map({ $n.base($_) }).join(" ") }
+say (0.1e0.base(10, *), pi.base(10, *), 0.5e0.base(3, *), 2.5e0.base(10, 3)).join(" ")
+=== a-small-negative-keeps-its-sign
+say ((-1e-10).base(10, 3), (-1e-10).base(10, 0), (-0e0).base(10), (-1/3**60).base(2, 5), (-3/10).base(10, 0), (-1/1000).base(10, 2), (-7/10).base(10, 0), (-1/1000).base(10)).join(" ")
+=== fraction-digits-to-the-end
+say ((1/1024).base(10, *), (5/2).base(2, *), (1/2**40).base(2, *), (3/1).base(10, *), (7/20**5).base(20, *)).join(" ")
+=== a-repeating-fraction
+say ((22/7).base-repeating(10), (5/2).base-repeating(16), (1/97).base-repeating(10), (-(2**70) / 3).base-repeating(16), (4/1).base-repeating(10)).map(*.join(":")).join(" ")
+=== polymod
+my $n = 7**200; my @m = $n.polymod(10**30, 3**80, 12345); say @m[0] + 10**30 * (@m[1] + 3**80 * (@m[2] + 12345 * @m[3])) == $n, " ", $n.polymod(10**9 xx *).elems, " ", (2**200).polymod(2**64 xx *).join(" ")
+=== polymod-past-a-word
+say ((2**63 - 1).polymod(2**63 xx *), (2**63 - 1).polymod(2**70 xx *), 5.polymod(2**64 xx *), (2**70).polymod(2**80 xx *), (2**63 - 1).polymod(2**63), (2**63 - 1).polymod(3, 2**70), (2**70).polymod(5, 2**80), (2**70).polymod(2..*)).join(":")
+=== rats-of-big-parts
+my $r = FatRat.new(7**100, 6 * 7**99); say $r.nude.join(" "), " ", (FatRat.new(3**200, 3**199 * 2) + 1).nude.join(" "), " ", FatRat.new(10**50 + 1, 10**20).Str, " ", (2**100 / 3).Int, " ", (-(2**100) / 3).round, " ", FatRat.new(1, 3**70).Num
+=== sqrt-and-friends
+say (10**60 + 1).sqrt.floor, " ", (10**60).lsb, " ", (10**60 div 2**60).msb, " ", ((10**60) gcd (15**40)), " ", (10**30 lcm 6**30), " ", expmod(3, 10**40, 10**30 + 57)

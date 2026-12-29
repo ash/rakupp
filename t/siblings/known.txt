@@ -811,3 +811,5 @@ a-body-that-ends-in-a-handler-keeps-its-value/an-if-that-did-not-fire
 a-sprintf-flag-means-the-same-at-any-size/precision-of-a-negative-6d
 a-sprintf-flag-means-the-same-at-any-size/precision-zero-decimal-6d
 a-sprintf-flag-means-the-same-at-any-size/precision-zero-of-a-letter-6d
+a-big-quotient-is-exact/a-fraction-that-is-nearly-one
+a-big-quotient-is-exact/parse-base-with-a-long-fraction

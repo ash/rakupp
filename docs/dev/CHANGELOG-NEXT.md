@@ -36,11 +36,20 @@ here.*
   | | before | now | Rakudo |
   |---|--:|--:|--:|
   | `(3**80000).base(16)` | 3,239 | 0.80 | 14.7 |
-  | `(3**80000).base(7)` | 4,584 | 39 | 813 |
   | `expmod`, 2048-bit | 130 | 1.4 | 1.8 |
   | `(2**1279 - 1).is-prime` | 480 | 0.61 | 21.5 |
 
   `%x`, `%o` and `%b` of a big Int gain as `.base` does.
+- **Dividing big Ints, and writing or reading them in any base,** go by halves on
+  the fast multiply; both were quadratic. Adding them is up to 6 times faster:
+
+  | | before | now | Rakudo |
+  |---|--:|--:|--:|
+  | 40,000 digits `div` 20,000 | 36 | 0.62 | 2.6 |
+  | `(3**80000).base(7)` | 4,597 | 2.6 | 811 |
+  | `('7f' x 16000).parse-base(16)` | 109 | 1.3 | 45 |
+  | the 20,000th Fibonacci number, by addition | 15.6 | 5.4 | 8.9 |
+  | 600 digits of pi by the spigot | 43 | 9.6 | 11.9 |
 - **Small `is-prime`:** `for 1..200_000 { $c++ if .is-prime }` takes 4.2 ms
   (69 before, Rakudo 8.4), and `grep(*.is-prime)` 17 (69, Rakudo 39).
 - **A bare `.method` on a loop's topic** runs in a loop kernel, as `$_.method`
@@ -69,11 +78,26 @@ here.*
       say sprintf('%030.25d', 2**70); # filled with spaces, was with zeros
 
   `%o`, `%b`, `%X` and `%B` too. Both sizes go through one formatter now.
+- **`polymod` with divisors past 64 bits** cut each one to 64 bits:
+
+      say (2**200).polymod(2**64 xx *);    # (0 0 0 256), was (2048 6144 6144 2048)
+      say (2**63 - 1).polymod(2**63);      # (9223372036854775807 0), was (0 1)
+
+- **A radix literal with a point and many digits** ran in 64 bits:
+  `:16<ffffffffffffffff.8>` is 18446744073709551615.5, and the same with seventy
+  binary digits was -0.5.
+- **`.base` without a digit count** gives as many digits as Rakudo. A Rat with a
+  long denominator was a digit short, and zeros were left at the end:
+
+      say (1/3**39).base(10);    # 0.00000000000000000025, was 0.0000000000000000002
+      say 0.1e0.base(10);        # 0.1, was 0.10000000
+      say (-1/1000).base(10, 2); # -0.00, was 0.00
 
 ### Fixed: crashes
 
 ### Behaves like Rakudo
 
+- **A base over 36 named inside a string** is an error: `:10(":40<11>")` was 41.
 - **A body that ends in `CATCH` or `CONTROL` answers with the value before
   it**, as Rakudo 2026.12 does. It was Nil, as in Rakudo 2026.11:
 

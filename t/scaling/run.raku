@@ -318,12 +318,11 @@ work 'buf-append-blob',  Q｢my $p = Blob.new(0 xx 64); my $c = Buf.new; $c.appe
 # -- run: big integers, by their length (docs/dev/plans/NUMERIC-KERNELS-PLAN.md)
 work 'int-base-16',      Q｢my $c = (3 ** @N@).base(16).chars;｣, :n(20_000), :max(5 * $K);
 work 'int-sprintf-x',    Q｢my $c = sprintf('%x', 3 ** @N@).chars;｣, :n(20_000), :max(5 * $K);
-work 'int-base-7',       Q｢my $c = (3 ** @N@).base(7).chars;｣, :n(20_000),
-     :known('one short division of the whole number per limb of digits: N2 splits it at a power of the base');
-work 'int-parse-base',   Q｢my $c = ('f' x @N@).parse-base(16);｣, :n(5_000),
-     :known('one multiplication of the whole number per digit: N2 splits the string in halves');
-work 'int-div',          Q｢my $c = 7 ** (2 * @N@) div 3 ** @N@;｣, :n(5_000),
-     :known('long division: N2 divides by Newton, on the fast multiply');
+work 'int-base-7',       Q｢my $c = (3 ** @N@).base(7).chars;｣, :n(40_000), :max(5 * $K);
+work 'int-parse-base',   Q｢my $c = ('f' x @N@).parse-base(16);｣, :n(20_000), :max(5 * $K);
+work 'int-radix-call',   Q｢my $c = :7('6' x @N@);｣, :n(20_000), :max(5 * $K);
+work 'int-div',          Q｢my $c = 7 ** (2 * @N@) div 3 ** @N@;｣, :n(20_000), :max(5 * $K);
+work 'int-fraction-base', Q｢my $c = FatRat.new(1, 3 ** @N@).base(10, @N@).chars;｣, :n(10_000), :max(5 * $K);
 
 # -- run: objects, calls, control
 work 'object-new',       Q｢class P { has $.x }; my @o = (^@N@).map({ P.new(x => $_) });｣;

@@ -1771,34 +1771,32 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 "<HERE>" + shown.substr(std::min(i2, shown.size())) + "' (indicated by <HERE>)");
         };
         // a run of digits, `_` only between two of them; false at a stray character
-        auto digitRun = [&](BigInt& acc, BigInt* scale) -> bool {
+        std::string values;                          // the digits' values, both sides of the point
+        auto digitRun = [&]() -> bool {
             for (; i2 < s.size() && s[i2] != '.'; i2++) {
                 if (s[i2] == '_' && i2 > digitsFrom && digval(s[i2 - 1]) >= 0 && digval(s[i2 - 1]) < base &&
                     i2 + 1 < s.size() && digval(s[i2 + 1]) >= 0 && digval(s[i2 + 1]) < base) continue;
                 const int d = digval(s[i2]);
                 if (d < 0 || d >= base) return false;
-                acc = acc * BigInt(base) + BigInt(d);
-                if (scale) *scale = *scale * BigInt(base);
+                values += (char)d;
             }
             return true;
         };
-        BigInt whole(0), fnum(0), fden(1);
         const size_t wholeFrom = i2;
-        if (!digitRun(whole, nullptr)) { if (i2 == wholeFrom) i2 = 0; return badDigits(); }   // (no digit: at the start)
+        size_t places = 0;                           // digits after the point
+        if (!digitRun()) { if (i2 == wholeFrom) i2 = 0; return badDigits(); }   // (no digit: at the start)
         bool any = i2 > wholeFrom;
         if (i2 < s.size() && s[i2] == '.') {
-            const size_t fracFrom = ++i2;
-            if (!digitRun(fnum, &fden) || i2 == fracFrom) return badDigits();   // `12.` — a point needs digits after it
+            const size_t fracFrom = ++i2, before = values.size();
+            if (!digitRun() || i2 == fracFrom) return badDigits();   // `12.` — a point needs digits after it
             any = true;
+            places = values.size() - before;
         }
         if (!any) { i2 = 0; return badDigits(); }
-        if (fden.fitsLL() && fden.toLL() == 1) {
-            if (neg) whole = -whole;
-            return Value::bigint(whole);
-        }
-        BigInt num = whole * fden + fnum;
+        BigInt num = fromDigits(values, (unsigned)base);
         if (neg) num = -num;
-        return Value::rat(std::move(num), std::move(fden));
+        if (!places) return Value::bigint(std::move(num));
+        return Value::rat(std::move(num), BigInt(base).pow((long long)places));
     }
     // Str.indices($needle, :overlap) — every start position of the substring.
     // A Cool number is its Str, as for `.index`: `422.indices(2)` is (1, 2)
@@ -1982,13 +1980,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
         BigInt n = inv.ratN()->abs(), d = inv.ratD()->abs();
         std::string sign = inv.ratN()->sign < 0 ? "-" : "";
         BigInt q, r; BigInt::divmod(n, d, q, r);
-        std::string whole = sign + q.toString(); // NB: decimal digits of the WHOLE part are base-10 for base 10 only
-        if (base != 10) { // re-render the whole part in the target base
-            BigInt w = q; std::string ws;
-            if (w.isZero()) ws = "0";
-            while (!w.isZero()) { BigInt q2, r2; BigInt::divmod(w, BigInt(base), q2, r2); ws.insert(ws.begin(), digchr((int)r2.toLL())); w = q2; }
-            whole = sign + ws;
-        }
+        const std::string whole = sign + magnitudeDigits(q, (unsigned)base);
         // An integral value has no point, as Rakudo writes it: `(4/1)` is ("4", "")
         // in base 10. (Rakudo answers the DECIMAL digits whatever the base; the
         // digits here are the base's own.)

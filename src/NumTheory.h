@@ -25,5 +25,12 @@ bool isSquare(const BigInt& n);
 // |n| in base 2..36, no sign, "0" for zero
 std::string magnitudeDigits(const BigInt& n, unsigned base, bool upper = true);
 std::string magnitudeDigits(uint64_t n, unsigned base, bool upper = true);
+// The inverse: the number whose digits these are, most significant first. Each
+// char is a digit's VALUE, 0 to base - 1, not its letter. 0 for none.
+BigInt fromDigits(const std::string& values, unsigned base);
+// The digits after the point of rem/den, for 0 <= rem < den: `most` of them, or
+// fewer when they end sooner and `pad` is false. rem becomes what they leave
+// over, times base**(how many there are).
+std::string fractionDigits(BigInt& rem, const BigInt& den, unsigned base, long long most, bool pad);
 
 } // namespace rakupp

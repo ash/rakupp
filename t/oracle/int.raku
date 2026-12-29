@@ -2,12 +2,13 @@
 # as the budget allows.
 #
 # src/BigInt.cpp is base-1e9 limbs with fast paths at 64 and 128 bits, a
-# schoolbook kernel that carries every 18 rows, Karatsuba from 96 limbs and
-# Knuth's algorithm D for division; src/IntKernel.cpp runs closed integer subs
+# schoolbook kernel that carries every 18 rows, Karatsuba from 96 limbs, a
+# transform from 1500, addition in blocks of 64 and division by halves down to
+# 12; src/IntKernel.cpp runs closed integer subs
 # in int64 and bails when a value outgrows it. t/oracle/int-oracle.py draws
 # operands around every one of those thresholds (and the shapes long division
 # gets wrong: all-nine limbs, a top limb either side of BASE/2, dividends one
-# off a multiple) and Python answers; this file asks the engine the same.
+# off a multiple, quotients of nines) and Python answers; this file asks the engine the same.
 #
 #   rakupp t/oracle/int.raku [--seconds=60] [--seed=N] [--rounds=N]
 #
@@ -83,6 +84,7 @@ sub answer(Str $op, Str $a, Str $b, Str $c) {
         when 'xor'             { op-xor($a.Int, $b.Int) }
         when 'not'             { op-not($a.Int) }
         when 'base'            { $a.Int.base($b.Int) }
+        when 'fat-base'        { my ($radix, $places) = $c.split(',')».Int; FatRat.new($a.Int, $b.Int).base($radix, $places) }
         when 'parse-base'      { $a.parse-base($b.Int) }
         when 'msb'             { $a.Int.msb }
         when 'lsb'             { $a.Int.lsb }

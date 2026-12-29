@@ -682,6 +682,121 @@ bool isSquare(const BigInt& n) {
 // Digits
 // ---------------------------------------------------------------------------
 
+namespace {
+
+// A base's largest power that fits in one limb, and how many digits that is
+struct LimbPower {
+    uint32_t value;
+    std::size_t digits = 1;
+    explicit LimbPower(unsigned base) : value(base) {
+        while ((uint64_t)value * base < BigInt::BASE) { value *= base; digits++; }
+    }
+};
+
+// The powers both directions split at: at(k) = value^(2^k), which is
+// digits·2^k digits long, each the square of the one before
+class SplitPowers {
+public:
+    const LimbPower limb;
+    explicit SplitPowers(unsigned base) : limb(base) {}
+    const BigInt& at(std::size_t k) {
+        if (pow_.empty()) pow_.push_back(BigInt((long long)limb.value));
+        while (pow_.size() <= k) pow_.push_back(pow_.back() * pow_.back());
+        return pow_[k];
+    }
+    std::size_t digits(std::size_t k) const { return limb.digits << k; }
+private:
+    std::vector<BigInt> pow_;
+};
+
+// A number's digits in a base that is no power of two: divide by a power of the
+// base about half as long, and write the quotient and the remainder the same
+// way. The divisions cost what products do, so the whole is subquadratic.
+class RadixSplit {
+public:
+    RadixSplit(unsigned base, const char* letters) : base_(base), letters_(letters), pow_(base) {}
+    void write(const BigInt& n, std::string& out) {
+        // the first k with n < at(k)^2: at(k)^2 has at least 2·size - 1 limbs
+        std::size_t k = 0;
+        while (2 * pow_.at(k).mag.size() < n.mag.size() + 2) k++;
+        part(n, k + 1, false, out);
+    }
+private:
+    // Up to here the digits come off a limb-sized power at a time (20 to 60
+    // limbs measured alike)
+    static constexpr std::size_t PEEL_MAX = 32;
+
+    // n < at(k), in full width when it is not the leading part
+    void part(const BigInt& n, std::size_t k, bool full, std::string& out) {
+        if (k == 0 || n.mag.size() <= PEEL_MAX) { peel(n, full ? pow_.digits(k) : 0, out); return; }
+        BigInt hi, lo;
+        BigInt::divmod(n, pow_.at(k - 1), hi, lo);
+        if (full || !hi.isZero()) { part(hi, k - 1, full, out); full = true; }
+        part(lo, k - 1, full, out);
+    }
+    void peel(const BigInt& n, std::size_t width, std::string& out) const {
+        const std::size_t from = out.size();
+        LimbVec m = n.mag;
+        while (!m.empty()) {
+            uint64_t r = 0;
+            for (std::size_t i = m.size(); i-- > 0;) {
+                const uint64_t t = r * BigInt::BASE + m[i];
+                m[i] = (uint32_t)(t / pow_.limb.value);
+                r = t % pow_.limb.value;
+            }
+            while (!m.empty() && m.back() == 0) m.pop_back();
+            for (std::size_t i = 0; i < pow_.limb.digits && (r || !m.empty()); i++, r /= base_)
+                out += letters_[r % base_];
+        }
+        if (out.size() - from < width) out.append(width - (out.size() - from), '0');
+        std::reverse(out.begin() + (std::ptrdiff_t)from, out.end());
+    }
+
+    const unsigned base_;
+    const char* const letters_;
+    SplitPowers pow_;
+};
+
+// …and the way back: the two halves' numbers, joined by a product
+class RadixJoin {
+public:
+    RadixJoin(const std::string& values, unsigned base) : v_(values), base_(base), pow_(base) {}
+    BigInt of(std::size_t at, std::size_t n) {
+        if (n <= pow_.limb.digits * RUN_MAX) return run(at, n);
+        std::size_t k = 0;
+        while (pow_.digits(k + 1) < n) k++;
+        const std::size_t low = pow_.digits(k);
+        const BigInt hi = of(at, n - low), lo = of(at + n - low, low);
+        return hi * pow_.at(k) + lo;
+    }
+private:
+    static constexpr std::size_t RUN_MAX = 32;       // limbs
+
+    BigInt run(std::size_t at, std::size_t n) const {
+        BigInt r;
+        const std::size_t per = pow_.limb.digits;
+        for (std::size_t i = 0; i < n;) {
+            const std::size_t k = i == 0 && n % per ? n % per : per;   // the odd ones first
+            uint32_t carry = 0;
+            for (std::size_t j = 0; j < k; j++) carry = carry * base_ + (unsigned char)v_[at + i++];
+            for (uint32_t& x : r.mag) {
+                const uint64_t t = (uint64_t)x * pow_.limb.value + carry;
+                carry = (uint32_t)(t / BigInt::BASE);
+                x = (uint32_t)(t - (uint64_t)carry * BigInt::BASE);
+            }
+            if (carry) r.mag.push_back(carry);
+        }
+        r.trim();
+        return r;
+    }
+
+    const std::string& v_;
+    const unsigned base_;
+    SplitPowers pow_;
+};
+
+} // namespace
+
 static const char UPPER[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 static const char LOWER[] = "0123456789abcdefghijklmnopqrstuvwxyz";
 
@@ -717,25 +832,32 @@ std::string magnitudeDigits(const BigInt& n, unsigned base, bool upper) {
         }
         return out;
     }
-    // Any other base: the largest power of it in one limb at a time, by short
-    // division in place. Quadratic (NUMERIC-KERNELS-PLAN, N2).
-    uint32_t chunk = base;
-    int per = 1;
-    while ((uint64_t)chunk * base < BigInt::BASE) { chunk *= base; per++; }
-    LimbVec m = n.mag;
     std::string out;
-    out.reserve(m.size() * 9 * 3 / 2);
-    while (!m.empty()) {
-        uint64_t r = 0;
-        for (std::size_t i = m.size(); i-- > 0;) {
-            const uint64_t cur = r * BigInt::BASE + m[i];
-            m[i] = (uint32_t)(cur / chunk);
-            r = cur % chunk;
-        }
-        while (!m.empty() && m.back() == 0) m.pop_back();
-        for (int i = 0; i < per && (r || !m.empty()); i++, r /= base) out += D[r % base];
+    RadixSplit(base, D).write(n, out);
+    return out;
+}
+
+BigInt fromDigits(const std::string& values, unsigned base) {
+    if (base < 2) return BigInt();                   // `:1<0>`: 0 is all it can say
+    return RadixJoin(values, base).of(0, values.size());
+}
+
+std::string fractionDigits(BigInt& rem, const BigInt& den, unsigned base, long long most, bool pad) {
+    // A run of k digits is floor(rem·base^k / den). The runs double, so digits
+    // that end early cost little, and the work is that of the last division.
+    std::string out;
+    long long run = 16;
+    while ((long long)out.size() < most && !rem.isZero()) {
+        const long long k = std::min(run, most - (long long)out.size());
+        BigInt q;
+        BigInt::divmod(rem * BigInt(base).pow(k), den, q, rem);
+        const std::string s = magnitudeDigits(q, base);
+        out.append((std::size_t)k - s.size(), '0');
+        out += s;
+        run = std::min(run * 2, 1LL << 20);
     }
-    std::reverse(out.begin(), out.end());
+    if (pad) out.append((std::size_t)(most - (long long)out.size()), '0');
+    else if (rem.isZero()) while (!out.empty() && out.back() == '0') out.pop_back();
     return out;
 }
 

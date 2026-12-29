@@ -79,8 +79,8 @@ remainder theorem. When it was added, one 3-million-bit multiplication went from
 311 ms to 18 ms on an M-series Mac. A product past 2^23 limbs, about 75 million
 digits, is longer than the transform reaches and stays with Karatsuba.
 
-Division is base-10^9 long division — Knuth's algorithm D. The per-limb quotient
-digit is **estimated** from the leading limbs and then corrected, which is what
+Division of short numbers is base-10^9 long division — Knuth's algorithm D. The
+per-limb quotient digit is **estimated** from the leading limbs and then corrected, which is what
 normalising the divisor so its top limb is at least `BASE/2` buys: it bounds the
 estimate's error to 2, where without it a small leading limb can make the
 estimate wrong by a factor of `BASE`.
@@ -93,6 +93,15 @@ every `Rat` construction calls — take 865 ms on a 1,437-digit over 812-digit p
 where Rakudo takes 3. And it was not a corner case: `Math::NumberTheory`'s
 `FatRat` digit expansions reduce `Rat`s with ~600-digit parts on every step, so
 that file simply never finished.
+
+Past twelve limbs in the divisor, unless the quotient is a limb or two, division goes **by
+halves**, the method of Burnikel and Ziegler: divide the upper part by the upper
+half of the divisor, correct with one multiplication, and do the same for the
+lower part. Nearly all the time is then spent in multiplications, so division
+gets faster whenever multiplication does. Writing a number in another base
+works the same way: split it at a power of the base near its middle, and write
+each half. Bases that are powers of two need no division at all, because the
+digits are read off the binary form. Both are in `src/NumTheory.cpp`.
 
 ### The 64-bit fast path
 

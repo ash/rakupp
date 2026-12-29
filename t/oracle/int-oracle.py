@@ -26,14 +26,16 @@ BASE = 10 ** 9     # src/BigInt.h's limb
 # ---- operands --------------------------------------------------------------
 #
 # Sizes are drawn in LIMBS, around every threshold the code has: one limb, the
-# u64 and u128 fast paths (2-3 and 4-5 limbs), the schoolbook kernel's carry
-# every 18 rows, Karatsuba from 96 limbs. Shapes are the ones long division
+# u64 and u128 fast paths (2-3 and 4-5 limbs), division's leaves of 12 limbs,
+# the schoolbook kernel's carry every 18 rows, addition in blocks of 64,
+# Karatsuba from 96 limbs, the transform from 1500. Shapes are the ones division
 # and carry propagation get wrong: limbs of all nines, a top limb either side of
-# BASE/2 (where algorithm D's normalisation factor changes), powers of two and
+# BASE/2 (where the factor that scales the divisor changes), powers of two and
 # of ten plus or minus a little, and the int64 edges the integer kernels bail
 # out at.
 
-LIMB_SIZES = [1, 2, 3, 4, 5, 6, 17, 18, 19, 35, 36, 37, 95, 96, 97, 98, 191, 192, 193, 400, 1000, 2500]
+LIMB_SIZES = [1, 2, 3, 4, 5, 6, 11, 12, 13, 17, 18, 19, 24, 25, 26, 31, 32, 33, 35, 36, 37, 63, 64, 65, 95, 96, 97,
+              98, 127, 128, 129, 191, 192, 193, 400, 1000, 1499, 1500, 1501, 2500]
 
 INT64_EDGES = [0, 1, -1, 2 ** 31 - 1, 2 ** 31, 2 ** 32 - 1, 2 ** 32, 2 ** 63 - 1, -2 ** 63, 2 ** 63,
                -2 ** 63 - 1, 2 ** 64 - 1, 2 ** 64, 10 ** 18, 10 ** 18 - 1, 10 ** 19, 2 ** 127, 2 ** 128 - 1,
@@ -152,7 +154,7 @@ def lsb(v): return (v & -v).bit_length() - 1
 def case(r):
     op = r.choice(['add', 'sub', 'mul', 'mul', 'div', 'div', 'mod', 'divmod-identity', 'cmp',
                    'gcd', 'lcm', 'pow', 'expmod', 'shl', 'shr', 'and', 'or', 'xor', 'not',
-                   'base', 'parse-base', 'msb', 'lsb', 'str', 'is-prime', 'rat-int'])
+                   'base', 'fat-base', 'parse-base', 'msb', 'lsb', 'str', 'is-prime', 'rat-int'])
     a = operand(r)
     b = operand(r) if r.random() < 0.6 else related(r, a)
     c = '-'
@@ -168,6 +170,9 @@ def case(r):
         if r.random() < 0.3:                      # dividend = b*q + r, r at an edge
             q = operand(r, 400)
             a = b * q + r.choice([0, 1, -1, abs(b) - 1, -(abs(b) - 1)])
+        elif r.random() < 0.3:                    # a quotient of all nines, from a dividend that
+            k = r.choice([1, 2, 3, 6, 12, 13, 50, 200])   # starts as the divisor does
+            a = (abs(b) * BASE ** k - r.choice([1, abs(b), r.randint(1, abs(b))])) * r.choice([1, -1])
         want = a // b if op == 'div' else a % b if op == 'mod' else a
     elif op == 'cmp':
         if r.random() < 0.3:
@@ -245,11 +250,22 @@ def case(r):
         b = '-'
         want = ~a
     elif op == 'base':
-        a = operand(r, 400)
+        a = operand(r, 1000)
         b = r.randint(2, 36)
         return '%s\t%d\t%d\t-\t%s' % (op, a, b, base_str(a, b))
+    elif op == 'fat-base':                         # a fraction's digits, the last one rounded half up
+        a, b = operand(r, 100), abs(operand(r, 100)) or 1
+        base, places = r.randint(2, 36), r.choice([0, 1, 2, 15, 16, 17, 47, 48, 49, r.randint(3, 900)])
+        if r.random() < 0.3:                       # one that ends
+            b = base ** r.randint(0, 60)
+        n = (2 * abs(a) * base ** places + b) // (2 * b)
+        s = base_str(n, base).rjust(places + 1, '0')
+        s = s[:-places] + '.' + s[-places:] if places else s
+        if a < 0 and (n or places):                # -0.00 keeps its sign, as in Rakudo
+            s = '-' + s
+        return '%s\t%d\t%d\t%d,%d\t%s' % (op, a, b, base, places, s)
     elif op == 'parse-base':
-        a = operand(r, 400)
+        a = operand(r, 1000)
         b = r.randint(2, 36)
         return '%s\t%s\t%d\t-\t%d' % (op, base_str(a, b), b, a)
     elif op == 'is-prime':

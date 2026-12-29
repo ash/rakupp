@@ -5,6 +5,7 @@
 #include "RatNum.h"
 #include "Sandbox.h"
 #include "Construct.h"
+#include "NumTheory.h"
 
 namespace rakupp {
 
@@ -763,13 +764,16 @@ Value numifyStr(std::string_view in) {
         std::string ip = dot == std::string::npos ? digs : digs.substr(0, dot);
         std::string fp = dot == std::string::npos ? "" : digs.substr(dot + 1);
         if (ip.empty() && fp.empty()) return Value::any();
-        BigInt iv(0), b(base);
-        for (char c : ip) { int d = digitVal(c); if (d < 0 || d >= base) return Value::any(); iv = iv * b + BigInt(d); }
-        if (fp.empty()) { if (neg) iv = BigInt(0) - iv; return Value::bigint(iv); }
-        BigInt num = iv, den(1);
-        for (char c : fp) { int d = digitVal(c); if (d < 0 || d >= base) return Value::any(); num = num * b + BigInt(d); den = den * b; }
-        if (neg) num = BigInt(0) - num;
-        return Value::rat(num, den);
+        std::string values = ip + fp;                // letters to digit values, in place
+        for (char& c : values) {
+            const int d = digitVal(c);
+            if (d < 0 || d >= base) return Value::any();
+            c = (char)d;
+        }
+        BigInt num = fromDigits(values, (unsigned)base);
+        if (neg) num = -num;
+        if (fp.empty()) return Value::bigint(std::move(num));
+        return Value::rat(std::move(num), BigInt(base).pow((long long)fp.size()));
     };
     try {
         // (`^[+-]?\d+$`, read by hand: the regex was most of what `"42".Int` cost)

@@ -7,9 +7,9 @@ possible? The answers come from about 80 small programs, timed the same day,
 and from C++ prototypes of the main candidates. Both are kept in
 [findings/numeric-kernels-2026-12/](../findings/numeric-kernels-2026-12/).*
 
-**Status: N0 and N1 are done (2026-12-29); N2 to N6 are not started.** What N1
-measured is [under its phase](#n1-as-built). The tables and "now" columns
-elsewhere are from before it.
+**Status: N0, N1 and N2 are done (2026-12-29); N3 to N6 are not started.** What
+they measured is under each phase: [N1](#n1-as-built), [N2](#n2-as-built). The
+tables and "now" columns elsewhere are from before them.
 
 ---
 
@@ -19,7 +19,7 @@ elsewhere are from before it.
   times. It is behind in a few places, and those are what this plan is for.
 - **The largest losses are missing algorithms** around big integers.
   Multiplication, factorials and gcd are fast already. Division, `.base`,
-  `expmod` and `is-prime` were still schoolbook; N1 replaced the last three.
+  `expmod` and `is-prime` were still schoolbook; N1 and N2 replaced them.
 - **The widest losses are common shapes that miss a fast path that exists.**
   An array of Nums filled by `.push` loops 26 times slower than the same array
   assigned at once.
@@ -86,7 +86,7 @@ on nested lists (87 against 467).
 |---|---|---|---|
 | **N0** ✓ | benchmarks, an oracle and scaling rows | S | — |
 | **N1** ✓ | `.base` for powers of two, Montgomery `expmod`, `is-prime` | S–M | N0 |
-| **N2** | division, addition, and every base | M | N0 |
+| **N2** ✓ | division, addition, and every base | M | N0 |
 | **N3** | shapes that miss a kernel | S–M each | — |
 | **N4** | sorting Nums, and `Complex` | M | — |
 | **N5** | fused hypers and packed results | M–L | owned by NUMERIC-PARALLEL P0–P2 |
@@ -109,7 +109,7 @@ N1 and N3 touch different files and can run side by side.
 **As built.** `tools/bench/numeric/run.raku` interleaves the engines. The
 oracle that existed, `t/oracle/int.raku`, was extended instead of writing one:
 it compares with Python, which is a second engine but needs no stored fixture.
-The scaling rows for `div`, `.base(7)` and `.parse-base` are marked known until
+The scaling rows for `div`, `.base(7)` and `.parse-base` were marked known until
 N2. The three new `perf-guard` rows have no baseline until the next `--record`.
 
 ### N1: number theory on machine words
@@ -235,6 +235,56 @@ a few limbs, take as many digits per division as fit in a word, not one.
 *Done when* every N2 row is at or below Rakudo, and `div`, `.base` and
 `.parse-base` pass the scaling gate.
 
+#### N2 as built
+
+In `src/BigInt.cpp` and `src/NumTheory.cpp`. Best of 20 (4 turns of 5),
+interleaved, load about 4; "before" is the build N1 started from:
+
+| | before | now | Rakudo |
+|---|--:|--:|--:|
+| `div`, 40,000 by 20,000 digits | 36 ms | 0.62 | 2.6 |
+| the 20,000th Fibonacci number | 15.6 | 5.4 | 8.9 |
+| digits of pi by the spigot, 600 | 43 | 9.6 | 11.9 |
+| a binomial by `* … div`, 3,000 steps | 23 | 2.8 | 15.4 |
+| `.base(7)`, 38,000 digits | 4,597 | 2.6 | 811 |
+| `.parse-base(16)`, 32,000 digits | 109 | 1.3 | 45 |
+
+`div`, `.base`, `.parse-base`, `:7("…")` and a fraction's `.base` pass the
+scaling gate. The whole run is in
+[after-n2.tsv](../findings/numeric-kernels-2026-12/results/after-n2.tsv).
+
+**Division goes by halves** (Burnikel and Ziegler), down to long division at
+12 limbs. One algorithm covers every length, so the open middle is closed and
+Newton's method is not needed:
+
+| digits | before | Newton | by halves | Rakudo |
+|---|--:|--:|--:|--:|
+| 2,000 / 1,000 | 0.094 ms | 0.036 | 0.007 | 0.008 |
+| 8,000 / 4,000 | 1.5 | 0.22 | 0.057 | 0.11 |
+| 16,000 / 8,000 | 5.8 | 0.66 | 0.16 | 0.45 |
+| 40,000 / 20,000 | 40 | 2.3 | 0.59 | 2.8 |
+| 128,000 / 64,000 | 438 | 6.7 | 3.0 | 28 |
+
+**What differs from the design above:**
+
+- **Addition** works in blocks of 64 limbs and settles the carries after each:
+  0.13 ns a limb, from 1.3.
+- **Assignment counted too.** `$a = $b` and `my $t = $a + $b` left the fast path
+  as soon as the value was a big Int. They stay on it now, and the Fibonacci row
+  needed both that and the addition.
+- **`div` alone skips the remainder** when the leading limbs settle the
+  quotient. The spigot, whose quotients are one digit, gains from it.
+- **A right shift** divides from 80 bits up, where that is faster than going
+  through binary: up to 3 times faster at 100,000 bits.
+
+**Wrong answers found on the way, fixed:** `polymod` with an endless list of
+divisors past 64 bits; a radix literal with a point and more digits than a word
+holds (`:2<111…1.1>` was −0.5); the default number of digits in `.base` of a Rat
+or a Num; a base over 36 named inside a string (`:10(":40<11>")`).
+
+**Not fixed:** `--target=js` writes a fraction's `.base` from a double, always
+with ten digits, and its `.parse-base` takes no radix point.
+
 ### N3: shapes that miss a kernel
 
 `RAKUPP_KERNEL_TRACE=1` named the refusal in each case. None needs a new
@@ -343,15 +393,32 @@ hand-tuned assembly: a bound, not a forecast.)*
   a program that prints what it computes. Rats, whose parts are small, print
   often. And it is a rewrite of the class every Rat stands on.
 
-**Recommendation: decide after N2.** If additions and mid-size division still
-lose to Rakudo then, prototype binary limbs behind the same `BigInt` interface
-and judge on the whole table, with printing and Rats in it.
+**What N2 says about it.** The recommendation was to decide after N2, and to
+prototype binary limbs only if additions and mid-size division still lost to
+Rakudo. Division no longer does, from 200 digits up. Addition is ahead from
+about 8,000 digits:
+
+| 1,000 × `$x = $x + $b` | before | now | Rakudo |
+|---|--:|--:|--:|
+| 100 digits | 0.36 ms | 0.36 | 0.06 |
+| 1,000 | 0.47 | 0.40 | 0.12 |
+| 8,000 | 1.45 | 0.51 | 0.61 |
+| 32,000 | 4.8 | 0.83 | 1.6 |
+
+Below that, about 0.35 µs of each step does not depend on the length. It is the
+interpreter and the new object, not the limbs, so binary limbs would not remove
+it. What binary would still buy is powers of two (`2**1_000_000`: 5.9 ms against
+nothing) and `+>`, which at 200 to 300 bits takes 0.35 to 0.6 µs against 0.11.
+
+**Recommendation: do not start N6.** Its best case is now a short list of
+shift-heavy programs, and its price is still the printing of every number.
 
 ---
 
 ## Decisions for the maintainer
 
-1. **N6,** after N2.
+1. **N6:** not worth starting on what N2 measured (recommended), or a prototype
+   for shifts and powers of two.
 2. **N3 item 1:** kernels that read boxed Nums (recommended), or arrays that
    pack as they grow.
 3. **Baillie–PSW for big `is-prime`:** built as recommended.
@@ -383,7 +450,7 @@ and judge on the whole table, with printing and Rats in it.
 
 - **N1:** the call to `.is-prime` costs more than the test, so a faster test
   does not show. Then the work is in dispatch, not here.
-- **N2:** mid-size division cannot reach Rakudo in base 10⁹. That is the case
-  for N6.
+- **N2:** mid-size division cannot reach Rakudo in base 10⁹. That would have
+  been the case for N6. It did reach it.
 - **N3:** the extra element types slow the Int kernels. `loopsum` and `hash` in
   `perf-guard` would show it.

@@ -2,6 +2,7 @@
 //
 // One of the parts BuiltinsParts.h lists; what they share is declared there.
 #include "BuiltinsParts.h"
+#include "NumTheory.h"
 
 namespace rakupp {
 bool seqIsLazy(const Value& v);   // (InterpreterParts.h)
@@ -1064,7 +1065,11 @@ void Interpreter::registerBuiltinsPart4() {
         else if (s.size() > 3 && s[0] == ':' && ascii::isdigit((unsigned char)s[1])) {
             size_t lt = s.find('<');
             if (lt != std::string::npos && s.back() == '>') {
-                base = std::atoi(s.substr(1, lt - 1).c_str());
+                const std::string radix = s.substr(1, lt - 1);
+                base = radix.size() > 9 ? INT_MAX : std::atoi(radix.c_str());
+                if (base > 36)
+                    throw RakuError{Value::typeObj("X::Str::Numeric"),
+                        "Cannot convert string to number: Cannot convert radix of " + radix + " (max 36) in '" + s + "'"};
                 s = s.substr(lt + 1, s.size() - lt - 2);
             }
         }
@@ -1079,8 +1084,8 @@ void Interpreter::registerBuiltinsPart4() {
         };
         // BigInt throughout: a long long silently overflowed, so
         // `:16("FFFFFFFFFFFFFFFF")` answered -1 rather than 18446744073709551615
-        BigInt val(0), den(0), bb((long long)base);   // den = 0 until a radix point is met
-        bool any = false;
+        std::string values;                           // the digits' values, both sides of the point
+        size_t before = std::string::npos;            // how many come before it, once it is met
         for (size_t i = 0; i < s.size(); i++) {
             char c = s[i];
             if (c == '_') {
@@ -1088,21 +1093,21 @@ void Interpreter::registerBuiltinsPart4() {
                 continue;
             }
             if (c == '.') {
-                if (!den.isZero()) return bad("more than one radix point");
-                den = BigInt(1); continue;
+                if (before != std::string::npos) return bad("more than one radix point");
+                before = values.size(); continue;
             }
             int d = (c >= '0' && c <= '9') ? c - '0'
                   : (c >= 'a' && c <= 'z') ? c - 'a' + 10
                   : (c >= 'A' && c <= 'Z') ? c - 'A' + 10 : -1;
             if (d < 0 || d >= base)
                 return bad("base-" + std::to_string(base) + " number must begin with valid digits or '.'");
-            val = val * bb + BigInt(d);
-            if (!den.isZero()) den = den * bb;
-            any = true;
+            values += (char)d;
         }
-        if (!any) return bad("base-" + std::to_string(base) + " number must begin with valid digits or '.'");
-        if (!den.isZero() && BigInt::cmp(den, BigInt(1)) > 0) return Value::rat(val, den);
-        return Value::bigint(val);
+        if (values.empty()) return bad("base-" + std::to_string(base) + " number must begin with valid digits or '.'");
+        BigInt val = fromDigits(values, (unsigned)base);
+        if (before < values.size())
+            return Value::rat(std::move(val), BigInt(base).pow((long long)(values.size() - before)));
+        return Value::bigint(std::move(val));
     };
     // split(SEP, STR, …) is the sub form of STR.split(SEP, …)
     B["split"] = [](Interpreter& I, ValueList& a) -> Value {

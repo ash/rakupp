@@ -71,15 +71,12 @@ public:
         n_ = (uint32_t)n;
     }
     void assign(size_t n, uint32_t v) { n_ = 0; resize(n, v); }
-    // the two positional edits the arithmetic makes: a limb in FRONT (long
-    // division's running remainder) and a run off the front (a shift)
-    void insert(uint32_t* pos, uint32_t v) {
-        const size_t at = (size_t)(pos - data());
-        if (n_ == cap_) grow(n_ + 1);
-        std::memmove(data() + at + 1, data() + at, (n_ - at) * sizeof(uint32_t));
-        data()[at] = v;
-        n_++;
+    // n limbs of no particular value, for a caller that writes every one
+    void resizeRaw(size_t n) {
+        if (n > cap_) { n_ = 0; grow(n); }
+        n_ = (uint32_t)n;
     }
+    // a run off the front: a shift
     void erase(uint32_t* first, uint32_t* last) {
         const size_t a = (size_t)(first - data()), b = (size_t)(last - data());
         std::memmove(data() + a, data() + b, (n_ - b) * sizeof(uint32_t));
@@ -126,6 +123,8 @@ struct BigInt {
     static BigInt rangeProduct(unsigned long long lo, unsigned long long hi);
     // truncated division (toward zero) + remainder with sign of dividend
     static void divmod(const BigInt& a, const BigInt& b, BigInt& q, BigInt& r);
+    // the quotient alone, which a short one of two long numbers needs far less for
+    static BigInt quotient(const BigInt& a, const BigInt& b);
 
     BigInt abs() const { BigInt c = *this; if (c.sign < 0) c.sign = 1; return c; }
     void makeAbs() { if (sign < 0) sign = 1; }  // abs() without copying the magnitude

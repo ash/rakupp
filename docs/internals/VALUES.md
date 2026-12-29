@@ -49,7 +49,7 @@ say ($m + 1).^name;             # Int
 
 A `BigInt` (`src/BigInt.h`) is a sign and a list of 32-bit limbs, least
 significant first, **in base 1,000,000,000**. Each limb is nine decimal digits,
-so printing and parsing need no long division. The price is that operations on
+so printing and parsing in base ten need no long division. The price is that operations on
 bits (`+&`, `+|`, `+^`) convert to binary and back. Up to four limbs (36 digits)
 are stored inside the `BigInt`; longer numbers use the heap.
 
@@ -63,7 +63,10 @@ The algorithm depends on the size:
 | Multiply, the shorter from 96 limbs | Karatsuba |
 | Multiply, the shorter from 1,500 limbs (13,500 digits) | number-theoretic transform |
 | Divide, both fit 128 bits | hardware division |
-| Divide, longer | long division (Knuth's algorithm D) |
+| Divide, the divisor up to 12 limbs, or the quotient up to 2 | long division (Knuth's algorithm D) |
+| Divide, longer | by halves (Burnikel and Ziegler), on the fast multiply |
+| Digits in base 2, 4, 8, 16 or 32 | read off the binary form |
+| Digits in another base, and `.parse-base` | split at a power of the base, by halves |
 | GCD | Euclid in registers up to 64 bits, then Lehmer in binary |
 
 Two shortcuts sit on top. `$f *= $n` with a small `$n` updates the number in

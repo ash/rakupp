@@ -14,6 +14,7 @@ thread_local bool g_rxReservedHash = false;   // set by checkNullRegex (ParserRe
 #include <fstream>
 #include "Lexer.h"
 #include "BuiltinsShared.h"
+#include "NumTheory.h"
 #include "Unicode.h"
 #include <cctype>
 #include <cstring>
@@ -6634,7 +6635,8 @@ ExprPtr Parser::parseColonPair() {
         size_t star = digits.find('*');
         if (star != std::string::npos) { expPart = digits.substr(star + 1); digits = digits.substr(0, star); }
         long long val = 0, frac = 0, fdiv = 1; bool infrac = false;
-        bool overflowed = false; std::vector<int> intDigits; // exact recompute on long-long overflow
+        size_t wholeDigits = 0;
+        bool overflowed = false; std::string values;   // every digit's value, for a number past a long long
         // Iterate codepoints: accept ASCII alnum, fullwidth ASCII letters (folded),
         // and Nd digits (their 0-9 value). A single `.` starts the fractional part
         // (`:16<FF.F>` → a Rat). Nl/No numerals or non-radix scripts are malformed.
@@ -6656,7 +6658,7 @@ ExprPtr Parser::parseColonPair() {
                                      "X::Syntax::Malformed", {{"what", "radix number"}});
                 continue;
             }
-            if (cp == '.' && !infrac) { infrac = true; continue; }
+            if (cp == '.' && !infrac) { infrac = true; wholeDigits = values.size(); continue; }
             long long d = -1;
             char fw = (cp >= 0xFF21 && cp <= 0xFF3A) ? (char)('A' + cp - 0xFF21)
                     : (cp >= 0xFF41 && cp <= 0xFF5A) ? (char)('a' + cp - 0xFF41) : 0;
@@ -6665,7 +6667,6 @@ ExprPtr Parser::parseColonPair() {
                      : (c >= 'a' && c <= 'z') ? c - 'a' + 10
                      : (c >= 'A' && c <= 'Z') ? c - 'A' + 10 : -1;
             else { // non-ASCII: only Nd digits are allowed
-                long long nn, dd;
                 if (uniDigitValue(cp) >= 0) d = uniDigitValue(cp); // never-cut digit table
             }
             // a letter or digit this BASE has no use for is a bad digit, as
@@ -6680,39 +6681,31 @@ ExprPtr Parser::parseColonPair() {
             if (d < 0 || d >= base)
                 throw ParseError("Malformed radix number", cur().line,
                                  "X::Syntax::Malformed", {{"what", "radix number"}});
-            if (infrac) { frac = frac * base + d; fdiv *= base; }
-            else {
-                long long nv;
-                if (rakupp::mul_ovf(val, (long long)base, &nv) || rakupp::add_ovf(nv, d, &nv))
-                    overflowed = true; // recomputed exactly below (like 0x… literals)
-                else val = nv;
-                intDigits.push_back((int)d);
-            }
+            values += (char)d;
+            long long& part = infrac ? frac : val;
+            overflowed |= rakupp::mul_ovf(part, (long long)base, &part) || rakupp::add_ovf(part, d, &part);
+            if (infrac) overflowed |= rakupp::mul_ovf(fdiv, (long long)base, &fdiv);
         }
         ExprPtr numNode;
-        if (infrac) { // fractional radix → a Rat: (val*fdiv + frac) / fdiv
-            auto nl = std::make_unique<NumLit>((double)(val * fdiv + frac) / (double)fdiv);
-            nl->isRat = true; nl->ratNum = val * fdiv + frac; nl->ratDen = fdiv;
+        long long num = val;
+        if (infrac) overflowed |= rakupp::mul_ovf(val, fdiv, &num) || rakupp::add_ovf(num, frac, &num);
+        if (infrac && overflowed) {   // the conversion `:2("…")` makes, which has no limit
+            for (char& v : values) v = "0123456789abcdefghijklmnopqrstuvwxyz"[(int)v];
+            values.insert(wholeDigits, ".");
+            auto c = std::make_unique<Call>();
+            c->name = "__radix";
+            c->args.push_back(std::make_unique<IntLit>(base));
+            c->args.push_back(std::make_unique<StrLit>(values));
+            numNode = std::move(c);
+        }
+        else if (infrac) { // fractional radix → a Rat: (val*fdiv + frac) / fdiv
+            auto nl = std::make_unique<NumLit>((double)num / (double)fdiv);
+            nl->isRat = true; nl->ratNum = num; nl->ratDen = fdiv;
             numNode = std::move(nl);
         }
-        else if (overflowed) {
-            // wider than long long: recompute exactly in decimal, the same way an
-            // over-wide 0x…/0b… literal is handled (`:16<FFFF_FFFF_FFFF_FFFF>`)
-            std::string dec = "0";
-            auto mulAdd = [](const std::string& n, int m, int add) { // decimal long multiply
-                std::string r; int carry = add;
-                for (int i = (int)n.size() - 1; i >= 0; i--) {
-                    int p = (n[i] - '0') * m + carry;
-                    r += (char)('0' + p % 10); carry = p / 10;
-                }
-                while (carry) { r += (char)('0' + carry % 10); carry /= 10; }
-                while (r.size() > 1 && r.back() == '0') r.pop_back();
-                std::reverse(r.begin(), r.end());
-                return r.empty() ? std::string("0") : r;
-            };
-            for (int d : intDigits) dec = mulAdd(dec, base, d);
+        else if (overflowed) {   // wider than a long long: `:16<FFFF_FFFF_FFFF_FFFF>`
             auto il = std::make_unique<IntLit>(0);
-            il->big = dec;
+            il->big = fromDigits(values, (unsigned)base).toString();
             numNode = std::move(il);
         }
         else numNode = std::make_unique<IntLit>(val);

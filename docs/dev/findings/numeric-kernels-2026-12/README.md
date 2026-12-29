@@ -18,7 +18,9 @@ plan says what the machine was doing and how far to trust the numbers.
 | `division.cpp` | flat long division and Newton's method, on the engine's `BigInt` |
 | `base-conversion.cpp` | base 10⁹ against binary, with GMP beside it |
 
-`results/` holds what each printed. In `scalars.tsv` the times carry their
+`results/` holds what each printed; `after-n1.tsv` and `after-n2.tsv` are the
+kernels again when those phases were done. `division.cpp` calls `BigInt::divmod`
+"now", so since N2 that column is division by halves. In `scalars.tsv` the times carry their
 unit; the other tables are milliseconds.
 
 The files marked * moved to
