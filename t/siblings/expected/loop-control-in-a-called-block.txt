@@ -50,7 +50,7 @@
 [exit 0]
 === in-a-try-and-beside-a-catch
 | (0 2 3 4)
-| (Nil Nil Nil Nil)
+| (0 1 Nil 4)
 | (0 2 3)
 [exit 0]
 === a-loop-inside-the-block

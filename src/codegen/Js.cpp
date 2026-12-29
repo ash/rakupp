@@ -2124,8 +2124,11 @@ struct JsGen {
         if (hasWhen) { blkLabel = label("_blk"); line(bodyInd, blkLabel + ": {"); blocks.push_back({ blkLabel, fnDepth(), false, "" }); bodyInd++; }
         for (auto* s : classes) stmt(s, bodyInd, false);
         bool tailIsClass = tail && !ss.empty() && ss.back()->kind == NK::ClassDecl && !static_cast<ClassDecl*>(ss.back().get())->isPackage;
+        // before a CATCH written last, a loop or an `if` answers Nil (sunkTailOf)
+        const size_t beforeCatch = endBeforeHandlers(ss);
+        const bool nothingLeft = beforeCatch && beforeCatch < ss.size() && sunkTailOf(ss[beforeCatch - 1].get()) == SunkTail::Nothing;
         for (size_t i = 0; i < main.size(); i++) {
-            bool last = i + 1 == main.size();
+            bool last = i + 1 == main.size() && !nothingLeft;
             // every `when` body is a possible last statement of the block
             stmt(main[i], bodyInd, tail && (last || main[i]->kind == NK::WhenStmt));
         }
@@ -2133,7 +2136,7 @@ struct JsGen {
         // still one element per iteration, so it goes through ret() rather than
         // being dropped: `do for 1..2 { }` is (Nil, Nil), not ().
         if (tailIsClass && !lastClassJs.empty()) line(bodyInd, ret(lastClassJs));
-        else if (tail && (main.empty() || !yieldsValue(main.back()))) line(bodyInd, ret("R.Nil"));
+        else if (tail && (main.empty() || nothingLeft || !yieldsValue(main.back()))) line(bodyInd, ret("R.Nil"));
         if (hasWhen) { bodyInd--; line(bodyInd, "}"); blocks.pop_back(); }
         if (wrapTry) {
             if (catchBlock) {

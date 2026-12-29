@@ -864,7 +864,10 @@ void collectMentionedS(const Stmt* s, std::set<std::string>& out);
 
 void sinkWarnStmt(Stmt* s, bool nilHint, std::vector<std::string>& out);
 
-void sinkWarnStmt(Stmt* s, bool nilHint, std::vector<std::string>& out);
+// The value of a body that ends in a CATCH or CONTROL (InterpreterCore.cpp;
+// endBeforeHandlers and sunkTailOf are in Ast.h, for the compilers too)
+bool tailIsSunk(const Stmt* s);
+Value valueAfterSink(const Stmt* s, Value v);
 
 // A search-path entry may be a repository SPEC rather than a plain directory —
 // Rakudo's `use lib "inst#/prefix"` / `"file#/dir"` spellings, equally valid

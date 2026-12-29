@@ -807,3 +807,5 @@ a-substr-rw-keeps-its-string/a-read-of-a-value-s
 mro-kept-between-lookups/parent-added-after-a-call
 mro-kept-between-lookups/role-with-a-parent
 sized-native-attribute/p16
+a-body-that-ends-in-a-handler-keeps-its-value/a-user-sink-s-answer
+a-body-that-ends-in-a-handler-keeps-its-value/an-if-that-did-not-fire

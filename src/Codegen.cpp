@@ -39,7 +39,7 @@ bool leaveReadsEarlier(const std::vector<StmtPtr>& body, size_t j); bool pairHol
 bool nestedSubUnsafe(const std::vector<StmtPtr>&, const SubDecl*, const std::set<std::string>&, const SubDecl*);
 std::string autothreadMask(const std::vector<Param>& ps, bool block), multiAutothread(const std::vector<SubDecl*>& cands, const std::string& fn); bool multiCandLoose(const SubDecl& c); std::vector<size_t> multiCandOrder(const std::vector<SubDecl*>& cands, int (*natCount)(const SubDecl*)); std::string multiSigilGuard(const Param& p, const std::string& arg);   // codegen/Autothread.cpp
 std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/Refusals.cpp)
-const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); bool isTopicVar(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*);   // codegen/Refusals.cpp
+const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); bool isTopicVar(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*); const char* sunkTailRefusal(const std::vector<StmtPtr>&);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e); bool codegenHasWhatever(Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container; codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
 bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
@@ -4066,9 +4066,9 @@ struct Codegen {
         // unit's, they still run after the last statement, and only then.
         bool onlyLeave = !post.empty() && !topLevel;
         for (Block* b : post) if (b->phaser != "LEAVE") onlyLeave = false;
-        // (a block that ENDS in a phaser or a CATCH answers Nil: `{ 5; CATCH { … } }`)
+        // (one that ENDS in a phaser answers Nil; before a CATCH the statement is sunk, and the interpreter says what that leaves)
         Stmt* const valued = dst && !regular.empty() && stmts.back().get() == regular.back() ? regular.back() : nullptr;
-        if (dst && !valued) { line(ind, *dst + " = Value::nil();"); dst = nullptr; }
+        if (dst && !valued) { if (const char* why = sunkTailRefusal(stmts)) unsupported(why); line(ind, *dst + " = Value::nil();"); dst = nullptr; }
         if (onlyLeave) { emitLeaveGuards(regular, post, postAt, catchBlk, ind, dst); return; }
         // A CATCH guards its enclosing block (the mainline is the UNIT block).
         if (catchBlk) {

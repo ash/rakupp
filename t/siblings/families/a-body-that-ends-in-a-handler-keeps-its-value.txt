@@ -1,0 +1,62 @@
+# A CATCH or CONTROL written last leaves the body's value to the statement
+# before it, as Rakudo 2026.12 has it (2026.11 answered Nil). That statement is
+# still sunk: a Failure there throws into the CATCH, a list is dropped, a block
+# or a loop leaves Nil; an assignment or a declaration is not sunk.
+# Class: a body that ends in a handler answers with what sinking the statement
+# before the handler leaves, whatever kind of body it is.
+=== sub
+sub a { 1; CATCH { } }; sub b { 1; CATCH { default { } } }; sub c { my $x = 5; $x + 1; CONTROL { } }; sub d { 1; CATCH { }; CONTROL { } }; sub q1 { 1; CONTROL { }; CATCH { } }; say (a, b, c, d, q1).raku
+=== every-kind-of-body
+class K { method m { 1; CATCH { } }; submethod s { 2; CONTROL { } }; multi method mm(Int) { 3; CATCH { } }; method p { self!q }; method !q { 4; CATCH { } } }; multi mu(Int) { 5; CATCH { } }; my &blk = { 6; CATCH { } }; my &pt = -> $x { $x; CATCH { } }; my &an = sub { 8; CATCH { } }; say (K.m, K.new.s, K.mm(1), K.p, mu(1), blk(), pt(7), an()).raku
+=== do-try-start-eval
+say (do { 1; CATCH { } }).raku, (try { 2; CATCH { default { } } }).raku, (await start { 3; CATCH { } }).raku, (EVAL '4; CATCH { }').raku, (EVAL 'sub { 5; CATCH { } }')().raku, (EVAL '6; CONTROL { }').raku
+=== statement-blocks
+say (do for 1, 2 { $_ * 2; CATCH { } }).raku, (do if 1 { 3; CATCH { } }).raku, (do given 1 { 4; CATCH { } }).raku, (do with 1 { 5; CATCH { } }).raku, (do for 1..3 { next if $_ == 2; $_; CATCH { } }).raku
+=== nested-tails
+sub a { { 7; CATCH { } } }; sub b { if 1 { 8; CATCH { } } }; sub c { given 1 { 9; CATCH { } } }; sub d { if 0 { 1 } else { 10; CATCH { } } }; say (a, b, c, d).raku
+=== passed-to-a-method
+say (1, 2).map({ $_ * 2; CATCH { } }).raku, (1, 2, 3).grep({ $_ > 1; CATCH { } }).raku, (1, 2, 3).first({ $_ == 2; CATCH { } }).raku, (3, 1, 2).sort({ $_; CATCH { } }).raku, (1, 2, 3).reduce({ $^a + $^b; CATCH { } }).raku, <a bb>.classify({ .chars; CATCH { } }).raku
+=== a-list-is-dropped
+my @a = 1, 2; sub g { 1, 2 }; for { (1, 2); CATCH { } }, { @a; CATCH { } }, { [1, 2]; CATCH { } }, { g(); CATCH { } }, { @a.map(* + 1); CATCH { } }, { 1 xx 2; CATCH { } }, { |(1, 2); CATCH { } }, { @a[0, 1]; CATCH { } }, { (1, 2) if 1; CATCH { } }, { try { (1, 2) }; CATCH { } } -> &c { print c().raku, " " }; say ""
+=== an-item-is-not
+my $l = (1, 2); my %h = l => (1, 2); my @n = (1, 2), 3; for { $l; CATCH { } }, { $(1, 2); CATCH { } }, { %h<l>; CATCH { } }, { @n[0]; CATCH { } }, { (1, 2).item; CATCH { } }, { %h; CATCH { } }, { 1..3; CATCH { } }, { set(1); CATCH { } }, { a => 1; CATCH { } }, { $l ?? (1, 2) !! 3; CATCH { } } -> &c { print c().raku, " " }; say ""
+=== a-block-statement-leaves-nil
+for { if 1 { 8 }; CATCH { } }, { unless 0 { 8 }; CATCH { } }, { with 1 { 8 }; CATCH { } }, { given 1 { 8 }; CATCH { } }, { { 8 }; CATCH { } }, { do { 8 }; CATCH { } }, { do if 1 { 8 }; CATCH { } }, { quietly { 8 }; CATCH { } }, { for 1, 2 { $_ }; CATCH { } } -> &c { print c().raku, " " }; say ""
+=== try-and-parens-keep-it
+for { try { 8 }; CATCH { } }, { (do { 8 }); CATCH { } }, { do 8; CATCH { } }, { quietly 8; CATCH { } }, { (8 if 1); CATCH { } }, { (8 if 0); CATCH { } } -> &c { print c().raku, " " }; say ""
+=== a-modifier
+my $x = 1; for { 7 if 1; CATCH { } }, { 7 if 0; CATCH { } }, { 7 unless 0; CATCH { } }, { 7 given 1; CATCH { } }, { 7 with 1; CATCH { } }, { $x = 5 if 1; CATCH { } }, { $x += 6 unless 0; CATCH { } }, { $_ for 1, 2; CATCH { } } -> &c { print c().raku, " " }; say $x
+=== an-assignment-is-whole
+my $x = 1; my @a = 1, 2; for { $x = 9; CATCH { } }, { @a = 3, 4; CATCH { } }, { my @b = 1, 2; CATCH { } }, { my $z = (1, 2); CATCH { } }, { my %g = a => 1; CATCH { } }, { @a .= reverse; CATCH { } }, { $x++; CATCH { } }, { $x += 2; CATCH { } }, { constant C = 5; CATCH { } }, { my $u; CATCH { } }, { @a = 5, 6 if 1; CATCH { } } -> &c { print c().raku, " " }; say $x
+=== an-assignment-in-parens
+my $x = 1; for { ($x = 7); CATCH { } }, { (my @z = 1, 2); CATCH { } } -> &c { print c().raku, " " }; say $x
+=== a-failure-goes-to-the-catch
+sub ff { fail "f" }; sub a { ff(); CATCH { default { print "caught " } } }; sub b { fail "g"; CATCH { default { print "caught " } } }; class K { method m { ff(); CATCH { default { print "caught " } } } }; say a().^name, K.m.^name; my $r = b(); say $r.^name, " ", $r.so
+=== an-object-s-sink-runs-once
+class S { method sink { print "sunk " } }; sub a { S.new; CATCH { } }; a(); my $s = S.new; sub b { $s; CATCH { } }; say b().^name; class K { method m { S.new; CATCH { } } }; K.m; do { S.new; CATCH { } }; sub t { S.new if 1; CATCH { } }; t(); say ""
+=== a-caught-exception-is-nil
+sub a { die "x"; CATCH { default { 5 } } }; sub b { 1; die "x"; CATCH { default { 5 } } }; say (a, b, do { 1; die "x"; CATCH { default { 5 } } }).raku
+=== resume
+sub a { die "x"; 4; CATCH { default { .resume } } }; sub b { 1; die "x"; CATCH { default { .resume } } }; sub c { warn "x"; 5; CONTROL { default { .resume } } }; class K { method m { 1; die "x"; CATCH { default { .resume } } } }; say (a, b, c, K.m).raku
+=== return
+sub a { return 3; CATCH { } }; sub b { return (1, 2); CATCH { } }; sub c { if 1 { return 4 }; 5; CATCH { } }; sub d(--> Int) { 6; CATCH { } }; sub q1(--> 7) { 1; CATCH { } }; say (a, b, c, d, q1).raku; sub f(--> Str) { 1; CATCH { } }; try f(); say $!.^name
+=== an-exit-phaser-last
+sub a { 1; LEAVE { } }; sub b { 1; LEAVE { }; CATCH { } }; sub c { 1; CATCH { }; LEAVE { } }; sub d { 1; KEEP { }; CATCH { } }; sub q1 { CATCH { } }; say (a, b, c, d, q1).raku
+=== an-entry-phaser-last
+sub a { 1; ENTER { 2 }; CATCH { } }; sub b { 1; CATCH { }; ENTER { 2 } }; class K { method m { 1; ENTER { 3 }; CATCH { } } }; say (a, b, K.m, do { 1; ENTER { 4 }; CATCH { } }, EVAL '1; ENTER { 5 }; CATCH { }').raku
+=== keep-or-undo
+sub a { KEEP { print "K " }; UNDO { print "U " }; 1; CATCH { } }; sub b { KEEP { print "K " }; UNDO { print "U " }; (1, 2); CATCH { } }; a(); b(); { KEEP { print "K " }; UNDO { print "U " }; 1; CATCH { } }; say ""
+=== is-rw
+my $v = 1; sub a is rw { $v; CATCH { } }; a() = 5; print "$v "; class C { has $.y = 1; method w is rw { $!y; CATCH { } } }; my $c = C.new; $c.w = 3; say $c.y
+=== a-sub-s-value-is-no-container
+my $v = 1; sub a { $v; CATCH { } }; try { a() = 5 }; say $v, " ", $!.defined
+=== once
+my $n = 0; sub a { $n++; $n; CATCH { } }; say a(), $n; sub b { state $i = 0; ++$i; CATCH { } }; b(); say b()
+=== eval-drops-too
+say (EVAL '(1, 2); CATCH { }').raku, (EVAL 'if 1 { 5 }; CATCH { }').raku, (EVAL 'my $x = 7; CATCH { }').raku, (EVAL 'die 1; CATCH { default { 5 } }').raku
+=== when-before-a-handler
+sub a { when 1 { 2 }; default { 3 }; CATCH { } }; $_ = 1; say (do given 1 { when 1 { 9 }; CATCH { } }).raku
+=== a-user-sink-s-answer
+class S { method sink { 77 } }; sub a { S.new; CATCH { } }; say a().^name
+=== an-if-that-did-not-fire
+sub a { if 0 { 5 }; CATCH { } }; sub b { 5 with Any; CATCH { } }; say (a, b, 1).elems

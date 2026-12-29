@@ -11,13 +11,13 @@
 #    all, as `do` does — so the assignment's Scalar reached the sink, and Rakudo
 #    does not sink through a container. rakupp decontainerized at the `try` and
 #    the exit-7 child died the test from outside the try's CATCH.
-# 2. A CATCH (or CONTROL) written LAST is the block's last statement in Rakudo:
-#    what precedes it runs in sink context INSIDE the block — so its throw goes
-#    into that very CATCH — and the block answers Nil. rakupp did this for a
+# 2. What precedes a CATCH (or CONTROL) written LAST runs in sink context INSIDE
+#    the block — so its throw goes into that very CATCH — and the block answers
+#    with what sinking leaves (Nil up to Rakudo 2026.11). rakupp did this for a
 #    routine but not a block, so the killed child's Proc came out of the try and
 #    threw X::Proc::Unsuccessful there instead.
 #
-# Every row was checked against Rakudo 2026.09.
+# Every row was checked against Rakudo 2026.12.
 
 my $fails = 0;
 sub ck($got, $want, $desc) {
@@ -48,7 +48,7 @@ ck(verdict({ my $q; once { $q = mkfail() } }),       'threw', 'once decontaineri
     ck($r.exitcode, 7, 'the failed Proc is kept, to read its exitcode');
 }
 
-# --- 2. a trailing CATCH: the tail is sunk inside, the block answers Nil ---
+# --- 2. a trailing CATCH: the tail is sunk inside, and its value stays ---
 {
     my $caught = 0;
     try { mkfail(); CATCH { default { $caught++ } } }
@@ -59,13 +59,13 @@ ck(verdict({ my $q; once { $q = mkfail() } }),       'threw', 'once decontaineri
     my $ctl = 0;
     ck(verdict({ try { mkfail(); CONTROL { default { $ctl++ } } } }), 'quiet', '…and a trailing CONTROL');
 }
-ck((try { forty-two(); CATCH { default { } } }).raku,  'Nil', 'try { 42; CATCH … } answers Nil');
-ck((do { forty-two(); CATCH { default { } } }).raku,   'Nil', '…do { 42; CATCH … } too');
-ck({ forty-two(); CATCH { default { } } }().raku,      'Nil', '…a called block too');
-ck((try { forty-two(); CONTROL { default { } } }).raku, 'Nil', '…and a trailing CONTROL');
+ck((try { forty-two(); CATCH { default { } } }).raku,  '42', 'try { 42; CATCH … } answers 42');
+ck((do { forty-two(); CATCH { default { } } }).raku,   '42', '…do { 42; CATCH … } too');
+ck({ forty-two(); CATCH { default { } } }().raku,      '42', '…a called block too');
+ck((try { forty-two(); CONTROL { default { } } }).raku, '42', '…and a trailing CONTROL');
 ck((try { CATCH { default { } }; forty-two() }).raku,  '42',  'a CATCH written FIRST leaves the value');
-ck((1, 2).map({ forty-two(); CATCH { default { } } }).List, (Nil, Nil), 'map with a trailing CATCH: (Nil Nil)');
-ck((for 1, 2 { forty-two(); CATCH { default { } } }).List,  (Nil, Nil), '…and for');
+ck((1, 2).map({ forty-two(); CATCH { default { } } }).List, (42, 42), 'map with a trailing CATCH: (42 42)');
+ck((for 1, 2 { forty-two(); CATCH { default { } } }).List,  (42, 42), '…and for');
 ck((do given 1 { when 1 { 'x' }; CATCH { default { } } }), 'x', 'a succeeding when still carries its value');
 {
     sub f { for ^3 { return 7; CATCH { default { } } } }

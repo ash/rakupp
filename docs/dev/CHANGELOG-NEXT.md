@@ -22,6 +22,17 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A body that ends in `CATCH` or `CONTROL` answers with the value before
+  it**, as Rakudo 2026.12 does. It was Nil, as in Rakudo 2026.11:
+
+      sub f { 1; CATCH { } }
+      say f();                                         # 1
+      say (1, 2, 3).grep({ $_ > 1; CATCH { } });       # (2 3), was ()
+
+  The statement before the handler is still in sink context: a Failure there
+  goes to the `CATCH`, and a list, a loop or an `if { … }` leaves Nil.
+  `S06-advanced/return.t` needs this from Roast `71495ac0a` on.
+
 ### Platforms and packaging
 
 - **A release becomes public complete.** Every build used to attach its own

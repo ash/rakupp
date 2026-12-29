@@ -3218,13 +3218,17 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
     if (mainlinePH && tctx().cur) hoistExprDecls(prog->stmts, tctx().cur.get(), nullptr);
     Value enterTail = Value::nil();
     if (mainlinePH && !checkOnly) runUnitEntryPhasers(prog->stmts, &enterTail);   // its FIRST and ENTER, as a program's
+    const size_t end = endBeforeHandlers(prog->stmts);   // a unit that ends in a handler: as a block that does
+    const Stmt* const tail = end ? prog->stmts[end - 1].get() : nullptr;
+    const bool handlerLast = tail && end < prog->stmts.size();
     for (auto& s : prog->stmts) {
         tctx().endCurTopStmt = s.get();   // for a `use` in it
         if (prog->mayHaveRoutineUse) preloadRoutineUses(s.get());
         if (s.get() == unitCatch) continue;
+        if (handlerLast && s->kind == NK::Block && static_cast<Block*>(s.get())->isCatch) continue;
         if (mainlinePH && !checkOnly && s->kind == NK::Block && (static_cast<Block*>(s.get())->phaser == "ENTER" ||
             static_cast<Block*>(s.get())->phaser == "FIRST") && !static_cast<Block*>(s.get())->isCatch) {   // (ran above)
-            if (&s == &prog->stmts.back()) last = enterTail;
+            if (s.get() == tail) { last = enterTail; if (handlerLast) return last; }
             continue;
         }
         // a top-level INIT just ran above; running it again here would double it
@@ -3243,7 +3247,7 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
         predeclareStmt(s.get());   // the declaration is in scope for its own initialiser
         // a statement before the last is SUNK, as in any unit: `/a./;` matches
         // `$_` there, and a `.map` runs (a regex's `{ … }` comes here too)
-        const bool sunk = &s != &prog->stmts.back();
+        const bool sunk = s.get() != tail || (handlerLast && tailIsSunk(tail));
         if (snippetStep(ownedOutside, last, [&]() -> int {
                 if (!unitCatch) { last = exec(s.get(), sunk); return 0; }
                 try { last = exec(s.get(), sunk); }
@@ -3260,12 +3264,13 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
                     }
                     }
                     if (r == 2) throw;           // nothing matched: the error goes on
+                    if (handlerLast) last = Value::nil();
                     return r == 1 ? 1 : 2;       // .resume: on with the next statement; or handled: the unit is done
                 }
                 return 0;
             })) return last;
     }
-    return last;
+    return handlerLast ? valueAfterSink(tail, std::move(last)) : last;
 }
 
 // ---- REPL support --------------------------------------------------------
@@ -3670,13 +3675,15 @@ std::string valuePhaserSlot(const BlockExpr* be);
 // after, beside the ENTERs. `tail` takes the value of one that ends the unit:
 // `EVAL q[ENTER 5]` is 5.
 void Interpreter::runUnitEntryPhasers(const std::vector<StmtPtr>& stmts, Value* tail) {
+    const size_t end = endBeforeHandlers(stmts);
     for (const char* ph : {"FIRST", "ENTER"}) for (auto& st : stmts) {
+        const bool atEnd = end && &st == &stmts[end - 1];
         if (st && st->kind == NK::Block) { auto* b = static_cast<Block*>(st.get());
             if (b->phaser != ph || b->isCatch) continue;
             std::shared_ptr<Env> sc = tctx().cur;   // (a statement form, `ENTER my $x = …`, declares in the unit)
             if (!b->stmtForm) { sc = makeSlabShared<Env>(); sc->parent = tctx().cur; }
-            Value v = execBlock(b, sc, /*sink=*/ph[0] == 'E' && (!tail || &st != &stmts.back()));
-            if (tail && &st == &stmts.back()) *tail = std::move(v);
+            Value v = execBlock(b, sc, /*sink=*/ph[0] == 'E' && (!tail || !atEnd));
+            if (tail && atEnd) *tail = std::move(v);
             continue; }
         std::vector<BlockExpr*> vp; valuePhasersInStmt(st.get(), vp, 'E');
         for (BlockExpr* be : vp) if (be->phaser == ph)
@@ -3689,12 +3696,13 @@ void Interpreter::runFirstPhasers(const std::vector<StmtPtr>& stmts) {
     std::vector<BlockExpr*> vp; valuePhasersIn(stmts, vp, 'F');
     for (BlockExpr* be : vp)
         (tctx().cur->parent ? tctx().cur->parent : tctx().cur)->define(valuePhaserSlot(be), runsInPlace(be) ? runBlockInPlace(be) : callCallable(makeClosure(be), {}));
+    const size_t end = endBeforeHandlers(stmts);
     for (auto& s : stmts) if (s->kind == NK::Block) { auto* b = static_cast<Block*>(s.get());
         if (b->phaser != "FIRST") continue;
         auto sc = makeSlabShared<Env>(); sc->parent = tctx().cur;
         // one written last is every iteration's value: kept where every iteration's scope
         // can find it, the one around the loop (runEnterPhasers reads it)
-        if (&s == &stmts.back() && tctx().cur)
+        if (end && &s == &stmts[end - 1] && tctx().cur)
             (tctx().cur->parent ? tctx().cur->parent : tctx().cur)->define("\x01first-tail", execBlock(b, sc, /*sink=*/false));
         else execBlock(b, sc); }
 }

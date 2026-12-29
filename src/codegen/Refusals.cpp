@@ -515,6 +515,16 @@ const char* shapedStoreRefusal(const std::vector<StmtPtr>& stmts) {
     return nullptr;
 }
 
+// A block whose value is wanted and that ends in a CATCH: the statement before
+// the handler is sunk, and the block's value is what sinking leaves of it
+// (valueAfterSink), which compiled code has no form of. One that leaves nothing
+// whatever it answers — a loop, an `if` — is compiled, and is Nil.
+const char* sunkTailRefusal(const std::vector<StmtPtr>& stmts) {
+    const size_t end = endBeforeHandlers(stmts);
+    return end && end < stmts.size() && sunkTailOf(stmts[end - 1].get()) != SunkTail::Nothing
+           ? "the value of a block that ends in a CATCH" : nullptr;
+}
+
 // `given X { … }` / `with X { … }`: a destructuring binder, and a body that
 // writes the topic. Native code holds the topic in a C++ local of its own, so
 // a write changed that copy: `given $s { s/a/X/ }` left $s as it was, and

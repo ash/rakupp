@@ -562,8 +562,7 @@ static bool exprYieldsContainer(const Expr* e) {
         }
         // `do { $p }` / a bare block statement: the tail statement's value is
         // the block's, container and all — a Block does not decontainerize.
-        // A phaser or named sub written after the tail does not count (a CATCH
-        // written last makes the block's value Nil, which sinks to nothing).
+        // A phaser, a CATCH or a named sub written after the tail does not count.
         case NK::BlockExpr: {
             auto* be = static_cast<const BlockExpr*>(e);
             if (be->isSub) return false;
@@ -936,17 +935,70 @@ bool Interpreter::hoistSubs(const std::vector<StmtPtr>& stmts) {
 }
 
 // ----------------- statements -----------------
-// A block-scoped phaser we run at entry/exit rather than in-place.
-// Is the body's LAST statement, in source order, a CATCH or CONTROL block, or a phaser with no
-// value (not ENTER, FIRST or INIT, whose values are theirs)? Rakudo's body then answers Nil.
-static bool trailingCatchBlock(const std::vector<StmtPtr>& body) {
-    const Stmt* s = body.empty() ? nullptr : body.back().get();
-    if (!s || s->kind != NK::Block) return false;
+// A CATCH or CONTROL written last leaves the body's value to the statement before it, which is
+// still SUNK: a Failure there throws, into that very CATCH, and the body answers with what sinking
+// leaves (Rakudo 2026.12). These say it once, for every body: a block's, a routine's, an EVAL's
+// and compiled code's.
+// The number of statements before the handlers a body ends with.
+size_t endBeforeHandlers(const std::vector<StmtPtr>& body) {
+    size_t n = body.size();
+    while (n && body[n - 1]->kind == NK::Block && static_cast<const Block*>(body[n - 1].get())->isCatch) n--;
+    return n;
+}
+// What sinking `s` leaves: Whole, an assignment's or a declaration's value, which is not sunk at all;
+// Scalar, any other expression's, unless it is a list; Nothing, a block's, a loop's or an `if`'s.
+SunkTail sunkTailOf(const Stmt* s) {
+    if (s->kind == NK::VarDecl || s->kind == NK::EnumDecl) return SunkTail::Whole;
+    const Block* only = s->kind == NK::IfStmt && static_cast<const IfStmt*>(s)->modifier ? static_cast<const IfStmt*>(s)->branches[0].second.get()
+                      : s->kind == NK::GivenStmt && static_cast<const GivenStmt*>(s)->modifier ? static_cast<const GivenStmt*>(s)->body.get() : nullptr;
+    if (only) return only->stmts.size() == 1 ? sunkTailOf(only->stmts[0].get()) : SunkTail::Nothing;   // `STMT if COND`: STMT's
+    if (s->kind != NK::ExprStmt) return SunkTail::Nothing;
+    const Expr* e = static_cast<const ExprStmt*>(s)->e.get();
+    if (!e) return SunkTail::Nothing;
+    if (e->inParens) return SunkTail::Scalar;
+    if (e->kind == NK::Assign || (e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->declare) ||
+        (e->kind == NK::MethodCall && static_cast<const MethodCall*>(e)->mutate)) return SunkTail::Whole;
+    if (e->kind == NK::Unary) {   // (`do { … }` and `quietly { … }`, not `try { … }`)
+        auto* u = static_cast<const Unary*>(e);
+        if (u->operand && u->operand->kind == NK::BlockExpr && (opEq(u->op, "do") || opEq(u->op, "quietly"))) return SunkTail::Nothing;
+    }
+    return SunkTail::Scalar;
+}
+// Is `s` to run in sink context? (An assignment in parentheses is not either: only its list is dropped.)
+bool tailIsSunk(const Stmt* s) {
+    return sunkTailOf(s) != SunkTail::Whole &&
+           !(s->kind == NK::ExprStmt && static_cast<const ExprStmt*>(s)->e && static_cast<const ExprStmt*>(s)->e->kind == NK::Assign);
+}
+// `v`, which `s` answered, as the body's value. A list in a Scalar is one item, and stays.
+Value valueAfterSink(const Stmt* s, Value v) {
+    const SunkTail k = sunkTailOf(s);
+    if (k == SunkTail::Whole && !(v.t == VT::Array && v.s == "Slip")) return v;   // (`$x = 5 if 0` is no assignment)
+    if (k == SunkTail::Nothing || (v.t == VT::Hash && v.hashKind == "Promise")) return Value::nil();
+    while (s->kind != NK::ExprStmt)   // (into a modifier's one statement: nothing else gets here but a `Slip` of Whole)
+        if (s->kind == NK::IfStmt) s = static_cast<const IfStmt*>(s)->branches[0].second->stmts[0].get();
+        else if (s->kind == NK::GivenStmt) s = static_cast<const GivenStmt*>(s)->body->stmts[0].get();
+        else return v;
+    const Expr* e = static_cast<const ExprStmt*>(s)->e.get();
+    // an object whose own `sink` has run is not handed on: its taker would run it again
+    if (v.t == VT::Object && v.obj() && v.obj()->cls && !exprYieldsContainer(e) && v.obj()->cls->findMethod("sink")) return Value::nil();
+    if (v.t != VT::Array || v.itemized) return v;
+    if (e && ((e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name[0] == '$') ||
+              (e->kind == NK::Ternary && !e->inParens))) return v;
+    return Value::nil();
+}
+// Does a body whose own statements are the first `end` answer Nil whatever they are? It does when the
+// last is a phaser with no value (not ENTER, FIRST or INIT, whose values are theirs), when there is
+// none, and when a named sub stands between the value and a handler.
+static bool endsWithoutValue(const std::vector<StmtPtr>& body, size_t end) {
+    if (!end) return !body.empty();
+    const Stmt* s = body[end - 1].get();
+    if (s->kind == NK::SubDecl) return end < body.size();
+    if (!isBlockPhaser(s)) return false;
     auto* b = static_cast<const Block*>(s);
-    return b->isCatch || b->phaser == "CONTROL" ||
-           (isBlockPhaser(s) && b->phaser != "ENTER" && b->phaser != "FIRST" && b->phaser != "INIT");
+    return b->phaser != "ENTER" && b->phaser != "FIRST" && b->phaser != "INIT";
 }
 
+// A block-scoped phaser we run at entry/exit rather than in-place.
 static bool isBlockPhaser(const Stmt* s) {
     if (s->kind != NK::Block) return false;
     auto* b = static_cast<const Block*>(s);
@@ -980,6 +1032,8 @@ void Interpreter::runEnterPhasers(const std::vector<StmtPtr>& stmts, Callable* f
     // every time it runs, so its FIRST runs every time (`for 1..3 { { FIRST … } }`: thrice).
     const bool runFirst = &stmts != t_hot.poll.firstBody &&
         (!firstOnce || !firstOnce->state.firstDone.exchange(true, std::memory_order_acq_rel));
+    const size_t end = endBeforeHandlers(stmts);
+    const Stmt* const tail = end ? stmts[end - 1].get() : nullptr;
     std::vector<BlockExpr*> vp;   // the phasers in TERM position, run with the others: a FIRST's value kept
     if (valuePh) valuePhasersIn(stmts, vp, 'E');   // where every later entry sees it (valuePhaser)
     for (int pass = runFirst ? 0 : 1; pass < 2; pass++) {
@@ -991,14 +1045,14 @@ void Interpreter::runEnterPhasers(const std::vector<StmtPtr>& stmts, Callable* f
             auto sc = makeSlabShared<Env>(); sc->parent = tctx().cur;
             // an ENTER written LAST is the block's value, computed at entry:
             // `sub f { ENTER 'SANDMAN' }` returns SANDMAN (enter-leave.t), and a FIRST's too, kept
-            if (&s == &stmts.back() && tctx().cur) {
+            if (s.get() == tail && tctx().cur) {
                 Value ev = execBlock(b, sc, /*sink=*/false);
                 tctx().cur->define("\x01enter-tail", ev);
                 if (b->phaser == "FIRST" && firstOnce) firstOnce->state.firstValue = std::make_shared<Value>(ev);
             }
             else execBlock(b, sc, /*sink=*/pass == 1);   // (a FIRST's value is kept, never sunk)
         }   // …on every later pass too, as a hoisted INIT written last is (Rakudo keeps both values)
-        else if (pass && &s == &stmts.back() && tctx().cur && ((b->phaser == "FIRST" && !runFirst) || (b->phaser == "INIT" && b->initHoisted))) {
+        else if (pass && s.get() == tail && tctx().cur && ((b->phaser == "FIRST" && !runFirst) || (b->phaser == "INIT" && b->initHoisted))) {
             const Value* lv = b->phaser == "FIRST" ? tctx().cur->find("\x01first-tail") : nullptr;   // (a loop's)
             tctx().cur->define("\x01enter-tail", b->phaser == "INIT" ? initValues_[b] :
                                firstOnce && firstOnce->state.firstValue ? *firstOnce->state.firstValue : lv ? *lv : Value::nil());
@@ -1308,12 +1362,14 @@ Value Interpreter::execBlockFull(Block* b, std::shared_ptr<Env> scope, bool sink
             !static_cast<SubDecl*>(s)->isMethod && !static_cast<SubDecl*>(s)->immediateCall) continue;
         lastIdx = i; break;
     }
-    // …except that a CATCH/CONTROL written LAST is the block's last statement,
-    // as it is a routine's: what precedes it is sunk, into that very CATCH, and
-    // the block answers Nil. Woxi's `try { await $killed; CATCH { default { } } }`
-    // threw the killed Proc's X::Proc::Unsuccessful from outside the try instead.
-    const bool trailingCatch = (entryWork & 16) && trailingCatchBlock(b->stmts);
-    if (trailingCatch) lastIdx = b->stmts.size();
+    // …except that what precedes a CATCH/CONTROL written LAST is sunk, as a
+    // routine's is, into that very CATCH (endBeforeHandlers). Woxi's
+    // `try { await $killed; CATCH { default { } } }` threw the killed Proc's
+    // X::Proc::Unsuccessful from outside the try instead.
+    const size_t end = (entryWork & 16) ? endBeforeHandlers(b->stmts) : b->stmts.size();
+    const bool noValue = (entryWork & 16) && endsWithoutValue(b->stmts, end);
+    const bool handlerLast = end < b->stmts.size() && !noValue;
+    if (noValue || (handlerLast && tailIsSunk(b->stmts[end - 1].get()))) lastIdx = b->stmts.size();
     // a CATCH {} anywhere in the block handles exceptions from the whole
     // block; a CONTROL {} registers as the dynamic handler `warn` runs
     // (they share isCatch — the phaser tells them apart, and a CONTROL
@@ -1438,7 +1494,7 @@ Value Interpreter::execBlockFull(Block* b, std::shared_ptr<Env> scope, bool sink
                             if (r == 2) markHandlerError(err->err, catchReg.serial);
                         }
                         }
-                        if (r == 1) continue;            // .resume → next statement
+                        if (r == 1) { if (handlerLast) last = Value::nil(); continue; }   // .resume → next statement
                         if (r == 0) {                    // handled
                             exiting = true;
                             runLeavePhasers(b->stmts, /*ok=*/false, tempMark);
@@ -1538,9 +1594,11 @@ Value Interpreter::execBlockFull(Block* b, std::shared_ptr<Env> scope, bool sink
         throw;
     }
     if (leaving) raiseHanded(*leaving);   // (the exit is done: see `exiting`)
-    if (trailingCatch && !tcx.returning && !tcx.loopCtl && !tcx.givenCtl) last = Value::nil();
-    else if ((entryWork & 2) && !tcx.returning && !tcx.loopCtl && tcx.cur && isBlockPhaser(b->stmts.back().get()))
+    if (noValue && !tcx.returning && !tcx.loopCtl && !tcx.givenCtl) last = Value::nil();
+    else if ((entryWork & 2) && !tcx.returning && !tcx.loopCtl && tcx.cur && end && isBlockPhaser(b->stmts[end - 1].get())) {
         if (Value* ev = tcx.cur->local("\x01enter-tail")) last = *ev;   // (ENTER, FIRST or INIT written last: its value)
+    }
+    else if (handlerLast && !tcx.returning && !tcx.loopCtl && !tcx.givenCtl) last = valueAfterSink(b->stmts[end - 1].get(), std::move(last));
     // KEEP runs on a SUCCESSFUL exit, UNDO otherwise — and success is the
     // block's outgoing value being defined (Nil, a Failure, the undefined
     // result of an `if`/`for` are not) and no cooperative `next`/`last` in
@@ -9296,18 +9354,20 @@ resumeBody:
                 if (s->kind == NK::Block && static_cast<Block*>(s)->isCatch) continue;
                 lastReal = k; break;
             }
-            // …except that a CATCH/CONTROL written LAST is the routine's last
-            // statement in Rakudo: what precedes it is sunk — a Failure there
-            // throws, into that very CATCH — and the routine answers Nil. A
-            // block's too: `(1,2).map({ $_ * 2; CATCH { … } })` is (Nil Nil).
-            const bool trailingCatch = (bodyWork & 32) && trailingCatchBlock(*c.ci().body);
-            if (trailingCatch) lastReal = nst;
+            // …except that what precedes a CATCH/CONTROL written LAST is sunk
+            // — a Failure there throws, into that very CATCH — and the routine
+            // answers with what that leaves (endBeforeHandlers). A block's too.
+            const size_t end = (bodyWork & 32) ? endBeforeHandlers(*c.ci().body) : nst;
+            const bool noValue = (bodyWork & 32) && endsWithoutValue(*c.ci().body, end);
+            const bool handlerLast = end < nst && !noValue;
+            if (noValue || (handlerLast && tailIsSunk((*c.ci().body)[end - 1].get()))) lastReal = nst;
+            if (handlerLast && resumeAt) last = Value::nil();   // (resumed: a statement that died left none)
             bool explicitTailReturn = false;   // the tail-return fast path below took it
             for (size_t i = resumeAt; i < nst; i++) {
                 runningStmt = i;
                 auto* s = (*c.ci().body)[i].get();
                 if ((bodyWork & 32) && isBlockPhaser(s)) {
-                    if (i + 1 == nst && tcx.cur)
+                    if (i + 1 == end && tcx.cur)
                         if (Value* ev = tcx.cur->local("\x01enter-tail")) last = *ev;
                     continue;
                 }
@@ -9344,7 +9404,7 @@ resumeBody:
                 // …and the same for an `is rw` routine with an IMPLICIT return:
                 // the caller asked for a container and the final expression
                 // names one, so hand THAT back rather than a copy.
-                else if (i + 1 == nst && s->kind == NK::ExprStmt && isRoutine && c.ci().retRw &&
+                else if (i + 1 == end && s->kind == NK::ExprStmt && isRoutine && c.ci().retRw &&
                          tcx.wantLvalue &&
                          tcx.wantLvalue == (int)tcx.callFrames.size()) {
                     Expr* fe = static_cast<ExprStmt*>(s)->e.get();
@@ -9383,9 +9443,11 @@ resumeBody:
                 // block's does not. So `sub f { my $p = …; $p }; f();` sinks the
                 // Proc and `{ my $p = …; $p }()` does not — Rakudo draws exactly
                 // that line, and `return $p` (above) sits on the block's side.
-                if (i == lastReal && isRoutine && !c.ci().retRw && !explicitTailReturn) tcx.valContained = false;
+                if ((i == lastReal || i + 1 == end) && isRoutine && !c.ci().retRw && !explicitTailReturn) tcx.valContained = false;
             }
-            if (trailingCatch && !explicitTailReturn) last = Value::nil();
+            if (noValue && !explicitTailReturn) last = Value::nil();
+            else if (handlerLast && !explicitTailReturn && !tcx.returning && !tcx.loopCtl && !isBlockPhaser((*c.ci().body)[end - 1].get()))
+                last = valueAfterSink((*c.ci().body)[end - 1].get(), std::move(last));
             if (fatalHere && catchBlk && last.t == VT::Hash && last.hashKind == "Failure" && last.hash())
                 failureDetonate(last);
             if (lpc && !tcx.returning) { // driver-run loop phasers, in this invocation's env
@@ -11038,14 +11100,17 @@ resumeMethodBody:
                 if (s->kind == NK::Block && static_cast<Block*>(s)->isCatch) continue;
                 lastReal = k; break;
             }
-            const bool trailingCatch = (bodyWork & 32) && trailingCatchBlock(*c.ci().body);   // as the sub path
-            if (trailingCatch) lastReal = nst;
+            const size_t end = (bodyWork & 32) ? endBeforeHandlers(*c.ci().body) : nst;   // as the sub path
+            const bool noValue = (bodyWork & 32) && endsWithoutValue(*c.ci().body, end);
+            const bool handlerLast = end < nst && !noValue;
+            if (noValue || (handlerLast && tailIsSunk((*c.ci().body)[end - 1].get()))) lastReal = nst;
+            if (handlerLast && resumeAt) last = Value::nil();
             bool explicitTailReturn = false;   // the tail-return fast path below took it
             for (size_t i = resumeAt; i < nst; i++) {
                 runningStmt = i;
                 auto* s = (*c.ci().body)[i].get();
                 if ((bodyWork & 32) && isBlockPhaser(s)) {
-                    if (i + 1 == nst && tcx.cur)
+                    if (i + 1 == end && tcx.cur)
                         if (Value* ev = tcx.cur->local("\x01enter-tail")) last = *ev;
                     continue;
                 }
@@ -11076,7 +11141,7 @@ resumeMethodBody:
                 // caller asked for a container and the final expression names one,
                 // so hand THAT back rather than a copy of its value. Only the
                 // explicit `return-rw` spelling was assignable before.
-                else if (i + 1 == nst && s->kind == NK::ExprStmt && c.ci().retRw &&
+                else if (i + 1 == end && s->kind == NK::ExprStmt && c.ci().retRw &&
                          tcx.wantLvalue &&
                          tcx.wantLvalue == (int)tcx.callFrames.size()) {
                     Expr* fe = static_cast<ExprStmt*>(s)->e.get();
@@ -11096,9 +11161,11 @@ resumeMethodBody:
                     explicitTailReturn = true;   // an explicit return keeps its value
                     break;
                 }
-                if (i == lastReal && !c.ci().retRw && !explicitTailReturn) tcx.valContained = false; // a method's tail decontainerizes too
+                if ((i == lastReal || i + 1 == end) && !c.ci().retRw && !explicitTailReturn) tcx.valContained = false; // a method's tail decontainerizes too
             }
-            if (trailingCatch && !explicitTailReturn) last = Value::nil();
+            if (noValue && !explicitTailReturn) last = Value::nil();
+            else if (handlerLast && !explicitTailReturn && !tcx.returning && !tcx.loopCtl && !isBlockPhaser((*c.ci().body)[end - 1].get()))
+                last = valueAfterSink((*c.ci().body)[end - 1].get(), std::move(last));
         }
     } catch (ReturnEx& r) { // an outer routine's `return` passing through unwinds this
                             // method: UNDO, the `let`s undone, POST still checked (#77)

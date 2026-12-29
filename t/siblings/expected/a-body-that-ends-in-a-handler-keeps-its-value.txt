@@ -1,0 +1,88 @@
+=== sub
+| (1, 1, 6, 1, 1)
+[exit 0]
+=== every-kind-of-body
+| (1, 2, 3, 4, 5, 6, 7, 8)
+[exit 0]
+=== do-try-start-eval
+| 123456
+[exit 0]
+=== statement-blocks
+| (2, 4)345(1, 3)
+[exit 0]
+=== nested-tails
+| (7, 8, 9, 10)
+[exit 0]
+=== passed-to-a-method
+| (2, 4).Seq(2, 3).Seq2(1, 2, 3).Seq6(my Mu %{Mu} = 1 => $["a"], 2 => $["bb"])
+[exit 0]
+=== a-list-is-dropped
+| Nil Nil Nil Nil Nil Nil Nil Nil Nil Nil 
+[exit 0]
+=== an-item-is-not
+| $(1, 2) $(1, 2) $(1, 2) $(1, 2) $(1, 2) {:l($(1, 2))} 1..3 Set.new(1) :a(1) (1, 2) 
+[exit 0]
+=== a-block-statement-leaves-nil
+| Nil Nil Nil Nil Nil Nil Nil Nil Nil 
+[exit 0]
+=== try-and-parens-keep-it
+| 8 8 8 8 8 Nil 
+[exit 0]
+=== a-modifier
+| 7 Nil 7 7 7 5 11 Nil 11
+[exit 0]
+=== an-assignment-is-whole
+| 9 [3, 4] [1, 2] $(1, 2) {:a(1)} [4, 3] 9 12 5 Any [5, 6] 12
+[exit 0]
+=== an-assignment-in-parens
+| 7 Nil 7
+[exit 0]
+=== a-failure-goes-to-the-catch
+| caught caught NilNil
+| Failure False
+[exit 0]
+=== an-object-s-sink-runs-once
+| sunk S
+| sunk sunk sunk 
+[exit 0]
+=== a-caught-exception-is-nil
+| (Nil, Nil, Nil)
+[exit 0]
+=== resume
+| (4, Nil, 5, Nil)
+[exit 0]
+=== return
+| (3, (1, 2), 4, 6, 7)
+| X::TypeCheck::Return
+[exit 0]
+=== an-exit-phaser-last
+| (Nil, Nil, Nil, Nil, Nil)
+[exit 0]
+=== an-entry-phaser-last
+| (2, 2, 3, 4, 5)
+[exit 0]
+=== keep-or-undo
+| K U K 
+[exit 0]
+=== is-rw
+| 5 3
+[exit 0]
+=== a-sub-s-value-is-no-container
+| 1 True
+[exit 0]
+=== once
+| 11
+| 2
+[exit 0]
+=== eval-drops-too
+| NilNil7Nil
+[exit 0]
+=== when-before-a-handler
+| 9
+[exit 0]
+=== a-user-sink-s-answer
+| Int
+[exit 0]
+=== an-if-that-did-not-fire
+| 1
+[exit 0]

@@ -1918,6 +1918,12 @@ inline bool bareProto(const SubDecl* d) {
            static_cast<const ExprStmt*>(d->body[0].get())->e->kind == NK::Whatever;
 }
 
+// A body that ends in a CATCH or CONTROL answers with what sinking the statement
+// before it leaves (InterpreterCore.cpp, which says what each of these is).
+enum class SunkTail : unsigned char { Nothing, Scalar, Whole };
+size_t endBeforeHandlers(const std::vector<StmtPtr>& body);
+SunkTail sunkTailOf(const Stmt* s);
+
 inline bool routineRefExpr(const Expr* e) {
     if (!e) return false;
     if (e->kind == NK::VarExpr) { const std::string& n = static_cast<const VarExpr*>(e)->name; return n.size() > 1 && n[0] == '&'; }
