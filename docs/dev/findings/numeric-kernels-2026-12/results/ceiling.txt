@@ -1,0 +1,16 @@
+mul100k      0.436 ms
+div200k      0.106 ms
+gcd40k       2.145 ms
+expmod2048   1.323 ms
+expmod512x10 0.306 ms
+prime1279    0.775 ms
+fact20k      1.450 ms
+pow1M+str    7.432 ms
+sum          0.496 ms
+dot          0.506 ms
+max          0.449 ms
+axpy         0.196 ms
+sin          3.005 ms
+log          3.185 ms
+sort         78.389 ms
+matmul120    0.470 ms

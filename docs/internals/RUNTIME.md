@@ -889,7 +889,7 @@ tag, consulted inside each branch):
 ```cpp
 if (m == "uc")       return Value::str(mapCase(inv.toStr(), true, 0));    // "abc".uc
 if (m == "chars")    return Value::integer(graphemeCount(inv.toStr()));   // .chars (graphemes)
-if (m == "is-prime") { /* Miller–Rabin on inv.toInt() */ }               // 7.is-prime
+if (m == "is-prime") { /* NumTheory.cpp */ }                             // 7.is-prime
 // … hundreds more …
 ```
 

@@ -1,0 +1,389 @@
+# Plan: numeric kernels — the algorithms and shapes still missing
+
+*Written 2026-12-29 at v5.13.0-89-g552fb63b, before any engine code. It asks
+one question: which numeric methods could still be built into Raku++ so that
+its arithmetic is the fastest of any Raku engine, and near C where that is
+possible? The answers come from about 80 small programs, timed the same day,
+and from C++ prototypes of the main candidates. Both are kept in
+[findings/numeric-kernels-2026-12/](../findings/numeric-kernels-2026-12/).*
+
+**Status: N0 and N1 are done (2026-12-29); N2 to N6 are not started.** What N1
+measured is [under its phase](#n1-as-built). The tables and "now" columns
+elsewhere are from before it.
+
+---
+
+## The short answer
+
+- **Raku++ is ahead of Rakudo on most numeric work,** often by 5 to 100
+  times. It is behind in a few places, and those are what this plan is for.
+- **The largest losses are missing algorithms** around big integers.
+  Multiplication, factorials and gcd are fast already. Division, `.base`,
+  `expmod` and `is-prime` were still schoolbook; N1 replaced the last three.
+- **The widest losses are common shapes that miss a fast path that exists.**
+  An array of Nums filled by `.push` loops 26 times slower than the same array
+  assigned at once.
+- **The first two phases are small** and remove the worst of it.
+
+### What this plan does not own
+
+| subject | plan |
+|---|---|
+| fused hyper operators, packed results, parallel reductions, native arrays in workers | [NUMERIC-PARALLEL-PLAN.md](NUMERIC-PARALLEL-PLAN.md) |
+| special functions, statistics, decimals, seeded random streams, a matrix library | [NUMERIC-NATIVE-PLAN.md](NUMERIC-NATIVE-PLAN.md) |
+| native values in compiled code | [NUM-UNBOX-PLAN.md](NUM-UNBOX-PLAN.md), [UNBOX-PLAN.md](UNBOX-PLAN.md) |
+| the order of all speed work | [SPEED-PLAN.md](SPEED-PLAN.md) |
+
+---
+
+## How it was measured
+
+- **Machine:** Apple M4, macOS, load average 2.4 to 4. Read the ratios, not the
+  milliseconds. Times are the best of 3 or 5 in one process, and the engines
+  ran one after another, not interleaved.
+- **Engines:** Raku++ as above, interpreted, no flags; Rakudo 2026.12; a local
+  mutsu; CPython 3.9; C with clang `-O3`; GMP.
+- **Rakudo has no JIT on arm64 macOS.** Its loop times would be better on
+  x86-64, so the loop rows flatter Raku++. The big-integer rows are
+  Rakudo's C library either way. Re-take the loop rows on Linux x86-64 before
+  quoting them.
+- **Answers:** the 45 programs of `kernels.raku` print a checksum, and Raku++
+  and Rakudo agree on all of them. The other scripts print times only.
+
+## Where Raku++ is behind Rakudo
+
+| | Raku++ ms | Rakudo ms | slower by | phase |
+|---|--:|--:|--:|---|
+| `.base(16)`, 38,000 digits | 3,190 | 15 | 213× | N1 |
+| `expmod`, 2048-bit | 133 | 1.9 | 70× | N1 |
+| `expmod`, 512-bit, 10 calls | 40 | 0.83 | 49× | N1 |
+| `is-prime`, 2¹²⁷⁹ − 1 | 484 | 22 | 22× | N1 |
+| `div`, 40,000 by 20,000 digits | 36 | 2.7 | 13× | N2 |
+| `$c++ if .is-prime` over 1..200,000 | 69 | 8.2 | 8.4× | N1 |
+| `.base(7)`, 38,000 digits | 4,561 | 816 | 5.6× | N2 |
+| 200,000 `$z += Complex.new(…)` | 116 | 29 | 4.0× | N4 |
+| 1,000,000 `$s += rand` | 143 | 46 | 3.1× | N3 |
+| digits of pi by the spigot, 600 | 44 | 18 | 2.4× | N2 |
+| `.parse-base(16)`, 32,000 digits | 111 | 46 | 2.4× | N2 |
+| Mandelbrot with `Complex` | 53 | 23 | 2.3× | N4 |
+| `grep(*.is-prime)` over 1..200,000 | 69 | 41 | 1.7× | N1 |
+| the 20,000th Fibonacci number | 16 | 9.2 | 1.7× | N2 |
+| a binomial by `* … div`, 3,000 steps | 23 | 16 | 1.5× | N2 |
+| `expmod`, 61-bit, 20,000 calls | 62 | 46 | 1.4× | N1 |
+
+`2**1_000_000` (6 ms) and `1 +< 100000` (0.4 ms) are also behind. Rakudo keeps
+big integers in binary, where a power of two costs nothing. N6 is about that.
+
+CPython is ahead on some rows where Rakudo is not: sorting a million floats
+(126 ms against 330), the sieve (65 against 254) and a 120×120 matrix product
+on nested lists (87 against 467).
+
+---
+
+## Phases
+
+| phase | what | effort | depends on |
+|---|---|---|---|
+| **N0** ✓ | benchmarks, an oracle and scaling rows | S | — |
+| **N1** ✓ | `.base` for powers of two, Montgomery `expmod`, `is-prime` | S–M | N0 |
+| **N2** | division, addition, and every base | M | N0 |
+| **N3** | shapes that miss a kernel | S–M each | — |
+| **N4** | sorting Nums, and `Complex` | M | — |
+| **N5** | fused hypers and packed results | M–L | owned by NUMERIC-PARALLEL P0–P2 |
+| **N6** | binary big integers: a decision | L–XL | N1, N2 |
+
+N1 and N3 touch different files and can run side by side.
+
+### N0: measure first
+
+- **Benchmarks:** move the kept scripts into `tools/bench/numeric/`, with a
+  driver that interleaves the engines and compares checksums.
+- **An oracle for integers:** random operands at every size boundary, checked
+  by identities that need no second engine: `$q * $b + $r == $a` with
+  `0 <= $r < $b`, and `$n.base($b).parse-base($b) == $n`. `expmod` and
+  `is-prime` are compared with Rakudo's answers, stored as a fixture.
+- **Scaling rows** in `t/scaling/run.raku` for `div`, `.base` and
+  `.parse-base`. All three are quadratic today, and the gate does not see it.
+- **`perf-guard` rows** for `expmod`, `div` and small `is-prime`.
+
+**As built.** `tools/bench/numeric/run.raku` interleaves the engines. The
+oracle that existed, `t/oracle/int.raku`, was extended instead of writing one:
+it compares with Python, which is a second engine but needs no stored fixture.
+The scaling rows for `div`, `.base(7)` and `.parse-base` are marked known until
+N2. The three new `perf-guard` rows have no baseline until the next `--record`.
+
+### N1: number theory on machine words
+
+Everything here runs on 64-bit words from `BigInt::toBinary`, which is already
+subquadratic. MSVC and wasm32 have no 128-bit integer, so the same code needs a
+32-bit word there, as the gcd code in `BigInt.cpp` already does.
+
+**`.base` for powers of two.** Two loops do one long division per digit:
+`.base` in `MethodCallPart3.cpp`, which also prepends each digit to the string,
+and `bigRadixDigits` in `Builtins.cpp`, behind `%x`, `%o` and `%b`. Both should
+read digits straight off the words. The conversion takes 0.8 ms for 38,000
+digits, so about 1 ms in place of 3,190. This is the best return in the plan.
+
+**`expmod`.**
+
+- **One word (modulus under 2⁶³):** stay in registers. Today even
+  `expmod(3, 1000003, 101)` builds BigInts.
+- **Longer, odd modulus:** Montgomery multiplication with a fixed window.
+- **Even modulus:** Montgomery does not apply. Keep division, on N2's kernel.
+- **Unchanged:** a negative exponent (the modular inverse), and the error for a
+  modulus of zero or less.
+
+| | now | prototype | Rakudo | GMP |
+|---|--:|--:|--:|--:|
+| 2048-bit | 133 ms | 3.1 ms | 1.9 ms | 1.3 ms |
+| 512-bit, one call | 4.0 ms | 0.05 ms | 0.08 ms | 0.03 ms |
+| 61-bit, 20,000 calls | 62 ms | 1.2 ms | 46 ms | — |
+
+At 2048 bits the plain prototype still loses to Rakudo. It has no separate
+squaring, which does about half the word products, and most of an `expmod` is
+squarings. Phase N1 is not done until that row is at or below Rakudo's.
+
+**`is-prime`.**
+
+- **One word:** Montgomery products and fewer bases: 2, 7 and 61 settle
+  everything below 4,759,123,141, and seven known bases settle the rest of 64
+  bits. Prototype: 4.6 ms over 1..200,000, against 69 now. That figure is the
+  arithmetic alone. What the call adds has to be measured, and `.is-prime`
+  should become an operation of the loop kernels.
+- **Longer:** the same Montgomery code. The prototype puts one round at 0.96 ms
+  for 2¹²⁷⁹ − 1, so twelve rounds take about 11.5 ms, against 484 now and
+  Rakudo's 22.
+- **A correctness gain on the way:** past 3.3·10²⁴ the test uses twelve fixed
+  bases, and composites that pass a fixed set can be constructed. Baillie–PSW
+  (one base-2 round and a Lucas test) has no known counterexample and needs
+  fewer products.
+
+*Done when* every N1 row in the table above is at or below Rakudo.
+
+#### N1 as built
+
+In `src/NumTheory.cpp`. Best of 15 (3 turns of 5), interleaved, load about 3;
+"before" is a build of the commit N1 started from:
+
+| | before | now | Rakudo |
+|---|--:|--:|--:|
+| `.base(16)`, 38,000 digits | 3,239 ms | 0.80 | 14.7 |
+| `expmod`, 2048-bit | 130 | 1.4 | 1.8 |
+| `expmod`, 512-bit, 10 calls | 38 | 0.35 | 0.79 |
+| `expmod`, 61-bit, 20,000 calls | 60 | 9.8 | 44 |
+| `is-prime`, 2¹²⁷⁹ − 1 | 480 | 0.61 | 21.5 |
+| `$c++ if .is-prime` over 1..200,000 | 69 | 4.2 | 8.4 |
+| `grep(*.is-prime)` over 1..200,000 | 69 | 17 | 39 |
+| `.base(7)`, 38,000 digits (an N2 row) | 4,584 | 39 | 813 |
+
+**What differs from the design above:**
+
+- **An even modulus needs no division.** It is split into its odd part and its
+  power of two, and the two answers are combined.
+- **Baillie–PSW** is what `is-prime` uses past 3.3·10²⁴. Below that, thirteen
+  prime bases are a proof.
+- **Other bases** take as many digits per division as fit in a limb. That is
+  the last item of N2's "every other base", early. They are still quadratic.
+- **The falsifier was real:** a call of `.is-prime` cost about 180 ns and the
+  test 18. So it became an operation of the loop kernels, and a kernel now
+  accepts a bare `.method` on the loop's topic, `.abs` and `.sqrt` included.
+- **`--target=js`** has the same bases and the Lucas test now.
+
+**Still behind Rakudo:** `is-prime($i)`, called as a function in a loop: 26 ms
+over 1..200,000 against 14 (83 before). What is left there is the call.
+
+**Wrong answers found on the way, fixed:** two composites of 24 and 25 digits
+were called prime; a big prime held as a Str or a Rat was not prime; `expmod`,
+`sprintf('%d')` and `.UInt` misread a long number in a Str; `.Int` of a Rat
+stopped at 2⁶³.
+
+### N2: division, addition, every base
+
+**Division.** `BigInt::divmod` allocates several BigInts per quotient limb.
+Two replacements, both prototyped, both agreeing with it on quotient and
+remainder:
+
+| digits | now | flat long division | Newton | Rakudo |
+|---|--:|--:|--:|--:|
+| 2,000 / 1,000 | 0.21 ms | 0.09 | 0.13 | — |
+| 8,000 / 4,000 | 1.9 ms | 0.96 | 0.56 | 0.12 |
+| 16,000 / 8,000 | 7.9 ms | 2.9 | 1.1 | 0.49 |
+| 40,000 / 20,000 | 41 ms | 14 | 2.5 | 2.7 |
+| 128,000 / 64,000 | 342 ms | 146 | 7.0 | 29 |
+
+*(The prototypes ran together, on a busier machine than the first table, so
+their "now" is up to a third higher.)*
+
+- **Flat long division** is the same algorithm over plain arrays. It wins up to
+  about 1,000 digits and allocates nothing per limb.
+- **Newton's method** gets the quotient from a few multiplications, so it
+  inherits the fast multiply. It wins from about 2,000 digits.
+- **The middle stays open.** Between roughly 2,000 and 20,000 digits Rakudo is
+  ahead of both. The candidates are long division on 64-bit words (the gcd code
+  has one that keeps only the remainder, `modWords`) and the Burnikel–Ziegler
+  recursion. Prototype both before choosing.
+
+**Addition.** `addMag` carries through one serial chain, at about 1.3 ns a
+limb. `mulRun` in the same file already splits a magnitude into independent
+chains and settles the carries afterwards. Do the same for `addMag` and
+`subMag`. The Fibonacci row is the test.
+
+**Every other base.** `.base(7)`, `.parse-base` and Rat fractions should split
+at a power of the base near the middle, recursively, on the new division. Below
+a few limbs, take as many digits per division as fit in a word, not one.
+
+*Done when* every N2 row is at or below Rakudo, and `div`, `.base` and
+`.parse-base` pass the scaling gate.
+
+### N3: shapes that miss a kernel
+
+`RAKUPP_KERNEL_TRACE=1` named the refusal in each case. None needs a new
+algorithm.
+
+| shape | now | what the same work costs on a fast path |
+|---|--:|--:|
+| `$s += @a[$i] * @a[$i]`, `@a` filled by `.push` | 126 ms | 4.9 ms, assigned |
+| matrix product, `@a[$i][$k]`, 120×120 | 406 ms | 12.6 ms, flat array |
+| `[+] @a` | 22 ms | 0.5 ms, `.sum` |
+| `@a.max`, Nums | 19 ms | 0.45 ms, C |
+| `@a».log` | 122 ms | 5.8 ms, `».sin` |
+| sieve storing `False` | 245 ms | 0.26 ms, C over odd numbers only |
+
+1. **Boxed Nums in a loop kernel.** The kernel takes an array of Nums only when
+   it is packed, and `.push` does not pack. Let it read and store a boxed Num
+   as it does a boxed Int (`IntKernel.cpp`, "holds neither a plain Int nor a
+   plain Str"), and push one (".push of this type"). Packing on `.push` is the
+   alternative. It would also save memory, but it changes an array's form while
+   it grows, which is where PACKED-ARRAY had its races. Take the kernel route
+   first.
+2. **Rows of Nums.** `@g[i][j]` is a grid kernel for rows of Ints and Bools.
+   Add rows of Nums, packed and boxed.
+3. **`[+]`, `[min]`, `[max]` as `.sum`, `.min`, `.max`,** when no user operator
+   shadows them. One difference to keep: `(-0e0, -0e0).sum` is `0e0`, because
+   it starts from 0, and `[+] (-0e0, -0e0)` is `-0e0`, on both engines.
+4. **`.min` and `.max` over Nums.** `foldLane` and `borrowedNumericFold` take
+   Ints only. NaN, and which of two equal zeros is kept, must match the general
+   path.
+5. **More hyper methods.** `log`, `log2`, `log10`, `floor`, `ceiling`, `round`
+   and `sign` join `hyperMethCode`. Decline a negative `log`, as `sqrt` does.
+   This is part of NUMERIC-PARALLEL P8, taken early because it is a few lines.
+6. **`Bool` stores.** The classic sieve is refused because a container of Bools
+   is read-only to a kernel. The undo log has to put back a `Bool`, not an Int.
+7. **`rand` in a kernel.** The generator costs about 1.2 ns and the loop 143.
+   **The hazard:** a kernel that gives up starts its loop again, which would
+   draw twice. It must save the generator's state on entry and restore it, or
+   `srand` stops being reproducible.
+8. **Shaped arrays,** `@m[$i;$j]` over `my num @m[n;n]`, and typed declarations
+   inside a kernel's body. Last, because fewer programs use them.
+
+*Done when* each shape is within 2× of its fast form, C rows excepted, and
+`RAKUPP_NO_KERNELS=1` gives the same output on every test.
+
+### N4: sorting Nums, and Complex
+
+**Sorting.** Ints have a native path (`sortByNativeInt`, 88 ms a million).
+Nums go through a general comparison: 208 to 450 ms in these runs. A radix
+sort over the bits, carrying each element's index, took 7.3 ms in the
+prototype. That excludes building the answer. Three rules keep the result the
+same: equal elements stay in order, `-0e0` and `0e0` compare the Same, and NaN
+goes last. The same sort should serve `.sort(-*)` and a block that answers a
+Num, and Int keys as well if it beats the path they have.
+
+**`Complex`.** An addition costs about 190 ns, against 3 for a Num, because it
+falls through to `applyArithGeneral`. In steps:
+
+1. An early arm for two plain Complex operands and `+ - * /`.
+2. A lean `Complex.new` (364 ns now, Rakudo 123).
+3. A kernel type that holds a Complex in two slots, as the exact numbers
+   already do, with `.re`, `.im`, `.abs` and `.conj`.
+
+The arithmetic must stay `std::complex`'s, whose product treats infinities
+specially, so every tier gives one answer.
+
+*Done when* both Complex rows are at or below Rakudo and a million Nums sort in
+under 40 ms.
+
+### N5: whole-array expressions
+
+`[+] (@a »*« @b)` builds a list of a million boxed values to throw away: 26 ms
+over plain arrays, 48 over `num` arrays, 0.5 in C. This is NUMERIC-PARALLEL P0
+to P2, and that plan has the design. **Two things are new here:**
+
+- N3's items 3 to 5 do a small part of its P1 and P8.
+- Summing in eight fixed lanes ran 6 times faster than in order (0.08 ms
+  against 0.49 a million), with plain loops and the same bits on every machine.
+  It changes the last bits against Rakudo, so it fits only the `race`/`hyper`
+  spelling, which is that plan's option (a) in P3.
+
+A matrix product needs a name before it needs a kernel. That is `mat-mul` in
+NUMERIC-NATIVE M7. A plain reordered loop did 120×120 in 0.16 ms against 0.45
+for the naive order, with no BLAS and no hand-written SIMD.
+
+### N6: binary big integers, a decision
+
+Magnitudes are stored in base 10⁹. That makes printing linear and everything
+else slower. Binary limbs were measured and rejected before
+([HASHFILL-AND-BIGINT.md](../findings/HASHFILL-AND-BIGINT.md#the-road-not-taken)),
+because printing got much slower. Measured again with today's transform
+multiply:
+
+| digits | print, base 10⁹ | print from binary | add now | add, GMP | multiply now | multiply, GMP |
+|---|--:|--:|--:|--:|--:|--:|
+| 40 | 0.18 µs | 0.3 µs | 0.02 µs | under 0.01 | 0.05 µs | 0.01 |
+| 1,000 | 4.3 µs | 9.2 µs | 0.15 µs | 0.01 | 2.9 µs | 0.6 |
+| 16,326 | 0.07 ms | 0.41 ms | 2.4 µs | 0.2 | 0.15 ms | 0.05 |
+| 261,211 | 1.1 ms | 13 ms | 38 µs | 3 | 1.6 ms | 1.2 |
+
+*("Print from binary" is the conversion to base 10⁹ plus printing that. GMP is
+hand-tuned assembly: a bound, not a forecast.)*
+
+- **For:** addition and small products could be several times faster, shifts
+  and powers of two nearly free, and N1's conversions would go.
+- **Against:** printing is still 2 to 12 times slower. The rejection holds for
+  a program that prints what it computes. Rats, whose parts are small, print
+  often. And it is a rewrite of the class every Rat stands on.
+
+**Recommendation: decide after N2.** If additions and mid-size division still
+lose to Rakudo then, prototype binary limbs behind the same `BigInt` interface
+and judge on the whole table, with printing and Rats in it.
+
+---
+
+## Decisions for the maintainer
+
+1. **N6,** after N2.
+2. **N3 item 1:** kernels that read boxed Nums (recommended), or arrays that
+   pack as they grow.
+3. **Baillie–PSW for big `is-prime`:** built as recommended.
+4. **Where N1 lives:** built as `src/NumTheory.cpp`, as recommended.
+
+## Hazards
+
+- **Aliased operands:** `divmod` must not be given one object as both input and
+  output, and the code says so. The new kernels should read all input first.
+- **The work budget:** `g_bigIntBudget` is paid in the schoolbook multiply.
+  `**` must stay interruptible when its products go another way.
+- **MSVC and wasm32:** no 128-bit integers, and no `__builtin_*_overflow`: use
+  `IntOps.h`.
+- **Contraction:** compile Num kernels with it off, as the existing ones are.
+- **The other back ends:** `--exe` shares the runtime. `--target=js` has its
+  own `is-prime`, kept in step by hand.
+- **Kernels give up and start again,** so nothing they do may be visible twice.
+
+## Gates, every phase
+
+- `t/run.raku` and Roast, no regressions; the sibling gate of
+  [FIXING.md](../FIXING.md) for each routine changed.
+- The N0 oracle, with 32-bit words forced as well.
+- Each kernel against `RAKUPP_NO_KERNELS=1`: same output, bit for bit.
+- `perf-guard --check`: no other row slower.
+- The phase's rows of the table above, re-timed interleaved with Rakudo.
+
+## What would falsify this plan
+
+- **N1:** the call to `.is-prime` costs more than the test, so a faster test
+  does not show. Then the work is in dispatch, not here.
+- **N2:** mid-size division cannot reach Rakudo in base 10⁹. That is the case
+  for N6.
+- **N3:** the extra element types slow the Int kernels. `loopsum` and `hash` in
+  `perf-guard` would show it.

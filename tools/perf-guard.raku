@@ -255,6 +255,19 @@ my %kernels =
     junctionwide => 'my $j = any(1 .. 1000); my $needle = 500;
                   my int $n = 0; my $c = 0;
                   while $n < 2_000 { $c = $c + 1 if $needle ~~ $j; $n = $n + 1 }; say $c;',
+    # expmod, primes, bigdiv (2026-12-29) — big-integer work beyond `*`, which no
+    #   kernel above does (docs/dev/plans/NUMERIC-KERNELS-PLAN.md).
+    #   expmod — a 2048-bit modular power, forty times: the Montgomery products
+    #            of src/NumTheory.cpp. One long division a bit took 80× as long.
+    #   primes — small .is-prime in a loop, which is a kernel's operation, and
+    #            in a grep, which is a call: the call costs more than the test.
+    #   bigdiv — 9,000 digits by 4,500, long division (phase N2 replaces it).
+    expmod    => 'my $m = 2**2048 - 1942289; my $x = 3; $x = expmod($x + $_, $m - 2, $m) for ^40;
+                  say $x % 1000003;',
+    primes    => 'my $c = 0; for 1 .. 2_000_000 { $c++ if .is-prime };
+                  say $c, " ", (1 .. 500_000).grep(*.is-prime).elems;',
+    bigdiv    => 'my $a = 7 ** 10_650; my $b = 3 ** 9_430; my $t = 0;
+                  for 1 .. 40 -> $i { $t += ($a + $i) div $b % 1009 }; say $t;',
     # loadtime (2026-10-10) — 1,200 routines and classes of ordinary code, declared
     #   and never called, so the time is the lexer, the parser, the checks and
     #   the declaring, which every kernel above spends a line on. Issue #141:
@@ -278,7 +291,7 @@ class C@I@ { has $.a = @I@; method m($z) { $!a + $z div 2 } }
 # they used to carry two hardcoded copies of it.
 my @KERNELS = <fib asg loopsum hash strscan strpass subcall rats regexloop
                 method attrread privmeth multimeth multiwhere multidecline objnew userplus mainnext mainwhen exprnext
-                junction junctionwide intcat prepend sharedappend substrloop loadtime>;
+                junction junctionwide intcat prepend sharedappend substrloop expmod primes bigdiv loadtime>;
 
 # …and it must stay in step with %kernels. A kernel added to the hash but not to
 # this list is never measured and never gated, silently — the same shape as

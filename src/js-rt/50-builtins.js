@@ -48,7 +48,8 @@ function round(v, scale) {
 }
 function sign(v) { const c = numCmp(v, 0); return Number.isNaN(c) ? NaN : c; }
 function isPrime(v) {
-    const n = toNumeric(v);
+    let n = toNumeric(v);
+    if (n instanceof RRat && n.d === 1n) n = n.n;
     if (!isIntVal(n)) return false;
     if (typeof n === 'bigint') { if (n < 2n) return false; return millerRabin(n); }
     if (n < 2) return false; if (n < 4) return true; if (n % 2 === 0 || n % 3 === 0) return false;
@@ -59,14 +60,49 @@ function millerRabin(n) {
     if (n % 2n === 0n) return n === 2n;
     let d = n - 1n, r = 0n; while (d % 2n === 0n) { d /= 2n; r++; }
     const modpow = (b, e, m) => { let res = 1n; b %= m; while (e > 0n) { if (e & 1n) res = res * b % m; b = b * b % m; e >>= 1n; } return res; };
-    for (const a of [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n]) {
+    // As the interpreter's (NumTheory.cpp): the thirteen bases are a proof below
+    // 3.3e24, and above it base 2 and a Lucas test are Baillie-PSW.
+    const proven = n < 3317044064679887385961981n;
+    for (const a of proven ? [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n, 41n] : [2n]) {
         if (a >= n) break;
         let x = modpow(a, d, n); if (x === 1n || x === n - 1n) continue;
         let comp = true;
         for (let i = 1n; i < r; i++) { x = x * x % n; if (x === n - 1n) { comp = false; break; } }
         if (comp) return false;
     }
-    return true;
+    return proven || extraStrongLucas(n);
+}
+function jacobi(a, n) {
+    let j = 1; a %= n;
+    while (a) {
+        while (!(a & 1n)) { a >>= 1n; const m = n & 7n; if (m === 3n || m === 5n) j = -j; }
+        [a, n] = [n, a];
+        if ((a & 3n) === 3n && (n & 3n) === 3n) j = -j;
+        a %= n;
+    }
+    return n === 1n ? j : 0;
+}
+function isSquare(n) {
+    let x = 1n << BigInt((n.toString(2).length + 1) >> 1);
+    for (;;) { const y = (x + n / x) >> 1n; if (y >= x) return x * x === n; x = y; }
+}
+function extraStrongLucas(n) {
+    let P = 3n;
+    for (;; P++) {
+        const j = jacobi(P * P - 4n, n);
+        if (j < 0) break;
+        if (j === 0 || (P === 23n && isSquare(n))) return false;
+    }
+    let d = n + 1n, s = 0; while (!(d & 1n)) { d >>= 1n; s++; }
+    let v = 2n, w = P;                         // V_k and V_k+1
+    for (const b of d.toString(2)) {
+        const m = (v * w - P + n) % n;
+        if (b === '1') { v = m; w = (w * w - 2n + n) % n; }
+        else { w = m; v = (v * v - 2n + n) % n; }
+    }
+    if ((v === 2n || v === n - 2n) && (2n * w - P * v) % n === 0n) return true;
+    for (let r = 0; r + 1 < s; r++) { if (v === 0n) return true; v = (v * v - 2n + n) % n; }
+    return false;
 }
 // As the interpreter's (MethodCallTail.cpp): a modulus of zero or less is
 // refused, as Rakudo refuses it; a negative exponent raises the modular inverse;

@@ -1,0 +1,13 @@
+form	rakupp	rakudo
+add Complex	57.62 ms	18.67 ms
+mul Complex	58.87 ms	28.36 ms
+add Num	0.95 ms	22.47 ms
+Complex.new	109.27 ms	36.89 ms
+rand only	27.19 ms	16.05 ms
+rand add	35.28 ms	27.54 ms
+is-prime small, grep	65.06 ms	38.46 ms
+is-prime small, loop	69.16 ms	8.19 ms
+fib big add 5000	2.51 ms	4.89 ms
+push Num 300k	22.54 ms	37.86 ms
+pow 2**100000	0.43 ms	0.00 ms
+1 +< 100000	0.41 ms	0.00 ms

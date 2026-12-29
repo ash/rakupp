@@ -1,0 +1,13 @@
+loop over pushed	126.31 ms
+loop over assigned	4.88 ms
+loop over num @	4.89 ms
+sum pushed	0.91 ms
+sum assigned	0.48 ms
+[+] assigned	22.07 ms
+max assigned	19.18 ms
+max num @	18.94 ms
+[+] >>*<< num	47.67 ms
+matmul packed rows	406.14 ms
+matmul flat packed	12.62 ms
+sieve Bool store	244.57 ms
+sieve Int store	178.67 ms

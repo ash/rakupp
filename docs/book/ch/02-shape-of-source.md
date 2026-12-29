@@ -140,6 +140,7 @@ embedding host loads; it always carries all four.
 | `IStr.h` | the interned-string field |
 | `MethodName.h` | `MName`, the packed method name used by the dispatch chain |
 | `BigInt.{h,cpp}` | arbitrary-precision integers, base 10^9 |
+| `NumTheory.{h,cpp}` | `expmod`, `is-prime` and digits in a base, on binary machine words |
 | `IntOps.h` | portable overflow-checked arithmetic and bit intrinsics |
 | `Ref.h`, `BodyPool.h` | the intrusive reference count, and where a `Value`'s out-of-line blocks live |
 | `ValueVec.h`, `ValueHash.h` | the array and the hash behind a `Value` |

@@ -677,7 +677,6 @@ a-push-is-the-same-push-wherever-it-is-written/a-program-s-own-push
 a-push-is-the-same-push-wherever-it-is-written/a-push-that-calls-the-next-one-twice
 a-push-is-the-same-push-wherever-it-is-written/a-scalar-attribute-made-an-array
 a-push-is-the-same-push-wherever-it-is-written/a-type-object-or-Nil-pushed-onto
-trim-round-join-and-head-answer-the-same-however-they-are-reached/Int-of-a-Rat-past-int64
 trim-round-join-and-head-answer-the-same-however-they-are-reached/Numeric-of-a-mixin
 trim-round-join-and-head-answer-the-same-however-they-are-reached/a-Str-enum-trimmed-and-split
 trim-round-join-and-head-answer-the-same-however-they-are-reached/a-fraction-character-made-an-Int
@@ -809,3 +808,6 @@ mro-kept-between-lookups/role-with-a-parent
 sized-native-attribute/p16
 a-body-that-ends-in-a-handler-keeps-its-value/a-user-sink-s-answer
 a-body-that-ends-in-a-handler-keeps-its-value/an-if-that-did-not-fire
+a-sprintf-flag-means-the-same-at-any-size/precision-of-a-negative-6d
+a-sprintf-flag-means-the-same-at-any-size/precision-zero-decimal-6d
+a-sprintf-flag-means-the-same-at-any-size/precision-zero-of-a-letter-6d

@@ -1,0 +1,38 @@
+# A loop kernel refused `.abs` on the topic while it took `$_.abs`; `.is-prime`
+# is an operation of a kernel too.
+# Class: `.method` in a loop is `$_.method`, for every method a kernel knows and
+# every way the topic is made.
+=== the-same-as-written-out
+my ($a, $b) = 0, 0; for -40..40 { $a += .abs + .sign; $a++ if .is-prime }; for -40..40 { $b += $_.abs + $_.sign; $b++ if $_.is-prime }; say "$a $b"
+=== a-num
+my $s = 0e0; for 1..100 { $s += .sqrt; $s += .Num / 3 }; say $s.fmt('%.9f')
+=== a-text
+my $c = 0; my $t = ''; for 95..105 { $c += .chars; $t ~= .Str }; say "$c $t"
+=== a-modifier
+my $c = 0; $c++ if .is-prime for 1..100; my $d = 0; $d += .abs for -10..10; say "$c $d"
+=== an-inner-topic
+my $c = 0; for 1..20 { my $o = $_; for 1..20 { $c++ if .is-prime && $o.is-prime }; $c += 100 if .is-prime }; say $c
+=== a-given-inside
+my $c = 0; for 1..30 { given $_ * 2 + 1 { $c++ if .is-prime }; $c += 1000 if .is-prime }; say $c
+=== a-given-of-a-text
+my $c = 0; for 1..30 { given "x$_" { $c += .chars; $c += .ord } }; say $c
+=== a-topic-from-outside
+my $c = 0; given 7 { for ^10 -> $i { $c += .abs + $i; $c++ if .is-prime } }; say $c; $_ = -3; my $d = 0; loop (my $i = 0; $i < 5; $i++) { $d += .abs }; say $d
+=== a-topic-that-is-no-int
+my $c = 0; for 1.5, 2.0, 3 { $c++ if .is-prime }; for <7 8 9> { $c++ if .is-prime }; for 2**89 - 1, 2**89 { $c++ if .is-prime }; say $c
+=== a-topic-past-int64
+my $c = 0; for 2**63 - 30 .. 2**63 + 30 { $c++ if .is-prime }; say $c
+=== while-and-until
+my $n = 2**40; $n++ until $n.is-prime; my $m = 100; $m-- while !$m.is-prime; say "$n $m"
+=== a-bool-of-it
+my $t = 0; my $last = False; for 1..50 { $last = .is-prime; $t += .is-prime ?? 2 !! 1; $t += .is-prime.Int }; say "$t $last"
+=== a-sum-of-bools
+my $t = 0; for 1..50 { $t += .is-prime }; say $t; my $s = ''; for 1..7 { $s ~= .is-prime }; say $s
+=== next-and-last
+my @p; for 1..* { next unless .is-prime; @p.push: $_; last if @p == 10 }; say @p
+=== with-a-method-added
+use MONKEY-TYPING; augment class Int { method twice { self * 2 } }; my $c = 0; for 1..10 { $c += .twice; $c++ if .is-prime }; say $c
+=== a-method-wrapped
+Int.^find_method('is-prime').wrap(method (|) { 'wrapped' }); my $c = ''; for 1..3 { $c ~= .is-prime }; say $c
+=== a-class-s-own
+class K { method abs { 'own' }; method is-prime { 'mine' } }; my $s = ''; for K.new, K.new { $s ~= .abs ~ .is-prime }; say $s

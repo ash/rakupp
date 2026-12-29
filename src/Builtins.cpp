@@ -2,6 +2,7 @@
 //
 // One of the parts BuiltinsParts.h lists; what they share is declared there.
 #include "BuiltinsParts.h"
+#include "NumTheory.h"
 #include "PlainFill.h"
 #include "SupplySteps.h"
 #include "Sandbox.h"
@@ -3464,23 +3465,22 @@ ValueList toList(const Value& v) {
 // grammar with Raku's conventions: sign-magnitude for negatives, `#` prefixes 0b/0o/0x,
 // precision = minimum digits (precision 0 of value 0 → empty), `0` flag ignored with a
 // precision or with left-justify.
-static std::string fmtRadix(long long val, int base, bool upper, const std::string& flags,
-                            int width, int prec, bool signFlags, int langRev = 1) {
-    bool neg = val < 0;
-    unsigned long long u = neg ? (unsigned long long)(0 - (unsigned long long)val)
-                               : (unsigned long long)val;
-    const char* dig = upper ? "0123456789ABCDEF" : "0123456789abcdef";
-    std::string digits;
-    if (u == 0) digits = "0";
-    else while (u) { digits = std::string(1, dig[u % base]) + digits; u /= base; }
+// `digits` are the number's own in that radix, a `-` first when it is negative:
+// a number past 64 bits comes the same way as a short one, so a flag cannot
+// mean one thing for the one and another for the other.
+static std::string fmtDigits(std::string digits, int base, bool upper, const std::string& flags,
+                             int width, int prec, bool signFlags, int langRev = 1) {
+    const bool neg = !digits.empty() && digits[0] == '-';
+    if (neg) digits.erase(0, 1);
+    const bool zero = digits == "0";
     if (prec >= 0) {
-        if (val == 0 && prec == 0) digits = "";
+        if (zero && prec == 0) digits = "";
         else if ((int)digits.size() < prec) digits = std::string(prec - digits.size(), '0') + digits;
     }
     // `#` prefix: 0b/0B for binary, 0x/0X for hex; octal forces a single leading 0
     // (skipped when the digits already begin with 0, matching C/Raku).
     std::string prefix;
-    if (flags.find('#') != std::string::npos && val != 0) {
+    if (flags.find('#') != std::string::npos && !zero) {
         if (base == 2)       prefix = upper ? "0B" : "0b";
         else if (base == 16) prefix = upper ? "0X" : "0x";
         else if (base == 8 && !digits.empty() && digits[0] != '0') prefix = "0";
@@ -3522,38 +3522,18 @@ static std::string fmtRadix(long long val, int base, bool upper, const std::stri
 // Digits of a BigInt in the given radix (2/8/16), sign included — for %b/%o/%x
 // on arbitrary-precision Ints (toInt() would truncate at 64 bits).
 static std::string bigRadixDigits(const BigInt& v, int radix, bool upper) {
-    static const char* lo = "0123456789abcdef";
-    static const char* up = "0123456789ABCDEF";
-    const char* digs = upper ? up : lo;
-    BigInt n = v.abs(), r10(radix);
-    if (n.isZero()) return "0";
-    std::string out;
-    while (!n.isZero()) {
-        BigInt q, r;
-        BigInt::divmod(n, r10, q, r);
-        out += digs[(int)r.toLL()];
-        n = q;
-    }
-    if (v.sign < 0) out += '-';
-    std::string rev(out.rbegin(), out.rend());
-    return rev;
+    return (v.sign < 0 ? "-" : "") + magnitudeDigits(v, (unsigned)radix, upper);
 }
 
-// Format an exact decimal-digit string (BigInt) for %d: honors width and the
-// '-', '0', '+', ' ' flags (precision on integers is rare; digits stay exact).
-static std::string fmtBigDec(std::string digits, const std::string& flags, long long width, long long prec = -1) {
-    bool neg = !digits.empty() && digits[0] == '-';
-    std::string sign = neg ? "-" : (flags.find('+') != std::string::npos ? "+" :
-                                    flags.find(' ') != std::string::npos ? " " : "");
-    if (neg) digits = digits.substr(1);
-    // integer precision zero-pads the digit run itself (`%32.32x` of a 128-bit value)
-    if (prec > (long long)digits.size()) digits = std::string(prec - digits.size(), '0') + digits;
-    std::string body = sign + digits;
-    if ((long long)body.size() >= width) return body;
-    if (flags.find('-') != std::string::npos) return body + std::string(width - body.size(), ' ');
-    if (flags.find('0') != std::string::npos)
-        return sign + std::string(width - body.size(), '0') + digits;
-    return std::string(width - body.size(), ' ') + body;
+static std::string fmtRadix(long long val, int base, bool upper, const std::string& flags,
+                            int width, int prec, bool signFlags, int langRev = 1) {
+    unsigned long long u = val < 0 ? (unsigned long long)(0 - (unsigned long long)val)
+                                   : (unsigned long long)val;
+    const char* dig = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    char buf[65]; char* p = buf + sizeof buf;   // 64 binary digits and a sign
+    do { *--p = dig[u % base]; u /= base; } while (u);
+    if (val < 0) *--p = '-';
+    return fmtDigits(std::string(p, buf + sizeof buf), base, upper, flags, width, prec, signFlags, langRev);
 }
 
 // Raku's %f is DECIMAL-string based where C's is binary: it renders the value at
@@ -3615,6 +3595,16 @@ static bool sprintfBigNum(const Value& av, BigInt& out) {
     out = BigInt::fromU64((unsigned long long)std::ldexp(m, 53)) * BigInt(2).pow(e - 53);
     if (av.toNum() < 0) out = -out;
     return true;
+}
+[[noreturn]] static void sprintfBadType(char conv, const Value& v, const std::string& fmt);
+// The number a Str or a Match argument of an integer directive is, whole: its
+// text went through a machine integer, so a long one was 0. Text that is no
+// number has no such directive, and an empty one is 0.
+static Value sprintfNumber(char conv, Value v, const std::string& fmt) {
+    if ((v.t != VT::Str && v.t != VT::Match) || !v.hashKind.empty()) return v;
+    Value n = numifyStrFailure(v.toStr());
+    if (!n.isNumeric()) sprintfBadType(conv, v, fmt);
+    return n;
 }
 [[noreturn]] static void sprintfBadType(char conv, const Value& v, const std::string& fmt) {
     std::string type = isJunction(v) ? "Junction" : v.typeName();
@@ -3729,18 +3719,18 @@ std::string doSprintf(const std::string& fmt, const ValueList& args, int langRev
             case 'd': case 'i': {
                 // an arbitrary-precision Int (or a Rat/Num too big for long long)
                 // formats from its exact decimal digits, not a saturated toInt()
-                Value av = nextArg();
+                Value av = sprintfNumber(conv, nextArg(), fmt);
                 if (isJunction(av)) sprintfBadType(conv, av, fmt);
                 if ((av.t == VT::Any || av.t == VT::Nil) && g_revInterp) {   // 0, warning of an `element`
                     Interpreter::UninitNameScope nm(*g_revInterp, av.t == VT::Nil ? std::string() : std::string("element"));
                     g_revInterp->warnUninitNum(av);
                 }
                 if (av.t == VT::Num && !std::isfinite(av.toNum())) sprintfBadType(conv, av, fmt);
-                if (BigInt bn; sprintfBigNum(av, bn)) { out += fmtBigDec(bn.toString(), flags, width, prec); break; }
-                if (av.t == VT::Int && av.big()) { out += fmtBigDec(av.big()->toString(), flags, width, prec); break; }
+                if (BigInt bn; sprintfBigNum(av, bn)) { out += fmtDigits(bn.toString(), 10, false, flags, width, prec, true); break; }
+                if (av.t == VT::Int && av.big()) { out += fmtDigits(av.big()->toString(), 10, false, flags, width, prec, true); break; }
                 if (av.t == VT::Rat && av.ratN() && av.ratD() && !av.ratD()->isZero()) {
                     BigInt q, r; BigInt::divmod(*av.ratN(), *av.ratD(), q, r);
-                    if (q.toString().size() > 18) { out += fmtBigDec(q.toString(), flags, width, prec); break; }
+                    if (q.toString().size() > 18) { out += fmtDigits(q.toString(), 10, false, flags, width, prec, true); break; }
                 }
                 out += fmtRadix(av.toInt(), 10, false, flags, width, prec, true); break;
             }
@@ -3755,19 +3745,19 @@ std::string doSprintf(const std::string& fmt, const ValueList& args, int langRev
                     size_t p2; while ((p2 = flags2.find(' ')) != std::string::npos) flags2.erase(p2, 1);
                     while ((p2 = flags2.find('+')) != std::string::npos) flags2.erase(p2, 1);
                 }
-                Value av = nextArg();
+                Value av = sprintfNumber(conv, nextArg(), fmt);
                 if (isJunction(av)) sprintfBadType(conv, av, fmt);
                 if (av.t == VT::Num && !std::isfinite(av.toNum())) sprintfBadType(conv, av, fmt);
-                if (BigInt bn; sprintfBigNum(av, bn)) { out += fmtBigDec(bigRadixDigits(bn, radix, upper), flags2, width, prec); break; }
+                if (BigInt bn; sprintfBigNum(av, bn)) { out += fmtDigits(bigRadixDigits(bn, radix, upper), radix, upper, flags2, width, prec, prefixable, langRev); break; }
                 if (av.t == VT::Int && av.big()) { // arbitrary-precision: exact digits
-                    out += fmtBigDec(bigRadixDigits(*av.big(), radix, upper), flags2, width, prec);
+                    out += fmtDigits(bigRadixDigits(*av.big(), radix, upper), radix, upper, flags2, width, prec, prefixable, langRev);
                     break;
                 }
                 if (av.t == VT::Rat && av.ratN() && av.ratD() && !av.ratD()->isZero()) {
                     BigInt q, r;
                     BigInt::divmod(*av.ratN(), *av.ratD(), q, r); // truncate toward zero
                     if (q.toString().size() > 18) {
-                        out += fmtBigDec(bigRadixDigits(q, radix, upper), flags2, width, prec);
+                        out += fmtDigits(bigRadixDigits(q, radix, upper), radix, upper, flags2, width, prec, prefixable, langRev);
                         break;
                     }
                 }

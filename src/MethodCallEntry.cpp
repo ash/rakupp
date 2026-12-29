@@ -5,6 +5,7 @@
 // thousands of lines down it, and the two type questions that `~~` and `.isa`
 // ask of one, kept per symbol generation. Each answer is the one the chain's
 // own arm gives; anything tagged, user-declared or extended goes the long way.
+#include "NumTheory.h"
 #include "BuiltinsParts.h"
 #include "CoreLanes.h"
 #include <unordered_set>
@@ -186,7 +187,7 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
     // (The plain-value test is Interpreter.h's, which -O's rtMElems and
     // rtMDefined make too. `.Num`, `.chars` and an Array's `.elems` are answered
     // below, with the lanes.)
-    if (args.empty() && m.size() >= 2 && m.size() <= 7 && rtQueryPlain(inv) &&
+    if (args.empty() && m.size() >= 2 && m.size() <= 8 && rtQueryPlain(inv) &&
         pristineBut(Touch::PlainValue | Touch::Reports)) {   // (each arm below that reads a container reports it)
         // `.WHICH` of a plain value — the general arm's own answer (whichOf)
         auto which = [&]() {
@@ -209,6 +210,7 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
                 // (-2**63's abs is a big Int: the chain's)
                 if (opEq(m, "abs") && inv.i != std::numeric_limits<long long>::min())
                     return Value::integer(inv.i < 0 ? -inv.i : inv.i);
+                if (opEq(m, "is-prime")) return Value::boolean(inv.i > 0 && isPrimeU64((uint64_t)inv.i));
                 break;
             case VT::Str:
                 if (opEq(m, "Str")) return inv;

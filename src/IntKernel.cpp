@@ -47,6 +47,7 @@
 #include "InterpreterParts.h"
 #include "RatNum.h"
 #include "IntOps.h"
+#include "NumTheory.h"
 #include "BuiltinsShared.h"   // graphemeCount
 #include "PlainFill.h"
 #include "ChainKernel.h"
@@ -128,7 +129,7 @@ enum class KOp : uint8_t {
     NSqrt, NAbs,   // `.sqrt`, `.abs` of a Num (a negative's square root bails)
     SNum,     // a Num's text
     // more integer operators and pure methods
-    Pow, Min, Max, Abs, Sign, Gcd, Lcm,
+    Pow, Min, Max, Abs, Sign, IsPrime, Gcd, Lcm,
     BAnd, BOr, BXor, Shl, Shr,   // +& +| +^ +< +>
     Ord, Uc, Lc, Substr,
     OrdAt,    // nqp::ordat(a, b), or with no b nqp::chars(a): plain ASCII text only
@@ -737,9 +738,9 @@ bool nativeIntParam(const Callable& c, const std::string& name) {
     return i >= 0 && nativeIntTypeName((*c.ci().params)[i].type);
 }
 
-bool plainVarRead(const VarExpr* v) {
+bool plainVarRead(const VarExpr* v, bool topicCall = false) {
     return !v->declare && !v->viaPseudoPkg && !v->pkgSymbol && !v->processScoped &&
-           !v->nativeIntRead && !v->nativeNumRead && !v->nativeStrRead && !v->synthTopic;
+           !v->nativeIntRead && !v->nativeNumRead && !v->nativeStrRead && (topicCall || !v->synthTopic);
 }
 // …or of a variable declared `int` / `num` (of any width: its value says which)
 bool nativeVarRead(const VarExpr* v) {
@@ -2470,7 +2471,9 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             const bool natVar = L && (nativeVarRead(v) || (!L->sub && nativeStrVarRead(v)));
             if (L && !L->selfs.empty() && !v->attrBare.empty() && v->name[0] == '$' && v->attrTwin.empty() && plainVarRead(v))
                 return attrVar(k, c, v, t);
-            if (!natParam && !natVar && !plainVarRead(v))
+            // (a `.method`'s own `$_` is the loop's or a given's topic, when the kernel holds that)
+            const bool topicCall = L && !L->sub && v->synthTopic && lookup(v->name);
+            if (!natParam && !natVar && !plainVarRead(v, topicCall))
                 return refuse("variable " + v->name + " (a declaration or a special form)");
             if (!L) {
                 const int i = paramIndex(*c, v->name);
@@ -2990,6 +2993,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             else if ((mn == "abs" || mn == "sign") && !na && it == KT::Int) {
                 n = k.node(mn == "abs" ? KOp::Abs : KOp::Sign); n->a = inv; t = KT::Int;
             }
+            else if (mn == "is-prime" && !na && it == KT::Int) { n = k.node(KOp::IsPrime); n->a = inv; t = KT::Bool; }
             // (an Int's square root is a Num, as Int.sqrt answers)
             else if (mn == "sqrt" && !na && (it == KT::Num || it == KT::Int)) {
                 n = k.node(KOp::NSqrt); n->a = asNum(k, inv, it); t = KT::Num;
@@ -4625,6 +4629,10 @@ int64_t signFn(const KNode* n, int64_t* fr, KRun& R) {
     const int64_t x = krun(n->a, fr, R);
     return (x > 0) - (x < 0);
 }
+int64_t isPrimeFn(const KNode* n, int64_t* fr, KRun& R) {
+    const int64_t x = krun(n->a, fr, R);
+    return x > 0 && isPrimeU64((uint64_t)x);
+}
 // `.ord` of an ASCII first character; an empty string's is Nil
 int64_t ordFn(const KNode* n, int64_t* fr, KRun& R) {
     const std::string& s = srun(n->a, fr, R);
@@ -5299,6 +5307,7 @@ void link(KNode* n) {
         case KOp::Shr: n->fn = binFn<KOp::Shr, kX, kX>; break;
         case KOp::Abs: n->fn = absFn; break;
         case KOp::Sign: n->fn = signFn; break;
+        case KOp::IsPrime: n->fn = isPrimeFn; break;
         case KOp::Ord: n->fn = ordFn; break;
         case KOp::OrdAt: n->fn = ordAtFn; break;
         case KOp::Uc: n->sfn = caseFn<true>; break;

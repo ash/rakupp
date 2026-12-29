@@ -52,6 +52,9 @@
 #   rakupp t/scaling/run.raku --list             # the shapes, one per line
 #   rakupp t/scaling/run.raku --once --engine=rakudo   # each shape once, small: is it valid Raku?
 #
+# A shape whose work is subquadratic but not linear states its own bound with
+# `max`: a conversion between bases 1e9 and 2 is Karatsuba, x27 for x8.
+#
 # Adding a shape: a `load` item is one statement with @I@ for its index; a
 # `work` program does @N@ of something. Each must print nothing, or end its
 # output with `ok` (the gate appends `say 'ok'` and checks for it, so a shape
@@ -103,9 +106,9 @@ sub load(Str $name, Str $item, Str :$pre = '', Str :$post = '', Int :$n = 1000, 
 }
 
 # a program doing @N@ of one thing, timing itself
-sub work(Str $name, Str $code, Int :$n = 10_000, Str :$known) {
+sub work(Str $name, Str $code, Int :$n = 10_000, Str :$known, Real :$max) {
     @SHAPES.push: %(
-        :domain<run>, :$name, :$n, :$known,
+        :domain<run>, :$name, :$n, :$known, :$max,
         gen => -> Int $count {
             "my \$SCALING-T0 = now;\n" ~ $code.subst('@N@', $count, :g) ~
             "\nsay 'TIME ', (now - \$SCALING-T0) * 1000;\nsay 'ok';\n"
@@ -312,6 +315,16 @@ work 'buf-push',         Q｢my $b = Buf.new; $b.push(1) for ^@N@;｣, :n(20_000
 work 'buf-append',       Q｢my $c = Buf.new; $c.append(1, 2) for ^@N@;｣, :n(5000);
 work 'buf-append-blob',  Q｢my $p = Blob.new(0 xx 64); my $c = Buf.new; $c.append($p) for ^@N@;｣, :n(5000);   # #165
 
+# -- run: big integers, by their length (docs/dev/plans/NUMERIC-KERNELS-PLAN.md)
+work 'int-base-16',      Q｢my $c = (3 ** @N@).base(16).chars;｣, :n(20_000), :max(5 * $K);
+work 'int-sprintf-x',    Q｢my $c = sprintf('%x', 3 ** @N@).chars;｣, :n(20_000), :max(5 * $K);
+work 'int-base-7',       Q｢my $c = (3 ** @N@).base(7).chars;｣, :n(20_000),
+     :known('one short division of the whole number per limb of digits: N2 splits it at a power of the base');
+work 'int-parse-base',   Q｢my $c = ('f' x @N@).parse-base(16);｣, :n(5_000),
+     :known('one multiplication of the whole number per digit: N2 splits the string in halves');
+work 'int-div',          Q｢my $c = 7 ** (2 * @N@) div 3 ** @N@;｣, :n(5_000),
+     :known('long division: N2 divides by Newton, on the fast multiply');
+
 # -- run: objects, calls, control
 work 'object-new',       Q｢class P { has $.x }; my @o = (^@N@).map({ P.new(x => $_) });｣;
 work 'method-calls',     Q｢class P { method m($x) { $x } }; my $o = P.new; my $s = 0; $s += $o.m($_) for ^@N@;｣;
@@ -495,8 +508,9 @@ for @run -> %s {
     # the long run: linear is about $K times the short one, and a run that has
     # taken half as long again as the most that could pass is stopped
     my $long-n  = $n * $K;
-    my $timeout = 2 + $wall * $MAX-RATIO * 1.5;
-    my ($long, $lv) = measure(%s, $long-n, %s<known> ?? 1 !! 3, $timeout, :enough($short * $MAX-RATIO));
+    my $most = %s<max> // $MAX-RATIO;
+    my $timeout = 2 + $wall * $most * 1.5;
+    my ($long, $lv) = measure(%s, $long-n, %s<known> ?? 1 !! 3, $timeout, :enough($short * $most));
     my $ratio = $long / $short;
     my $what = "{fmt-n($n)} -> {fmt-n($long-n)}: {$short.fmt('%.0f')} -> {$long == Inf ?? '∞' !! $long.fmt('%.0f')} ms";
     note "# $label  n=$what  x{$ratio == Inf ?? '∞' !! $ratio.fmt('%.1f')}" if $VERBOSE;
@@ -513,7 +527,7 @@ for @run -> %s {
         next;
     }
     else {
-        $superlinear = $ratio > $MAX-RATIO && $long >= $JUDGE-MS;
+        $superlinear = $ratio > $most && $long >= $JUDGE-MS;
         $verdict = "x{$ratio.fmt('%.1f')} for x$K the size ($what)";
     }
 

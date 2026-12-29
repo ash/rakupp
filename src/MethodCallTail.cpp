@@ -4,6 +4,7 @@
 #include "CoreLanes.h"
 #include "Coro.h"
 #include "MergeSort.h"
+#include "NumTheory.h"
 
 namespace rakupp {
 
@@ -1943,22 +1944,18 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
     }
     // .UInt — Int coercion that fails on negatives
     if (m == "UInt") {
-        // a non-numeric string is a FAILURE, not a silent 0 — same ladder as .Int
-        if (inv.t == VT::Str || inv.t == VT::Match) {
-            Value nv = numifyStrFailure(inv.toStr());
-            if (nv.t == VT::Hash && nv.hashKind == "Failure") return nv;
+        // `.Int` and a look at the sign: exact at any length, and a Failure for
+        // what has no Int (a string that is no number, NaN)
+        Value iv = inv;
+        if (inv.t == VT::Str || inv.t == VT::Match || inv.t == VT::Rat || inv.t == VT::Num) {
+            ValueList none;
+            iv = methodCall(inv, "Int", none);
+            if (iv.t != VT::Int) return iv;
         }
-        // exact past int64: a big Int stays big, a large Num converts exactly
-        if ((inv.t == VT::Int && inv.big()) || (inv.t == VT::Num && std::fabs(inv.n) >= 9223372036854775807.0)) {
-            Value iv = inv.t == VT::Int ? inv : numToIntExact(std::trunc(inv.n));
-            if (iv.t == VT::Int && iv.big() ? iv.big()->sign < 0 : iv.toInt() < 0)
-                return armedFailure("X::OutOfRange", "Cannot coerce " + iv.toStr() + " to UInt: it is negative");
-            return iv;
-        }
-        long long v = inv.toInt();
-        if (v < 0) return armedFailure("X::OutOfRange",
-            "Cannot coerce " + std::to_string(v) + " to UInt: it is negative");
-        return Value::integer(v);
+        else if (inv.t != VT::Int) iv = Value::integer(inv.toInt());
+        if (iv.big() ? iv.big()->sign < 0 : iv.toInt() < 0)
+            return armedFailure("X::OutOfRange", "Cannot coerce " + iv.toStr() + " to UInt: it is negative");
+        return iv.big() ? Value::bigint(*iv.big()) : Value::integer(iv.toInt());
     }
     // Baggy.kxxv — every key repeated by its weight
     if (m == "kxxv" && inv.t == VT::Hash && inv.hash() &&
@@ -6343,9 +6340,21 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             return Value::range(v, v, false, false);
         }
         if (m == "expmod" && args.size() >= 2) { // modular exponentiation (bigint-safe)
-            BigInt base = inv.big() ? *inv.big() : BigInt(inv.toInt());
-            BigInt e = args[0].big() ? *args[0].big() : BigInt(args[0].toInt());
-            BigInt mod = args[1].big() ? *args[1].big() : BigInt(args[1].toInt());
+            if (inv.t == VT::Int && !inv.big() && args[0].t == VT::Int && !args[0].big() && args[0].i >= 0 &&
+                args[1].t == VT::Int && !args[1].big() && args[1].i > 0) {
+                const uint64_t m = (uint64_t)args[1].i, r = powModU64(magU(inv.i), (uint64_t)args[0].i, m);
+                return Value::integer((long long)(inv.i < 0 && r && (args[0].i & 1) ? m - r : r));
+            }
+            // (a Str, a Rat or a Num is its Int first, however long that is)
+            auto whole = [&](Value v) {
+                if (v.t == VT::Str || v.t == VT::Match) v = numifyStrOrThrow(v.toStr());
+                if (v.t != VT::Int) { ValueList none; v = methodCall(v, "Int", none); }
+                if (v.t != VT::Int) throw RakuError{Value::typeObj("X::AdHoc"), "expmod: not a number that has an Int"};
+                return v.big() ? *v.big() : BigInt(v.toInt());
+            };
+            BigInt base = whole(inv);
+            BigInt e = whole(args[0]);
+            BigInt mod = whole(args[1]);
             // A modulus of zero or less has no residues to answer in; Rakudo
             // refuses it (libtommath's "Value out of range"), and answering, as
             // this did, gave 0 for 0 and -12 for `expmod(-3, 5, -7)`.
@@ -6376,15 +6385,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 base = inv;
                 e = e.abs();
             }
-            BigInt result(1), b = modOf(base);
-            // square-and-multiply over e's bits (via halving)
-            BigInt two(2), cur = e;
-            while (!cur.isZero()) {
-                BigInt q, r; BigInt::divmod(cur, two, q, r);
-                if (!r.isZero()) result = modOf(result * b);
-                b = modOf(b * b);
-                cur = q;
-            }
+            const BigInt result = powMod(base, e, mod);
             return result.fitsLL() ? Value::integer(result.toLL()) : Value::bigint(result);
         }
     }

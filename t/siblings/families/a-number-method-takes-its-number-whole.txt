@@ -1,0 +1,49 @@
+# `is-prime` and `expmod` read a Str, a Rat or a Num through int64 or a double,
+# and `.Int` and `.UInt` of a Rat stopped at 2**63: a big prime as a Str was not
+# prime. Twelve fixed bases called a composite of 24 digits a prime.
+# Class: a method that wants an integer takes the invocant's or the argument's
+# whole value, whatever type holds it and however long it is.
+=== is-prime-by-type
+my $m = 2**127 - 1; say ($m, $m.Str, "$m", $m / 1, FatRat.new($m, 1), "0x{$m.base(16)}", $m + 0i, IntStr.new($m, 'x')).map({ (try .is-prime) // 'dies' })
+=== is-prime-is-not
+say (2.5, 7.0, "2.1", "7/1", "1e3", 1e30, 2e0**67, NaN, Inf, -7, -(2**127 - 1), 0, 1, True, (2**127 - 1) / 2).map(*.is-prime)
+=== is-prime-of-a-list
+say (1, 2, 3).is-prime, [7, 7].is-prime, {a => 1, b => 2}.is-prime, (1..5).is-prime
+=== is-prime-sub-form
+say is-prime(2**89 - 1), is-prime((2**89 - 1).Str), is-prime(318665857834031151167461), is-prime(3317044064679887385961981), is-prime(17), is-prime("17")
+=== is-prime-every-spelling
+my $n = 2**61 - 1; my @a = 7, 9, $n; say $n.is-prime, $n."is-prime"(), $n.&is-prime, @a>>.is-prime, @a.grep(*.is-prime), @a.map(&is-prime), (@a.first(!*.is-prime)), $n ~~ :is-prime, 9 ~~ :!is-prime
+=== is-prime-of-a-type-object
+Int.is-prime
+=== is-prime-of-a-type-object-rat
+Rat.is-prime
+=== is-prime-of-no-number
+"abc".is-prime
+=== a-natives-is-prime
+my int $i = 97; my uint64 $u = 18446744073709551557; my int8 $s = -7; say $i.is-prime, $u.is-prime, $s.is-prime
+=== an-enum-s
+enum E (A => 7, B => 8); say A.is-prime, B.is-prime
+=== is-prime-of-one-s-own
+class Int2 is Int { }; class C { method is-prime { 'mine' } }; say C.new.is-prime, Int2.new(7).is-prime; use MONKEY-TYPING; augment class Int { method is-odd { self % 2 == 1 } }; my $c = 0; for 1..50 { $c++ if .is-prime && .is-odd }; say $c
+=== is-prime-wrapped
+my $c = 0; sub is-prime($x) { 'own' }; for 1..5 { $c++ if .is-prime }; say $c, is-prime(4)
+=== expmod-by-type
+my $m = 2**127 - 1; say expmod($m.Str, 3, 1000003), expmod(3, $m.Str, 1000003), expmod(3, 5, $m.Str), expmod($m / 1, 2, 1000003), expmod(1e30, 3, 1000003), expmod(5.7, 3, 7), expmod(True, 3, 7)
+=== expmod-every-modulus
+for 1, 2, 7, 8, 2**63 - 25, 2**63, 2**64 - 1, 2**64, 2**64 + 13, 10**30, 2**130, 7 * 2**130 -> $m { print expmod(3, 0, $m), " ", expmod(-3, 5, $m), " ", expmod(2**100 + 1, 2**70 + 3, $m), " ", expmod(2**65, 2**65, $m), "; " }; say ""
+=== expmod-inverse
+say expmod(3, -1, 7), " ", expmod(-3, -3, 2**70), " ", expmod(5, -2, 1000000007), " ", expmod(3, -2**70, 10**20 + 1)
+=== expmod-refused
+for { expmod(7, 3, 0) }, { expmod(7, 3, -5) }, { expmod(2, -1, 8) }, { expmod(6, -1, 2**70) } -> &c { try c(); print $!.^name, " " }; say ""
+=== expmod-method-form
+say 5.expmod(3, 7), " ", (2**100).expmod(2**80 + 1, 10**30 + 57)
+=== a-rat-s-int
+say (2**70 / 3).Int, " ", (-(2**70) / 3).Int, " ", Int(2**70 / 3), " ", FatRat.new(2**80, 3).Int, " ", (2**63 / 1).Int, " ", (-(2**63) / 1).Int, " ", (7 / -2).Int, " ", <1180591620717411303424/3>.Int
+=== a-rat-s-uint
+say (2**70 / 3).UInt, " ", (7/2).UInt, " ", 1e30.UInt, " ", (2**70).UInt, " ", "1180591620717411303424".UInt, " ", "12".UInt, " ", (3, 4).UInt, " ", True.UInt
+=== a-uint-that-has-none
+for { (-(2**70) / 3).UInt }, { "-5".UInt }, { (-1e30).UInt }, { "abc".UInt }, { NaN.UInt } -> &c { my $r = c(); print $r.defined, " " }; say ""
+=== a-coercion-to-int
+my Int(Rat) $x = 2**70 / 3; sub f(Int() $n) { $n }; say $x, " ", f(2**70 / 3), " ", f("1180591620717411303424")
+=== rat-roundings
+my $r = 2**70 / 3; say $r.floor, " ", $r.ceiling, " ", $r.round, " ", $r.truncate, " ", $r.Int, " ", (-$r).floor, " ", (-$r).Int

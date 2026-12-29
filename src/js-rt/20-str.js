@@ -402,7 +402,7 @@ function parseBase(s, base) {
     }
     return normBig(neg ? -n : n);
 }
-function toBase(v, base) {
+function toBase(v, base, digits) {
     const b = Number(toInt(base)), x = toNumeric(v);
     if (x instanceof RRat || x instanceof RNum || (typeof x === 'number' && !Number.isInteger(x))) {
         const f = toFloat(x);
@@ -411,7 +411,9 @@ function toBase(v, base) {
         if (fp > 0) { s += '.'; for (let i = 0; i < 10 && fp > 0; i++) { fp *= b; const d = Math.floor(fp); s += d.toString(b).toUpperCase(); fp -= d; } }
         return s;
     }
-    return big(x).toString(b).toUpperCase();
+    // an Int has no fraction: the digits asked for are zeros
+    const n = digits === undefined || digits instanceof RWhatever ? 0 : Number(toInt(digits));
+    return big(x).toString(b).toUpperCase() + (n > 0 ? '.' + '0'.repeat(n) : '');
 }
 function strUniname(s) { return Nil; }
 

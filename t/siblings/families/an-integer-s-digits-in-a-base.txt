@@ -1,0 +1,36 @@
+# `.base` and `sprintf`'s %x, %o and %b took one long division per digit; they
+# read digits off the binary words now, or several at a time.
+# Class: an integer's digits in a base are the same whichever size of number and
+# whichever spelling asks for them.
+=== every-base
+my $n = 3**90 + 1; say (2..36).map({ $n.base($_) }).join(" ")
+=== every-base-small
+say (2..36).map({ 1295.base($_) }).join(" "); say (2..36).map({ (-1295).base($_) }).join(" ")
+=== at-the-edges-of-a-word
+say (2**32, 2**32 - 1, 2**63, 2**63 - 1, -(2**63), 2**64, 2**64 - 1, 2**64 + 1, 2**128 - 1, 2**128).map({ (.base(2).chars, .base(8), .base(16), .base(32), .base(10), .base(7)) }).join(" ")
+=== zeros-inside
+say ((2**200 + 1).base(16), (2**200).base(8), (7**60).base(7), (7**60 + 1).base(49 div 7), (10**40).base(10), (36**30).base(36)).join(" ")
+=== digits-asked-for
+say (5.base(2, 0), 5.base(2, 3), (2**70).base(16, 2), 0.base(2, 2), (-5).base(2, 1), 5.base(2, *), True.base(2), True.base(2, 1)).join(" ")
+=== no-such-base
+for { 5.base(1) }, { (2**70).base(37) }, { 5.base(2, -1) } -> &c { my $r = c(); print $r.defined, " ", $r.exception.^name, " " }; say ""
+=== a-rat-and-a-num
+say ((2**100 / 3).base(2), 255.5.base(16), (-255.5).base(16), (98/99).base(10, 0), 1e30.base(16), (2**80 + 1/2).base(36), -0e0.base(16), 0.1.base(3)).join(" ")
+=== a-rat-whose-carry-reaches-the-top
+say ((2**80 - 1/1000).base(16, 1), (1 - 1/10**9).base(2, 3), (36**20 - 1/10**6).base(36, 2)).join(" ")
+=== sprintf-big
+say sprintf('%x %X %o %b %30x %-30x %030x', 2**70 + 10, 2**70 + 10, 2**70, 2**65, 2**70, 2**70, 2**70)
+=== sprintf-negative
+say sprintf('%x %o %b', -(2**70) - 10, -(2**70), -(2**65))
+=== sprintf-other-types
+say sprintf('%x %x %x %o', 2**70 / 3, 1e30, "1180591620717411303424", (2**80 / 7))
+=== fmt
+say (2**70).fmt('%x'), " ", (2**70, 255).fmt('%x', ','), " ", 255.fmt('%b')
+=== there-and-back
+my $n = 7**300 + 5; say (2..36).grep({ $n.base($_).parse-base($_) != $n }).elems
+=== nqp-base-i
+use nqp; my $d := nqp::decont(2**200 + 1); say nqp::base_I($d, 16), " ", nqp::base_I($d, 7), " ", nqp::base_I($d, 36)
+=== sprintf-of-a-text
+say sprintf("%d %x %u %o %b", "1180591620717411303424", "0xff", "1180591620717411303424", "1e3", ""), " ", sprintf("%x %d %x", "7.9", " 12 ", <255>), " ", "1180591620717411303424".fmt("%x"), " ", sprintf("%x", ("a12" ~~ /\d+/))
+=== sprintf-of-no-number
+for { sprintf("%x", "abc") }, { sprintf("%d", "abc") }, { sprintf("%b", "12x") } -> &c { try c(); print $!.^name, " " }; say ""

@@ -13,7 +13,7 @@ own — is in Appendix D.
 | what a value *is* | `Value.h` | Chapter 8 |
 | string performance | `Value.h` `CowStr`, `BuiltinsShared.h` | Chapters 9 and 24 |
 | where a value's out-of-line blocks live | `Ref.h`, `BodyPool.h`, `SlabPool.h` | Chapter 41, VALUE32-PLAN.md |
-| the number tower | `BigInt.cpp`, `IntOps.h`, `Value::rat` | Chapter 11 |
+| the number tower | `BigInt.cpp`, `NumTheory.cpp`, `IntOps.h`, `Value::rat` | Chapter 11 |
 | scoping, assignment, binding | `InterpreterCore.cpp` `lvalue`, `evalAssign` | Chapter 12 |
 | cyclic garbage | `Cycle.cpp` | Chapter 12 |
 | how lists and argument lists are stored | `ValueVec.h` `RVec`, `Value.h`'s `ValueList` | Chapter 12 |

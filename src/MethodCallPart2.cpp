@@ -8468,6 +8468,12 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // `(2**64).Int` answered 9223372036854775807.
         if (inv.t == VT::Int && inv.big()) return Value::bigint(*inv.big());
         if (inv.t == VT::Num) return numToIntExact(std::trunc(inv.n)); // exact past 2**63 (`1e19.Int` saturated) — L2 F13
+        // …and a Rat's: its parts are BigInts, and the quotient is one
+        if (inv.t == VT::Rat && inv.ratN() && inv.ratD() && !inv.ratN()->fitsLL()) {
+            BigInt q, rem;
+            BigInt::divmod(*inv.ratN(), *inv.ratD(), q, rem);
+            return q.fitsLL() ? Value::integer(q.toLL()) : Value::bigint(q);
+        }
         return Value::integer(inv.toInt());
     }
     if (m == "isNaN") {

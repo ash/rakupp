@@ -99,13 +99,60 @@ def base_str(v, b):
     return ('-' if v < 0 else '') + s
 
 
+# Miller-Rabin with 24 random bases, so no number is built to pass them.
+def probably_prime(r, n):
+    if n < 2:
+        return False
+    for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29):
+        if n % p == 0:
+            return n == p
+    d, s = n - 1, 0
+    while d % 2 == 0:
+        d, s = d // 2, s + 1
+    for _ in range(24):
+        x = pow(r.randrange(2, n - 1), d, n) if n > 4 else 1
+        if x in (1, n - 1):
+            continue
+        for _ in range(s - 1):
+            x = x * x % n
+            if x == n - 1:
+                break
+        else:
+            return False
+    return True
+
+
+def next_prime(r, n):
+    n |= 1
+    while not probably_prime(r, n):
+        n += 2
+    return n
+
+
+def prime_candidate(r):
+    kind = r.randint(0, 6)
+    if kind == 0:                                  # a prime
+        return next_prime(r, r.getrandbits(r.choice([5, 11, 21, 33, 62, 63, 64, 65, 80, 82, 130, 300])))
+    if kind == 1:                                  # p(k(p-1) + 1): the shape strong pseudoprimes have
+        p = next_prime(r, r.getrandbits(r.choice([10, 20, 31, 32, 33, 45, 70])) + 3)
+        return p * (r.choice([2, 3, 4, 5, 6]) * (p - 1) + 1)
+    if kind == 2:                                  # a square
+        return next_prime(r, r.getrandbits(r.choice([10, 31, 32, 33, 60, 100]))) ** 2
+    if kind == 3:                                  # passes the prime bases to 7 or beyond (OEIS A014233)
+        return r.choice([3215031751, 2152302898747, 3474749660383, 341550071728321, 3825123056546413051,
+                         318665857834031151167461, 3317044064679887385961981])
+    if kind == 4:
+        return r.randint(-5, 3000)
+    return operand(r, 12)
+
+
 def lsb(v): return (v & -v).bit_length() - 1
 
 
 def case(r):
     op = r.choice(['add', 'sub', 'mul', 'mul', 'div', 'div', 'mod', 'divmod-identity', 'cmp',
                    'gcd', 'lcm', 'pow', 'expmod', 'shl', 'shr', 'and', 'or', 'xor', 'not',
-                   'base', 'parse-base', 'msb', 'lsb', 'str'])
+                   'base', 'parse-base', 'msb', 'lsb', 'str', 'is-prime', 'rat-int'])
     a = operand(r)
     b = operand(r) if r.random() < 0.6 else related(r, a)
     c = '-'
@@ -165,8 +212,22 @@ def case(r):
         b = r.randint(0, max(1, 4000 // max(1, len(str(abs(a))))))
         want = a ** b
     elif op == 'expmod':
-        a, b = abs(operand(r, 60)), abs(operand(r, 20))
-        m = abs(operand(r, 60)) or 7
+        # NumTheory.cpp: one 64-bit word below 2**64, Montgomery products past
+        # it, and an even modulus split into its odd part and its power of two.
+        a, b = operand(r, 60), abs(operand(r, 20))
+        kind = r.randint(0, 5)
+        if kind == 0:                              # one word, both sides of 2**63 too
+            m = r.getrandbits(r.randint(1, 64)) or 7
+        elif kind == 1:                            # a power of two
+            m = 1 << r.randint(0, 700)
+        elif kind == 2:                            # odd part and power of two of unrelated sizes
+            m = (r.getrandbits(r.randint(1, 700)) | 1) << r.randint(1, 300)
+        elif kind == 3:                            # all ones: every carry runs
+            m = (1 << r.randint(1, 1500)) - 1
+        else:
+            m = abs(operand(r, 60)) or 7
+        if r.random() < 0.5:                       # the window size follows the exponent's length
+            b = r.getrandbits(r.choice([1, 3, 7, 8, 24, 25, 64, 80, 81, 240, 241, 700]))
         c = m
         # Rakudo answers 1 for a zero exponent whatever the modulus, 1 included
         # (libtommath's mp_exptmod does not reduce it), and Raku++ agrees.
@@ -191,6 +252,12 @@ def case(r):
         a = operand(r, 400)
         b = r.randint(2, 36)
         return '%s\t%s\t%d\t-\t%d' % (op, base_str(a, b), b, a)
+    elif op == 'is-prime':
+        a = prime_candidate(r)
+        return '%s\t%d\t-\t-\t%s' % (op, a, probably_prime(r, a))
+    elif op == 'rat-int':                          # a Rat's .Int truncates
+        b = r.randint(1, 2 ** 63)
+        want = abs(a) // b * (1 if a >= 0 else -1)
     elif op in ('msb', 'lsb'):
         a = abs(a) or 1
         b = '-'

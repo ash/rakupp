@@ -1,0 +1,32 @@
+expmod 512: montgomery 0.048 ms, gmp 0.029 ms, agree
+expmod 2048: montgomery 3.102 ms, gmp 1.268 ms, agree
+one 1279-bit Miller-Rabin round 0.933 ms (x12 = 11.20)
+expmod61 x20000 1.228 ms (10040152829359683048)
+is-prime 1..200k 4.788 ms (17984)
+is-prime 1e18..+4000 0.251 ms (88)
+sort 1M doubles: radix 6.35 ms, std::sort 17.88 ms, agree
+sort 1M doubles, stable with an index: radix 7.16 ms, agree
+sum 1M: 8 fixed lanes 0.083 ms
+dot 1M: 8 fixed lanes 0.149 ms
+xoshiro 1M doubles 0.753 ms
+drand48 1M 1.273 ms
+matmul 120 i-k-j 0.157 ms (27671)
+sieve 1M 0.257 ms (78498)
+-- division
+200/100 digits: now 0.003 ms, flat 0.001 ms, Newton 0.004 ms, agree
+600/300 digits: now 0.010 ms, flat 0.004 ms, Newton 0.014 ms, agree
+2000/1000 digits: now 0.075 ms, flat 0.036 ms, Newton 0.044 ms, agree
+4000/2000 digits: now 0.388 ms, flat 0.148 ms, Newton 0.107 ms, agree
+8000/4000 digits: now 1.640 ms, flat 0.578 ms, Newton 0.288 ms, agree
+16000/8000 digits: now 5.991 ms, flat 2.287 ms, Newton 0.844 ms, agree
+40000/20000 digits: now 41.441 ms, flat 14.229 ms, Newton 2.493 ms, agree
+128000/64000 digits: now 339.571 ms, flat 153.797 ms, Newton 7.178 ms, agree
+toBinary 38k digits 0.800 ms
+-- base-conversion, ms
+  digits   print1e9   bin->1e9   1e9->bin  gmp print    add 1e9    gmp add    mul 1e9    gmp mul
+      40    0.00018    0.00012    0.00009    0.00008    0.00003    0.00000    0.00005    0.00001  0
+     100    0.00056    0.00019    0.00013    0.00017    0.00003    0.00000    0.00012    0.00002  0
+    1000    0.00446    0.00511    0.00214    0.00257    0.00015    0.00001    0.00336    0.00060  0
+   16326    0.07075    0.36440    0.17705    0.11570    0.00235    0.00020    0.15800    0.04635  0
+   38170    0.16445    1.22100    0.85545    0.40835    0.00545    0.00050    0.67175    0.14920  0
+  261211    1.11700   12.94100   14.78300    6.52100    0.03800    0.00300    1.77700    1.22700  0

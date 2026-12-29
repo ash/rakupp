@@ -16,6 +16,10 @@
 # Every round prints its seed; `--seed=N --rounds=1` replays it. Needs python3
 # 3.8+; fails without it unless --allow-missing.
 #
+# MSVC has no 128-bit integer, and there the engine works on 32-bit words. To
+# check that code on this machine, build it that way and run this with it:
+#   cmake -S . -B build-32 -DCMAKE_CXX_FLAGS=-U__SIZEOF_INT128__
+#
 # Contract: exit 0 + last line PASS.
 
 my $seconds = 60;
@@ -83,6 +87,8 @@ sub answer(Str $op, Str $a, Str $b, Str $c) {
         when 'msb'             { $a.Int.msb }
         when 'lsb'             { $a.Int.lsb }
         when 'str'             { $a.Int }
+        when 'is-prime'        { $a.Int.is-prime }
+        when 'rat-int'         { ($a.Int / $b.Int).Int }
         default                { die "unknown op $op" }
     }
 }

@@ -1,0 +1,23 @@
+# tools/bench/numeric/run.raku --rounds=3 --reps=5, 2026-12-29 after N1; the rows in ms, ratio is new/rakudo
+kernel	new	rakudo	old	ratio
+div200k	36.05	2.63	36.17	13.71
+pow1M	5.93	0.00	5.93	-
+expmod2048	1.38	1.81	129.93	0.76
+expmod512	0.35	0.79	37.68	0.44
+prime1279	0.61	21.50	479.55	0.03
+fib20k	15.49	8.91	15.62	1.74
+pi1000	42.97	11.84	43.15	3.63
+primes200k	17.07	39.13	68.53	0.44
+prime64	0.27	199.80	2.04	0.00
+expmod61	9.80	44.36	60.47	0.22
+base16	0.80	14.70	3239.16	0.05
+base7	38.91	812.74	4583.83	0.05
+base16s	20.22	21.56	29.60	0.94
+primeloop	4.17	8.42	69.10	0.50
+binom	22.75	15.41	22.81	1.48
+csum	108.94	28.23	111.71	3.86
+rand1M	134.99	45.65	139.04	2.96
+cmandel	48.56	17.92	47.98	2.71
+raceprime	1.81	908.08	5.78	0.00
+parse16	108.70	45.28	108.75	2.40
+is-prime($i), called as a function in a loop to 200,000	25.5	14.3	82.6	1.78

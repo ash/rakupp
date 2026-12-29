@@ -29,7 +29,46 @@ here.*
 
 ### Faster
 
+- **`.base`, `expmod` and `is-prime` on big numbers**, which did one long
+  division a digit or a bit. They work on binary machine words now
+  (`src/NumTheory.cpp`). Milliseconds, interleaved, Apple M4, Rakudo 2026.12:
+
+  | | before | now | Rakudo |
+  |---|--:|--:|--:|
+  | `(3**80000).base(16)` | 3,239 | 0.80 | 14.7 |
+  | `(3**80000).base(7)` | 4,584 | 39 | 813 |
+  | `expmod`, 2048-bit | 130 | 1.4 | 1.8 |
+  | `(2**1279 - 1).is-prime` | 480 | 0.61 | 21.5 |
+
+  `%x`, `%o` and `%b` of a big Int gain as `.base` does.
+- **Small `is-prime`:** `for 1..200_000 { $c++ if .is-prime }` takes 4.2 ms
+  (69 before, Rakudo 8.4), and `grep(*.is-prime)` 17 (69, Rakudo 39).
+- **A bare `.method` on a loop's topic** runs in a loop kernel, as `$_.method`
+  did: `for ^N { $s += .sqrt }` was 18 ms and is 0.7.
+
 ### Fixed: silent wrong answers
+
+- **Two composites were called prime**, 318665857834031151167461 and
+  3317044064679887385961981: they pass the twelve bases the test used. Past
+  3.3·10²⁴ `is-prime` is a Baillie-PSW test now, which has no known exception.
+- **A long number in a Str, a Rat or a Num is read whole:**
+
+      say (2**127 - 1).Str.is-prime;             # True, was False
+      say sprintf('%d', '1180591620717411303424');   # that number, was 0
+      say '1180591620717411303424'.UInt;             # that number, was 0
+      say (2**70 / 3).Int;       # 393530540239137101141, was 9223372036854775807
+
+  `expmod` too. Text that is no number is an error in `expmod` and in `%d`,
+  `%x`, `%o`, `%b` and `%u`, where it counted as 0. `Int.is-prime`, on the type
+  itself, dies as in Rakudo; it was False.
+
+- **`sprintf` flags on a number past 64 bits** follow the rules of a short one:
+
+      say sprintf('%#x', 2**70);      # 0x400000000000000000, was without 0x
+      say sprintf('%+x', 2**70);      # 400000000000000000, was with a +
+      say sprintf('%030.25d', 2**70); # filled with spaces, was with zeros
+
+  `%o`, `%b`, `%X` and `%B` too. Both sizes go through one formatter now.
 
 ### Fixed: crashes
 

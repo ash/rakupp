@@ -209,6 +209,12 @@ Next up:
   arithmetic, why `my int` currently buys nothing, and why the native-math
   change should be typed *expressions* rather than typed *slots*.
 
+- **[plans/NUMERIC-KERNELS-PLAN.md](plans/NUMERIC-KERNELS-PLAN.md)** — the
+  numeric algorithms and shapes still missing (planned 2026-12-29; N0 and N1
+  done, which put `.base`, `expmod` and `is-prime` ahead of Rakudo): where
+  Raku++ is still behind (big division, `Complex`, `rand`), the common shapes that miss an existing kernel, C++
+  prototypes of the fixes, and whether big integers should become binary.
+
 - **[plans/TYPES-PLAN.md](plans/TYPES-PLAN.md)** — `--types` and
   `RAKUPP_TYPES` (planned 2026-09-29): a contract that a variable keeps the
   type it was declared with or first given, so the engine stores it as a

@@ -1,0 +1,53 @@
+=== the-same-as-written-out
+| 1652 1652
+[exit 0]
+=== a-num
+| 2354.796280436
+[exit 0]
+=== a-text
+| 28 9596979899100101102103104105
+[exit 0]
+=== a-modifier
+| 25 110
+[exit 0]
+=== an-inner-topic
+| 864
+[exit 0]
+=== a-given-inside
+| 10017
+[exit 0]
+=== a-given-of-a-text
+| 3681
+[exit 0]
+=== a-topic-from-outside
+| 125
+| 15
+[exit 0]
+=== a-topic-that-is-no-int
+| 4
+[exit 0]
+=== a-topic-past-int64
+| 2
+[exit 0]
+=== while-and-until
+| 1099511627791 97
+[exit 0]
+=== a-bool-of-it
+| 80 False
+[exit 0]
+=== a-sum-of-bools
+| 15
+| FalseTrueTrueFalseTrueFalseTrue
+[exit 0]
+=== next-and-last
+| [2 3 5 7 11 13 17 19 23 29]
+[exit 0]
+=== with-a-method-added
+| 114
+[exit 0]
+=== a-method-wrapped
+| wrappedwrappedwrapped
+[exit 0]
+=== a-class-s-own
+| ownmineownmine
+[exit 0]

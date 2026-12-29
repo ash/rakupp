@@ -1,0 +1,61 @@
+# sprintf formatted an integer past 64 bits with a second formatter, which lost
+# the `#` prefix, gave %x and %o a `+` or a space, and zero-filled in spite of a
+# precision.
+# Class: a flag, a width or a precision means the same whatever the size of the
+# number, for every integer directive, in 6.d and in 6.e.
+# Listed in known.txt: 6.d in Rakudo pads a negative number's precision in front
+# of its sign (`%.4x` of -255 is `0-ff`), drops the digits of `%.0x` when they
+# hold a letter, and refuses `%.0d` past 64 bits. 6.e has none of the three, and
+# Roast asserts none, so Raku++ answers in 6.d as in 6.e.
+=== prefix-6d
+my @n = 255, 2**64, 8**30, 0, -255, -(2**64), -(8**30); for <x o> -> $d { for ('#', '-#', '#0',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== prefix-binary-6d
+my @n = 5, 2**64, 0, -5, -(2**64); for <b> -> $d { for ('#', '-#', '#0', '+', '0', '+0',) -> $f { for ('', '70',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== upper-case-6d
+my @n = 171, 2**70 + 171, -171, -(2**70) - 171; for <X B> -> $d { for ('', '#', '#0', '+',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== sign-flags-6d
+my @n = 255, 2**64, 8**30, 0, -255, -(2**64), -(8**30); for <x o d> -> $d { for ('+', ' ', '+0', ' 0', '-+', '+#',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== zero-fill-6d
+my @n = 255, 2**64, 8**30, 0, -255, -(2**64), -(8**30); for <x o d> -> $d { for ('0', '-0', '',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-6d
+my @n = 255, 2**63, 2**64 - 1, 2**64, 8**30, 0; for <x o d> -> $d { for ('', '#', '+', '0', '-', '#0',) -> $f { for ('.25', '30.25',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-binary-6d
+my @n = 5, 2**64, -(2**64); for <b> -> $d { for ('', '#', '0',) -> $f { for ('.10',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== unsigned-6d
+my @n = 255, 2**64, 0; for <u> -> $d { for ('', '+', ' ', '0', '#', '-',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-of-a-negative-6d
+my @n = -255, -(2**63), -(2**64), -(8**30); for <x o d> -> $d { for ('', '#', '0',) -> $f { for ('.25', '30.25',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-zero-6d
+my @n = 9, 2**70, 0, -9, -(2**70); for <x o b> -> $d { for ('', '#', '+',) -> $f { for ('.0', '6.0',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-zero-decimal-6d
+my @n = 9, 2**70, 0, -(2**70); for <d> -> $d { for ('', '+',) -> $f { for ('.0', '6.0',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== prefix-6e
+use v6.e.PREVIEW; my @n = 255, 2**64, 8**30, 0, -255, -(2**64), -(8**30); for <x o> -> $d { for ('#', '-#', '#0',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== prefix-binary-6e
+use v6.e.PREVIEW; my @n = 5, 2**64, 0, -5, -(2**64); for <b> -> $d { for ('#', '-#', '#0', '+', '0', '+0',) -> $f { for ('', '70',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== upper-case-6e
+use v6.e.PREVIEW; my @n = 171, 2**70 + 171, -171, -(2**70) - 171; for <X B> -> $d { for ('', '#', '#0', '+',) -> $f { for ('', '.25',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== sign-flags-6e
+use v6.e.PREVIEW; my @n = 255, 2**64, 8**30, 0, -255, -(2**64), -(8**30); for <x o d> -> $d { for ('+', ' ', '+0', ' 0', '-+', '+#',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== zero-fill-6e
+use v6.e.PREVIEW; my @n = 255, 2**64, 8**30, 0, -255, -(2**64), -(8**30); for <x o d> -> $d { for ('0', '-0', '',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-6e
+use v6.e.PREVIEW; my @n = 255, 2**63, 2**64 - 1, 2**64, 8**30, 0; for <x o d> -> $d { for ('', '#', '+', '0', '-', '#0',) -> $f { for ('.25', '30.25',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-binary-6e
+use v6.e.PREVIEW; my @n = 5, 2**64, -(2**64); for <b> -> $d { for ('', '#', '0',) -> $f { for ('.10', '.70', '75.70',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== unsigned-6e
+use v6.e.PREVIEW; my @n = 255, 2**64, 0; for <u> -> $d { for ('', '+', ' ', '0', '#', '-',) -> $f { for ('', '30',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-of-a-negative-6e
+use v6.e.PREVIEW; my @n = -255, -(2**63), -(2**64), -(8**30); for <x o d> -> $d { for ('', '#', '0',) -> $f { for ('.25', '30.25',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-zero-6e
+use v6.e.PREVIEW; my @n = 9, 2**70, 0, -9, -(2**70); for <x o b> -> $d { for ('', '#', '+',) -> $f { for ('.0', '6.0',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-zero-decimal-6e
+use v6.e.PREVIEW; my @n = 9, 2**70, 0, -(2**70); for <d> -> $d { for ('', '+',) -> $f { for ('.0', '6.0',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== precision-zero-of-a-letter-6d
+my @n = 255, 10; for <x X> -> $d { for ('',) -> $f { for ('.0',) -> $w { say "$f$w$d ", @n.map({ '[' ~ sprintf("%$f$w$d", $_).subst('0x', '0_x') ~ ']' }).join } } }
+=== other-types
+sub p(*@s) { say @s.join(' ').subst('0x', '0_x', :g) }; p(sprintf('%#x %+x %#o %+d', $_, $_, $_, $_)) for 2**70 / 3, 1e30, '1180591620717411303424', -(2**70) / 3, 7/2, '255', 1e3
+=== width-from-an-argument
+sub p(*@s) { say @s.join(' ').subst('0x', '0_x', :g) }; p sprintf('[%#*x %-#*x %#.*x]', 30, 2**70, 30, 2**70, 25, 2**70), sprintf('[%2$#x %1$+d]', 2**70, 2**71)
+=== fmt-and-friends
+sub p(*@s) { say @s.join(' ').subst('0x', '0_x', :g) }; p (2**70).fmt('%#x'), (2**70, 255).fmt('%#x', ','), {a => 2**70}.fmt('%s=%#o'), (a => 2**70).fmt('%s=%#b'); printf("%#X\n", 2**70)

@@ -1,6 +1,7 @@
 // BuiltinsSupply.cpp — supplies (taps, delivery, timers, signals, async sockets) and the --exe built-in natives (rtB*)
 //
 // One of the parts BuiltinsParts.h lists; what they share is declared there.
+#include "NumTheory.h"
 #include "BuiltinsParts.h"
 #include "Sandbox.h"
 #if defined(__APPLE__)
@@ -3386,7 +3387,11 @@ Value rtBSqrt(Interpreter& I, const Value& v) {
 static Value rtBMeth(Interpreter& I, const Value& v, const char* m) { ValueList none; return I.methodCall(v, m, none); }
 Value rtBSignSlow(Interpreter& I, const Value& v) { return rtBMeth(I, v, "sign"); }
 Value rtBTruncate(Interpreter& I, const Value& v) { return rtBMeth(I, v, "truncate"); }
-Value rtBIsPrime(Interpreter& I, const Value& v)  { return rtBMeth(I, v, "is-prime"); }
+Value rtBIsPrime(Interpreter& I, const Value& v) {
+    if (v.t == VT::Int && !v.big() && pristineBut(Touch::PlainValue | Touch::Reports))
+        return Value::boolean(v.i > 0 && isPrimeU64((uint64_t)v.i));
+    return rtBMeth(I, v, "is-prime");
+}
 Value rtBFlip(Interpreter& I, const Value& v)     { return rtBMeth(I, v, "flip"); }
 Value rtBTrim(Interpreter& I, const Value& v)     { return rtBMeth(I, v, "trim"); }
 Value rtBChomp(Interpreter& I, const Value& v)    { return rtBMeth(I, v, "chomp"); }

@@ -1,0 +1,27 @@
+@a.sort Num	187.42 ms
+@i.sort Int	71.91 ms
+sort -*	123.70 ms
+@a.max	14.80 ms
+[max] @a	71.35 ms
+[+] @a	21.77 ms
+[*] small	0.00 ms
+@a.map(* ** 2).sum	72.03 ms
+@a.map(*.sqrt).sum	65.97 ms
+@a.map({ $_ * 2e0 })	88.70 ms
+@a.grep(* > 0.5e0).elems	49.67 ms
+@a »+» 1e0	28.45 ms
+@a »min» .5	73.36 ms
+@a »**» 2	35.03 ms
+-« @a	27.22 ms
+@a».round	27.51 ms
+@a».Int	29.80 ms
+@i »%» 7	29.68 ms
+@i »+&» 255	38.75 ms
+@i.sum	2.41 ms
+@i.Bag	234.29 ms
+@a.reverse	12.33 ms
+@a[^500000] slice	14.08 ms
+.rand x1M	82.29 ms
+roll Range	8.33 ms
+Z+ 1M	33.33 ms
+.produce	110.67 ms

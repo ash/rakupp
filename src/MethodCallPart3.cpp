@@ -6,6 +6,7 @@
 #endif
 #include "AsciiCtype.h"
 #include "MethodCallSegment.h"
+#include "NumTheory.h"
 #include "RakuAstClasses.h"
 #include "BuiltinsShared.h"
 #include "CoreLanes.h"
@@ -1698,8 +1699,18 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
                                 ") cannot be greater than max allowed number of graphemes 4294967295"};
         }
 
+        // An Int has no fraction: its digits, and as many zeros as were asked for
+        if (inv.t == VT::Int || inv.t == VT::Bool) {
+            const BigInt* const n = inv.big().get();
+            const long long v = n ? n->sign : inv.toInt();
+            std::string out = v < 0 ? "-" : "";
+            out += n ? magnitudeDigits(*n, (unsigned)b) : magnitudeDigits((uint64_t)magU(v), (unsigned)b);
+            if (want > 0) { out += '.'; out.append((size_t)want, '0'); }
+            return Value::str(std::move(out));
+        }
+
         // The value as an exact fraction. A double is a dyadic rational, so it
-        // converts without loss; an Int is itself over one.
+        // converts without loss.
         rakupp::BigInt num, den(1);
         bool neg = false;
         if (inv.t == VT::Num) {
@@ -1717,9 +1728,6 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             if (den.isZero())
                 throw RakuError{Value::typeObj("X::Numeric::DivideByZero"),
                                 "Attempt to divide by zero when calling .base"};
-        } else {
-            num = inv.big() ? *inv.big() : rakupp::BigInt(inv.toInt());
-            neg = num.sign < 0;
         }
         num.makeAbs();
 
@@ -1732,7 +1740,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             long long k = 0; rakupp::BigInt p(1);
             while (rakupp::BigInt::cmpMag(p, den) <= 0 && k < 100000) { p = p * rakupp::BigInt(b); k++; }
             cap = std::max(6LL, k); pad = false;
-        } else { cap = 0; pad = true; }           // an Int has no fraction at all
+        } else { cap = 0; pad = true; }
 
         static const char* BD = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         const rakupp::BigInt B(b);
@@ -1762,16 +1770,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             }
             if (carry) ip = ip + rakupp::BigInt(1);
         }
-        std::string istr;
-        if (ip.isZero()) istr = "0";
-        else {
-            rakupp::BigInt n = ip, q, r;
-            while (!n.isZero()) {
-                rakupp::BigInt::divmod(n, B, q, r);
-                istr = std::string(1, BD[r.fitsLL() ? (size_t)r.toLL() : 0]) + istr;
-                n = q;
-            }
-        }
+        const std::string istr = magnitudeDigits(ip, (unsigned)b);
         std::string out = frac.empty() ? istr : istr + "." + frac;
         return Value::str(neg && out.find_first_not_of("0.") != std::string::npos ? "-" + out : out);
     }
@@ -2630,11 +2629,6 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         return Value::integer(inv.toInt() - 1);
     }
     if (m == "is-prime") {
-        // Miller-Rabin with the standard small-prime witness set: deterministic
-        // for anything below 3.3e24, and matches Rakudo's probabilistic answer
-        // beyond (found via (2**127-1).is-prime — trial division on a truncated
-        // int64 said False for M127)
-        static const long long kWit[] = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
         // A COMPLEX has to become Real first, so `<3-3i>.is-prime` throws
         // X::Numeric::Real while `<3+0i>.is-prime` simply asks about 3.
         if (inv.t == VT::Complex) {
@@ -2642,74 +2636,26 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             Value re = methodCall(inv, "Real", none);
             return methodCall(re, "is-prime", none);
         }
-        // Only an INTEGER can be prime. `2.3.is-prime` and `"2.1".is-prime` are
-        // False, not the truncated 2's answer — which is what asking `.toInt()`
-        // straight away gave.
-        if (!inv.big()) {
-            double d = inv.toNum();
-            if (!std::isfinite(d) || d != std::floor(d)) return Value::boolean(false);
+        if (inv.t == VT::Type && (inv.s == "Int" || inv.s == "UInt"))
+            throw RakuError{Value::typeObj("X::AdHoc"), "Can only perform big integer operations on concrete objects"};
+        if (inv.t == VT::Type && (inv.s == "Num" || inv.s == "Rat" || inv.s == "FatRat"))
+            throw RakuError{Value::typeObj("X::AdHoc"), "Cannot look up attributes in a " + inv.s.copyText() +
+                                                        " type object. Did you forget a '.new'?"};
+        // Only an INTEGER can be prime: `2.3.is-prime` and `"2.1".is-prime` are
+        // False. The number is taken as it is, never through a double, which
+        // has no odd values past 2**53: a whole Rat or a Str can be a big prime.
+        Value n = inv;
+        if (n.t == VT::Str || n.t == VT::Match) n = numifyStr(inv.toStr());
+        if (n.t == VT::Range) { ValueList none; n = methodCall(inv, "Int", none); }   // its elements, counted
+        if (n.t == VT::Rat && n.ratN() && n.ratD())
+            return Value::boolean(n.ratD()->fitsU64() && n.ratD()->toU64Wrap() == 1 && isPrime(*n.ratN()));
+        if (n.t == VT::Int && n.big()) return Value::boolean(isPrime(*n.big()));
+        if (n.t != VT::Int) {
+            const double d = n.toNum();
+            if (!std::isfinite(d) || d != std::floor(d) || d >= 9007199254740992.0) return Value::boolean(false);
         }
-        if (inv.big()) {
-            const BigInt& n = *inv.big();
-            BigInt one(1), two(2);
-            if (n.sign <= 0 || BigInt::cmp(n, two) < 0) return Value::boolean(false);
-            auto mod = [](const BigInt& a, const BigInt& b) { BigInt q, r; BigInt::divmod(a, b, q, r); return r; };
-            auto modpow = [&](BigInt b, BigInt e, const BigInt& mo) {
-                BigInt r(1);
-                b = mod(b, mo);
-                while (!e.isZero()) {
-                    BigInt q, rm; BigInt::divmod(e, BigInt(2), q, rm);
-                    if (!rm.isZero()) r = mod(r * b, mo);
-                    b = mod(b * b, mo);
-                    e = q;
-                }
-                return r;
-            };
-            for (long long w : kWit) { // small-prime divisibility screen
-                if (BigInt::cmp(n, BigInt(w)) == 0) return Value::boolean(true);
-                if (mod(n, BigInt(w)).isZero()) return Value::boolean(false);
-            }
-            BigInt d = n - one; long long s = 0;
-            for (;;) { BigInt q, r; BigInt::divmod(d, BigInt(2), q, r); if (!r.isZero()) break; d = q; s++; }
-            BigInt nm1 = n - one;
-            for (long long w : kWit) {
-                BigInt x = modpow(BigInt(w), d, n);
-                if (BigInt::cmp(x, one) == 0 || BigInt::cmp(x, nm1) == 0) continue;
-                bool composite = true;
-                for (long long r = 1; r < s; r++) {
-                    x = mod(x * x, n);
-                    if (BigInt::cmp(x, nm1) == 0) { composite = false; break; }
-                }
-                if (composite) return Value::boolean(false);
-            }
-            return Value::boolean(true);
-        }
-        long long n = inv.toInt();
-        if (n < 2) return Value::boolean(false);
-        for (long long w : kWit) { if (n == w) return Value::boolean(true); if (n % w == 0) return Value::boolean(false); }
-        auto mulmod = [](long long a, long long b, long long mo) -> long long {
-#if RAKUPP_HAS_INT128
-            return (long long)((__int128)a * b % mo);
-#else
-            BigInt q, r; BigInt::divmod(BigInt(a) * BigInt(b), BigInt(mo), q, r);
-            return r.fitsLL() ? r.toLL() : 0; // MSVC: no __int128 — go through BigInt
-#endif
-        };
-        auto modpow = [&](long long b, long long e, long long mo) {
-            long long r = 1; b %= mo;
-            for (; e; e >>= 1) { if (e & 1) r = mulmod(r, b, mo); b = mulmod(b, b, mo); }
-            return r;
-        };
-        long long d = n - 1; int s = 0;
-        while ((d & 1) == 0) { d >>= 1; s++; }
-        for (long long w : kWit) {
-            long long x = modpow(w, d, n);
-            if (x == 1 || x == n - 1) continue;
-            bool composite = true;
-            for (int r = 1; r < s; r++) { x = mulmod(x, x, n); if (x == n - 1) { composite = false; break; } }
-            if (composite) return Value::boolean(false);
-        }
-        return Value::boolean(true);
+        const long long v = n.toInt();
+        return Value::boolean(v > 0 && isPrimeU64((uint64_t)v));
     }
 
     // Str -> Date / DateTime: the string coercions the types answer through
