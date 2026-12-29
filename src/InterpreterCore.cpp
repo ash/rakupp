@@ -2301,6 +2301,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
             // `$c++ if $a eq $b` answers its truth without building a Bool
             const bool condUsed = is->condValueUsed == 1;
             Value lastCond; // last condition value, for `else -> $x` (no re-eval: side effects)
+            CondPlace at;   // …and its container, for `<-> $x`
             for (size_t bi = 0; bi < is->branches.size(); bi++) {
                 auto& br = is->branches[bi];
                 Value cv;
@@ -2308,7 +2309,8 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 const int fb = condUsed ? -1 : tryCondBool(br.first.get());
                 if (fb >= 0) c = fb != 0;
                 else {
-                    cv = eval(br.first.get());
+                    const bool place = condUsed && ((bi < is->branchParams.size() && wantsPlace(is->branchParams[bi])) || wantsPlace(is->elseParams));
+                    cv = place ? evalCondPlace(br.first.get(), at) : eval(br.first.get());
                     lastCond = cv;
                     c = boolify(cv);
                 }
@@ -2356,9 +2358,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                     if (bps) { // `if EXPR -> ($a,$b)` / `-> @ ($head, *@tail)`: the
                                // condition value is the signature's single argument,
                                // exactly as a `while` topic is
-                        ValueList one{cv};
-                        one[0].namedArg = false;
-                        bindParams(*bps, one, scope, false, true); linkLoneRwParam(*bps, scope, br.first.get());
+                        bindCondParams(*bps, cv, at, scope);
                     }
                     else if (!bv.empty() && bv[0] == '*') { // slurpy binder: one-element list
                         Value l = Value::array({cv}); l.isList = false;
@@ -2403,9 +2403,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                 PooledFrame pf(tctx());
                 auto& scope = pf.env; scope->parent = tctx().cur;
                 if (!is->elseParams.empty() && !is->branches.empty()) { // else -> ($a,$b)
-                    ValueList one{lastCond};
-                    one[0].namedArg = false;
-                    bindParams(is->elseParams, one, scope, false, true);
+                    bindCondParams(is->elseParams, lastCond, at, scope);
                 }
                 else if (!is->elseVar.empty() && !is->branches.empty()) { // else -> $x gets the last cond value
                     if (is->elseVar[0] == '*') { Value l = Value::array({lastCond}); scope->define(is->elseVar.substr(1), l); }
@@ -2454,10 +2452,11 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                     if (!jit::tick(__jg.site)) __jg.drop();
                 }
                 Value cv;
+                CondPlace at;
                 bool c;
                 int fb = bareCond ? tryCondBool(ws->cond.get()) : -1; // TARG lever B
                 if (fb >= 0) c = fb != 0;
-                else { cv = eval(ws->cond.get()); c = boolify(cv); }
+                else { cv = wantsPlace(ws->params) ? evalCondPlace(ws->cond.get(), at) : eval(ws->cond.get()); c = boolify(cv); }
                 if (ws->isUntil) c = !c;
                 if (!c) { // normal exit: the iteration that just ran was the last —
                           // its LAST phasers run now, in that iteration's scope
@@ -2477,9 +2476,7 @@ Value Interpreter::exec(Stmt* s, bool sink) {
                     // `while EXPR -> (:key($k), :value($v))` — the condition's value
                     // is the single argument of the pointy signature, exactly as a
                     // `for` topic is.
-                    ValueList one{cv};
-                    one[0].namedArg = false;
-                    bindParams(ws->params, one, scope, false, true); linkLoneRwParam(ws->params, scope, ws->cond.get());
+                    bindCondParams(ws->params, cv, at, scope);
                 }
                 else if (!ws->var.empty()) bindPointyVar(*this, *scope, ws->var, cv); // while EXPR -> $x { }
                 // FIRST runs on the first iteration only. LAST is NOT positional
@@ -2648,7 +2645,13 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     // go the ways below.
     Value topic, place;
     Named named = Named::Unknown;
-    if (givenPlace(g)) {
+    CondPlace at;   // (for a pointy block that wants it)
+    if (wantsPlace(g->params) || wantsPlace(g->elseParams)) {
+        topic = evalCondPlace(g->topic.get(), at);
+        named = at.named; place = at.place;
+        if (named == Named::None) { topic.readonly = topic.immutableBind = true; place = topic; }
+    }
+    else if (givenPlace(g)) {
         LoopView view{*this, true};
         named = namedContainer(g->topic.get(), topic, place);
         if (named == Named::None) { topic.readonly = topic.immutableBind = true; place = topic; }
@@ -2808,9 +2811,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     // named, which is Red's Mock driver on every unexpected query)
     if (!g->params.empty() && !skip) { // `with X -> ($a, $b)`: the topic is the
                               // signature's single argument
-        ValueList one{topic};
-        one[0].namedArg = false;
-        bindParams(g->params, one, scope, false, true); linkLoneRwParam(g->params, scope, g->topic.get());
+        bindCondParams(g->params, topic, at, scope);
     }
     // `with EXPR -> $!foo { self }`: an ATTRIBUTIVE binder writes through
     // to self's attribute (S12-methods/attribute-params.t)
@@ -2835,9 +2836,7 @@ Value Interpreter::execGivenStmt(Stmt* s, bool sink) {
     if (skip) {
         if (g->hasElse) {
             if (!g->elseParams.empty()) {
-                ValueList one{topic};
-                one[0].namedArg = false;
-                bindParams(g->elseParams, one, scope, false, true);
+                bindCondParams(g->elseParams, topic, at, scope);
             }
             else if (!g->elseVar.empty()) scope->define(g->elseVar, topic); // else -> $pos { }
             if (g->elseOuterTopic && scope->parent) {

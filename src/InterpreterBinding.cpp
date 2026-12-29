@@ -9020,7 +9020,7 @@ bool Interpreter::omittedWherePasses(const Value& cand, const Param& p, size_t i
 // Did the binder hand the parameter exactly the argument's value? Identity of
 // the payload for the reference kinds, the scalar fields otherwise — cheap, and
 // false for anything a coercion, a native wrap or a misaligned argument changed.
-static bool sameBoundValue(const Value& a, const Value& b) {
+bool sameArgValue(const Value& a, const Value& b) {
     if (a.t != b.t || a.pk_ != b.pk_ || a.x_ != b.x_) return false;
     if (a.p_ || b.p_) return a.p_ == b.p_;
     switch (a.t) {
@@ -9034,7 +9034,7 @@ static bool sameBoundValue(const Value& a, const Value& b) {
 
 bool Interpreter::bindParamToProxy(const Param& p, const Value& proxy, std::shared_ptr<Env>& env) {
     Value* praw = env->localRaw(p.name);
-    if (proxy.t != VT::Hash || proxy.hashKind != "Proxy" || !praw || praw->isCell() || !sameBoundValue(deproxy(proxy), *praw)) return false;
+    if (proxy.t != VT::Hash || proxy.hashKind != "Proxy" || !praw || praw->isCell() || !sameArgValue(deproxy(proxy), *praw)) return false;
     *praw = proxy;
     env->x().rwCelled.insert(p.name);
     return true;
@@ -9058,13 +9058,13 @@ bool Interpreter::bindArgCell(const Param& p, Expr* ae, std::shared_ptr<Env>& en
         // (…a typed variable's container comes as its kept Proxy: scalarAliasOf)
         if (keptTyped(*craw)) {
             PRef<Value> c = cellOfProxy(craw);
-            if (!c || !sameBoundValue(*c, *praw)) return false;
+            if (!c || !sameArgValue(*c, *praw)) return false;
             *praw = *craw;
             env->x().rwCelled.insert(p.name);
             return true;
         }
         if (!craw->isCell()) return false;
-        if (!sameBoundValue(*craw->deref(), *praw)) return false;
+        if (!sameArgValue(*craw->deref(), *praw)) return false;
         *praw = Value::cellHolder(craw->promoteToCell());
         env->x().rwCelled.insert(p.name);
         return true;
@@ -9089,7 +9089,7 @@ bool Interpreter::bindArgCell(const Param& p, Expr* ae, std::shared_ptr<Env>& en
     PRef<Value> kc = keptTyped(*craw) ? cellOfProxy(craw) : nullptr;
     // (a worker may be reading the caller's slot: an rw link instead, see promotionSafe)
     if (!kc && !craw->isCell() && !promotionSafe(own, craw)) return false;
-    if (!sameBoundValue(kc ? *kc : *craw->deref(), *praw)) return false;
+    if (!sameArgValue(kc ? *kc : *craw->deref(), *praw)) return false;
     *praw = kc ? *craw : scalarAliasOf(own, an, craw->promoteToCell());
     env->x().rwCelled.insert(p.name);
     {   // the original variable, through a chain of rw parameters
@@ -9111,7 +9111,7 @@ bool Interpreter::bindParamToCell(const Param& p, const PRef<Value>& cell, std::
     if (!p.type.empty() && ascii::islower((unsigned char)p.type[0]) && isNativeScalarName(p.type)) return false;
     Value* praw = env->localRaw(p.name);
     if (!praw || praw->isCell() || (cell->t == VT::Hash && cell->hashKind == "Proxy") ||
-        !sameBoundValue(*cell, *praw))
+        !sameArgValue(*cell, *praw))
         return false;
     *praw = Value::cellHolder(cell);
     env->x().rwCelled.insert(p.name);

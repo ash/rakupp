@@ -925,13 +925,47 @@ void Interpreter::setupRwSlots(const std::vector<Param>* params, std::shared_ptr
     }
 }
 
-void Interpreter::linkLoneRwParam(const std::vector<Param>& ps, std::shared_ptr<Env>& scope, Expr* cond) {
-    if (ps.size() != 1 || !ps[0].isRw || !cond) return;
-    if ((cond->kind == NK::MethodCall || cond->kind == NK::Call) && bindSubstrRwArg(ps[0], cond, scope)) return;
-    Value* lv = nullptr;
-    try { lv = lvalue(cond); } catch (RakuError&) { return; }   // (no container: the parameter stays a value)
-    std::vector<Value*> slots{lv};
-    setupRwSlots(&ps, scope, &slots);
+void refuseRwValue(const std::string& param, const Value& v) {
+    throw RakuError{Value::typeObj("X::Parameter::RW"),
+                    "Parameter '" + (param.empty() ? "<anon>" : param) + "' expects a writable container (variable) as an argument,\n"
+                    "but got '" + v.gist() + "' (" + v.typeName() + ") as a value without a container."};
+}
+
+Value Interpreter::evalCondPlace(Expr* cond, CondPlace& at) {
+    Value v;
+    LoopView view{*this, true};
+    at.e = cond;
+    at.named = namedContainer(cond, v, at.place);
+    return v;
+}
+void Interpreter::bindCondParams(const std::vector<Param>& ps, const Value& v, const CondPlace& at, std::shared_ptr<Env>& scope) {
+    ValueList one{v};
+    one[0].namedArg = false;
+    bindParams(ps, one, scope, false, true);
+    if (!wantsPlace(ps)) return;
+    const Param& p = ps[0];
+    const bool whole = at.named == Named::Found && wholeProxy(at.place);   // (an Array or a Hash is in no Scalar)
+    if (p.slurpy) {   // `<-> *@x`: a list of the one container
+        if (at.named == Named::Found && !whole && v.t != VT::Array && v.t != VT::Range) scope->define(p.name, containerArray(ValueList{at.place}));
+        return;
+    }
+    const auto* u = at.e->kind == NK::Unary ? static_cast<const Unary*>(at.e) : nullptr;
+    const bool value = argIsNeverContainer(at.e) || bareValueArg(at.e) || (u && (opEq(u->op, "++") || opEq(u->op, "--") || opEq(u->op, "so") || opEq(u->op, "not") ||
+                              (u->op.size() == 1 && std::strchr("+-~?!^", u->op[0])))) ||
+                       ((v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) && !v.itemized);
+    if (whole || at.named == Named::None || (at.named == Named::Unknown && value)) refuseRwValue(p.name, v);
+    for (size_t k = 1; k < ps.size(); k++)   // nothing is given for a second one, so no container
+        if (ps[k].isRw && !ps[k].named && !ps[k].slurpy && (ps[k].optional || ps[k].defaultVal)) {
+            const Value* d = ps[k].defaultVal ? scope->local(ps[k].name) : nullptr;
+            refuseRwValue(ps[k].name, d ? *d : Value::typeObj("Mu"));
+        }
+    Value* own = p.subSig || p.name.empty() ? nullptr : scope->localRaw(p.name);
+    if (!own || own->isCell() || p.sigil == '@' || p.sigil == '%') return;   // (those hold the Array itself)
+    if (!sameArgValue(v, *own)) { own->readonly = own->immutableBind = true; return; }   // a coercion's new value
+    if (at.named == Named::Found && !(at.e->kind == NK::VarExpr && bindArgCell(p, at.e, scope))) {   // (that one keeps the variable's name too)
+        *own = at.place;
+        scope->x().rwCelled.insert(p.name);
+    }
 }
 
 // After a mutation through a variable target, push the new value through the
@@ -1813,9 +1847,7 @@ void Interpreter::refuseRwOverBareValues(const ForStmt* fs) {
         }
         if (have) {
             const std::string& nm = fs->params.empty() ? fs->vars[k] : fs->params[k].name;
-            throw RakuError{Value::typeObj("X::Parameter::RW"),
-                            "Parameter '" + nm + "' expects a writable container (variable) as an argument,\n"
-                            "but got '" + el.gist() + "' (" + el.typeName() + ") as a value without a container."};
+            refuseRwValue(nm, el);
         }
     }
 }

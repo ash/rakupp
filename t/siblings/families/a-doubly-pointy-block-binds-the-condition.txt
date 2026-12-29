@@ -1,0 +1,35 @@
+# `if $s <-> $x { … }`: every statement with a pointy block takes `<->`, `$x` is
+# the container the condition names, found by the one evaluation of it, and a
+# condition without a container is refused.
+=== if-and-its-branches
+my $s = 5; if $s <-> $x { $x = 1 }; say $s; my $z = 0; unless $z <-> $x { $x = 2 }; say $z; $z = 0; if $z { } elsif $s <-> $x { $x = 3 }; say $s; if $z { } else <-> $x { $x = 4 }; say $z; my $t = 0; $z = 0; if $z { } elsif $t { } else <-> $x { $x = 5 }; say $z, $t
+=== given-and-with
+my $s = 5; given $s <-> $x { $x = 1 }; say $s; with $s <-> $x { $x = 2 }; say $s; my $u; without $u <-> $x { $x = 3 }; say $u; $u = Any; with $u { } orwith $s <-> $x { $x = 4 }; say $s; with $u { } else <-> $x { $x = 5 }; say $u; $u = Any; my $v; with $u { } orwith $v { } else <-> $x { $x = 6 }; say $u.raku, $v
+=== while-and-until
+my $s = 3; while $s <-> $x { $x-- }; say $s; until $s <-> $x { $x++ }; say $s; my @q = 1,2,3; my $i = -1; while @q[++$i] <-> $x { $x *= 2 }; say @q[^3]; my @c; $s = 3; while $s <-> $x { @c.push: { $x }; $x-- }; say $s, @c.map({ .() })
+=== elements
+my @a = 1,2; if @a[0] <-> $x { $x = 9 }; given @a[*-1] <-> $x { $x = 8 }; say @a; my %h = a => 1; with %h<a> <-> $x { $x = 7 }; given %h<b> <-> $x { $x = 6 }; without %h<c><d> <-> $x { $x = 5 }; say %h.sort.raku; my Int @i = 1,2; if @i[1] <-> $x { try { $x = "a" }; say $!.^name; $x++ }; say @i
+=== attributes
+class C { has Int $.n is rw = 5; has $!p = 1; method m { if $!p <-> $x { $x = 2 }; given $.n <-> $x { $x++ }; $!p } }; my $o = C.new; say $o.m, $o.n; if $o.n <-> $x { try { $x = "a" }; say $!.^name; try { $x /= 4 }; say $x }; say $o.n; given ($o.n = 7) <-> $x { $x++ }; say $o.n
+=== evaluated-once
+my $n = 0; my $v = 5; sub r is rw { $n++; $v }; if r() <-> $x { $x = 1 }; given r() <-> $x { $x++ }; say $n, $v; my @a = 5,6,7; my $i = 0; if @a[$i++] <-> $x { $x = 0 }; given @a[$i++] -> $x is rw { $x = 1 }; while @a[$i++] <-> $x { $x = 2 }; say @a, $i
+=== what-an-operator-answers
+my ($a, $b) = 0, 2; if $a || $b <-> $x { $x = 7 }; say $b; if $b > 2 && $b <-> $x { $x = 8 }; say $b; my @l = 1,2; if (3 < 4 and @l[1]) <-> $x { $x = 9 }; say @l; if ($b += 1) <-> $x { $x *= 2 }; say $b; if ($b .= succ) <-> $x { $x *= 2 }; say $b; if (@l[0] = 5) <-> $x { $x++ }; say @l; if ($a //= 4) <-> $x { }; if (True ?? $a !! 5) <-> $x { }; say $a
+=== and-of-a-topic
+my $s = 5; given ($s += 1) { $_ = 3 }; say $s; my @a = 1,2; given 1 && @a[0] { $_ = 9 }; say @a; for (3 < 4 && @a[1]) <-> $x { $x = 8 }; say @a; given ($s .= succ) { $_ *= 2 }; say $s; my %h; given (%h<a> = 5) { $_++ }; say %h; given my $z = 4 { $_ = 3 }; say $z
+=== refused
+my @a = 1,2; my $s = 5; my \c = 6; my @t = { if 5 <-> $x { } }, { given 5 <-> $x { } }, { if @a <-> $x { } }, { if @a <-> @x { } }, { given (1,2) <-> $x { } }, { if @a[0,1] <-> $x { } }, { if $s + 1 <-> $x { } }, { if ++$s <-> $x { } }, { if c <-> $x { } }, { if 5 -> $x is rw { } }, { while 5 <-> $x { last } }, { with 5 <-> $x { } }, { if 5 <-> \x { } }, { for 1 { if $_ <-> $x { } } }, { for @a -> $v { if $v <-> $x { } } }; for @t.kv -> $i, &c { try { c(); CATCH { default { say "$i {.^name} {.message.lines.join(q[ ])}" } } } }
+=== an-accessor-that-only-reads
+class C { has Int $.n = 5 }; my $o = C.new; try { if $o.n <-> $x { $x = 1 }; CATCH { default { say .^name } } }; say $o.n
+=== parameters
+my $s = 5; if $s <-> Int $x { $x = 1 }; say $s; given $s <-> \x { x = 2 }; say $s; if $s <-> $x where * < 3 { $x = 3 }; say $s; given $s <-> $_ { $_ = 4 }; say $s; if $s <-> $x is copy { $x = 5 }; say $s; given $s <-> Int() $x { $x = 6 }; say $s; try { given $s <-> Str() $x { $x = "a" } }; say $s; if $s <-> $x? { $x = 7 }; say $s; if $s <-> *@x { @x[0] = 8 }; say $s; if $s <-> $ { say "in" }
+=== is-rw-is-copy
+my $s = 5; if $s -> $x is rw is copy { $x = 1 }; say $s; my @a = 1,2; for @a <-> $x is copy { $x = 9 }; say @a; sub f($x is rw is copy) { $x = 2 }; f($s); say $s; sub g($x is copy is rw) { $x = 3 }; g($s); say $s
+=== the-same-container
+my $s = 5; if $s <-> $x { say $x =:= $s; $s = 6; say $x; $x = 7; say $s; if $x <-> $y { $y++ } }; say $s; sub g($q is rw) { $q = 1 }; if $s <-> $x { g($x) }; say $s; my @c; if $s <-> $x { @c.push: { $x++ } }; @c[0](); say $s; $_ = 4; given $s <-> $x { $_ = 9; $x = 3 }; say $s, $_
+=== arrays-in-a-scalar
+my $s = [1,2]; if $s <-> $x { $x.push(3) }; say $s; if $s <-> @x { @x.push(4) }; say $s; if $s <-> $x { $x = 5 }; say $s; my $h = {a => 1}; given $h <-> %x { %x<b> = 2 }; say $h.sort.raku
+=== natives-and-types
+my int $i = 5; if $i <-> $x { $x = 1 }; say $i; if $i <-> int $x { $x = 2 }; say $i; my num $n = 5e0; given $n <-> $x { $x = 2e0 }; say $n; my Str $t = "a"; with $t <-> $x { try { $x = 5 }; say $!.^name; $x ~= "b"; $x .= uc }; say $t; my $d is default(7) = 5; with $d <-> $x { $x = Nil }; say $d
+=== as-a-value
+my $s = 5; my $r = do if $s <-> $x { $x = 1; $x + 1 }; say $s, $r; $r = do given $s <-> $x { $x = 7; $x + 1 }; say $s, $r; say (if $s <-> $x { $x = 2 }), $s; sub f { if $s <-> $x { $x = 3; return $x }; 1 }; say f(), $s

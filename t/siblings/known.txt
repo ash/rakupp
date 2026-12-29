@@ -575,7 +575,6 @@ struct-field-is-a-container/bind-accessor
 struct-field-is-a-container/dot-assign-block
 struct-field-is-a-container/field-var-name
 struct-field-is-a-container/not-rw-parameter
-struct-field-is-a-container/topic-given
 engine-module-at-run-time/need
 engine-module-at-run-time/other-engine-module-nativecall
 engine-module-at-run-time/other-engine-module-nativecall-computed
@@ -792,7 +791,6 @@ kernel-calls-in-calls/where-division-by-zero
 a-glued-brace-subscripts-what-the-program-declares/a-core-one-takes-the-block
 a-regex-knows-its-variables-by-their-whole-name/an-apostrophe-in-the-name
 a-regex-knows-its-variables-by-their-whole-name/a-token-declared-inside
-a-nested-topic-writes-the-outer-one/a-named-inner-one
 an-attribute-bound-to-its-own-topic/a-literal-modifier
 an-attribute-bound-to-its-own-topic/an-element-modifier
 an-attribute-bound-to-its-own-topic/bound-to-a-literal

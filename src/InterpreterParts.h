@@ -1606,6 +1606,11 @@ struct LoopView {
 bool bodyReadsTopic(Interpreter* I, const Block* body, const Expr* source, Env* from);   // BindPlan.cpp
 bool bodyReadsTopic(Interpreter* I, const std::vector<StmtPtr>& body, Env* from);
 bool wholeProxy(const Value& v);   // stands for an Array or a Hash itself (NamedContainers.cpp)
+bool sameArgValue(const Value& a, const Value& b);   // did the binder hand the parameter exactly this? (InterpreterBinding.cpp)
+[[noreturn]] void refuseRwValue(const std::string& param, const Value& v);   // X::Parameter::RW (InterpreterCalls.cpp)
+// Does a pointy block's first parameter want the container of what it is given
+// (`if $s <-> $x`, `given $s -> $x is rw`)? One that has the value will do otherwise.
+inline bool wantsPlace(const std::vector<Param>& ps) { return !ps.empty() && ps[0].isRw && !ps[0].named; }
 
 // `$a := $b` binds $a to the CONTAINER $b holds, not to the slot named $b —
 // which is the whole difference between the two operators. Assignment writes

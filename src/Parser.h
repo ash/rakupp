@@ -793,6 +793,7 @@ private:
     static bool traitArgAhead(const Token& t);       // …and whether a token opens one
     void recordParamTrait(Param& p, const std::string& name); // `is option("=s%")` — a user parameter trait
     std::vector<Param> parsePointyParams();   // -> $a, \b { ... }  (stops at '{')
+    bool matchPointy(std::vector<Param>& ps);   // `-> …` or `<-> …`, arrow included
     void refuseAttrParamsWithoutSelf(const std::vector<Param>& ps);   // `-> $!x { }` outside a method
 
     // expressions

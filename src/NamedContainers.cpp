@@ -293,7 +293,11 @@ bool Interpreter::namedSubstr(Expr* e, Value& val, Value& cont) {
 
 Named Interpreter::namedByMethod(MethodCall* mc, Value& val, Value& cont) {
     if (opEq(mc->method, "substr-rw") && namedSubstr(mc, val, cont)) return Named::Found;
-    if (!plainCall(mc)) { val = eval(mc); return Named::Unknown; }
+    if (!plainCall(mc)) {
+        val = eval(mc);
+        const Expr* t = mc->mutate ? mc->inv.get() : nullptr;   // `$s .= succ`: $s
+        return t && scalarSlotExpr(t) && quietExpr(t) ? namedContainer(mc->inv.get(), val, cont) : Named::Unknown;
+    }
     if (mc->args.empty())
         if (auto v = endsArrayView(mc); v && v->second.size() == 1 && mc->method != "skip") {   // `@a.head`: the element's own
             Value home = Value::array(); home.setArr(v->first);
@@ -432,12 +436,19 @@ Named Interpreter::namedContainer(Expr* e, Value& val, Value& cont) {
             val = eval(e);
             return Named::Unknown;
         }
-        case NK::Assign: {   // `my $z = 1`, `$x = 1`: the variable, now that it holds its value
+        case NK::Assign: {   // `my $z = 1`, `$x = 1`, `$x += 1`: the variable, now that it holds its value
             auto* a = static_cast<Assign*>(e);
             val = eval(e);
-            if (!opEq(a->op, "=") || !a->target || a->target->kind != NK::VarExpr) return Named::Unknown;
+            if (opEq(a->op, ":=") || !a->target) return Named::Unknown;
+            if (a->target->kind == NK::Index && quietExpr(a->target.get())) return namedElement(static_cast<Index*>(a->target.get()), val, cont);
+            if (a->target->kind == NK::MethodCall) {   // (`$o.n = 7`: the attribute)
+                auto* mc = static_cast<MethodCall*>(a->target.get());
+                return plainCall(mc) && mc->args.empty() && quietExpr(mc->inv.get()) ? accessorContainer(eval(mc->inv.get()), mc->method, cont) : Named::Unknown;
+            }
+            if (a->target->kind != NK::VarExpr) return Named::Unknown;
             auto* tv = static_cast<VarExpr*>(a->target.get());
             if (tv->name.size() < 2 || tv->name[0] != '$') return Named::Unknown;
+            if (tv->name[1] == '!' || tv->name[1] == '.') return namedVariable(tv, val, cont);
             PRef<Value> c = exprVarCell(tv);
             Env* own = nullptr;
             if (!c || !tctx().cur->findRaw(tv->name, &own)) return Named::Unknown;
@@ -450,8 +461,8 @@ Named Interpreter::namedContainer(Expr* e, Value& val, Value& cont) {
         }
         case NK::Binary: {   // the operand it answers (`@g[0] // @g[1]`)
             auto* b = static_cast<Binary*>(e);
-            const bool orOp = opEq(b->op, "||"), andOp = opEq(b->op, "&&"), dor = opEq(b->op, "//");
-            if (!(orOp || andOp || dor) || (b->lhs->kind != NK::Index && b->lhs->kind != NK::VarExpr)) break;
+            const bool orOp = opEq(b->op, "||") || opEq(b->op, "or"), andOp = opEq(b->op, "&&") || opEq(b->op, "and"), dor = opEq(b->op, "//");
+            if (!(orOp || andOp || dor)) break;
             const Named left = namedContainer(b->lhs.get(), val, cont);
             if (dor ? topicDefined(val) : boolify(val) != andOp) return left;
             return namedContainer(b->rhs.get(), val, cont);
@@ -608,7 +619,7 @@ int Interpreter::givenTakes(GivenStmt* g) {
     Env* from = tctx().cur.get();
     const bool reads = bodyReadsTopic(this, g->body.get(), g->topic.get(), from) && bodyReadsTopic(this, g->elseBody.get(), g->topic.get(), from);
     const NK k = g->topic ? g->topic->kind : NK::IntLit;
-    const bool names = k == NK::MethodCall || k == NK::Call || k == NK::Ternary || k == NK::Binary || k == NK::Index || k == NK::NameTerm;
+    const bool names = k == NK::MethodCall || k == NK::Call || k == NK::Ternary || k == NK::Binary || k == NK::Index || k == NK::NameTerm || k == NK::Assign;
     g->takes = reads ? 3 : !g->var.empty() || !g->params.empty() ? 0 : names ? 1 : k == NK::VarExpr ? 2 : 0;
     return g->takes;
 }
@@ -886,18 +897,13 @@ bool Interpreter::sourceContainers(ForStmt* fs, LoopView& view, Value& got, Valu
 void Interpreter::walkContainers(ForStmt* fs, ValueList& items, ValueList* col) {
     const size_t nv = !fs->params.empty() ? fs->params.size() : fs->vars.empty() ? 1 : fs->vars.size();
     auto heldIn = [&](const Value& c) { return c.isCell() ? *c.cellS() : deproxy(c); };
-    auto refuseRw = [](const std::string& nm, const Value& item) {
-        throw RakuError{Value::typeObj("X::Parameter::RW"),
-                        "Parameter '" + nm + "' expects a writable container (variable) as an argument,\n"
-                        "but got '" + item.gist() + "' (" + item.typeName() + ") as a value without a container."};
-    };
     auto bind = [&](Env* sc, size_t k, const Value& item) {
         static const std::string kTopic = "$_";
         const std::string& nm = fs->vars.empty() ? kTopic : fs->vars[k];
         const unsigned char tr = k < fs->varTraits.size() ? fs->varTraits[k] : 0;
         const bool held = item.isCell() || isProxy(item), whole = wholeProxy(item);
         const bool raw = fs->vars.empty() || (tr & ForStmt::VT_RAW) || ascii::isalpha((unsigned char)nm[0]) || nm[0] == '_';
-        if (!raw && (tr & ForStmt::VT_RW) && (item.immutableBind || whole)) refuseRw(nm, heldIn(item));
+        if (!raw && (tr & ForStmt::VT_RW) && (item.immutableBind || whole)) refuseRwValue(nm, heldIn(item));
         if (whole && nm[0] == '$' && raw) { sc->define(nm, wholeTopic(heldIn(item), sc)); return; }
         if (raw || ((tr & ForStmt::VT_RW) && (held || !item.readonly))) { sc->define(nm, item); return; }
         Value v = held ? heldIn(item) : item;
@@ -938,7 +944,7 @@ void Interpreter::walkContainers(ForStmt* fs, ValueList& items, ValueList* col) 
                 const bool rw = p.isRw || (fs->rwVars && !anyRw);
                 if (p.isCopy || !(rw || namesContainer(p))) continue;
                 const Value& item = items[i + k];
-                if (rw && item.immutableBind) refuseRw(p.name, item);
+                if (rw && item.immutableBind) refuseRwValue(p.name, item);
                 if (Value* v = scope->localRaw(p.name)) *v = item;
             }
         }

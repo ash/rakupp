@@ -85,6 +85,7 @@ static bool interpStaticText(const Expr* e, std::string& out);
 static void pointyIntoFor(ForStmt& fs, BlockExpr& be);   // `-> $x {…} for LIST` (below)
 static ExprPtr qqwwStaticWord(const std::string& w, bool val);
 static ExprPtr subscriptWord(const std::string& w);
+static void markDoubly(std::vector<Param>& ps);   // (with parsePointyParams)
 std::string scanInterpBlock(const std::string& raw, size_t& j, char open, char close);   // (ParserInterp.cpp)
 
 // Past the CODE that starts at raw[i] in an interpolating qqww word, or i when
@@ -9015,7 +9016,7 @@ ExprPtr Parser::parsePrimary() {
                     if (ip.invocant)
                         throw ParseError("Cannot use an invocant in a pointy block", cur().line,
                                          "X::Syntax::Signature::InvocantNotAllowed", {});
-                if (doubly) for (auto& p : be->params) p.isRw = true;
+                if (doubly) markDoubly(be->params);
                 be->retType = sigRetType_;   // `-> $x --> Int { … }`
                 const size_t bodyAt = pos_;
                 auto blk = parseBlock();
@@ -9509,9 +9510,7 @@ ExprPtr Parser::parsePrimary() {
                 call->args.push_back(parseStmtCond(BP_COMMA + 1)); // the supply/promise expression
                 auto be = std::make_unique<BlockExpr>();
                 if (isOp("->") || isOp("<->")) { // whenever $s -> $v { } / <-> $v { }
-                    bool doubly = isOp("<->");
-                    advance(); be->params = parsePointyParams();
-                    if (doubly) for (auto& p : be->params) p.isRw = true;
+                    matchPointy(be->params);
                 }
                 if (isKind(Tok::LBrace)) { auto blk = parseBlock(); be->body = std::move(blk->stmts); }
                 call->args.push_back(std::move(be));
@@ -11175,8 +11174,8 @@ void Parser::parseSigillessTail(Param& p) {
                 std::string trait = advance().text;
                 if (trait == "where") { p.whereExpr = parseExpr(BP_ASSIGN + 1); continue; }
                 if (isIdent("rw") || isIdent("copy") || isIdent("raw")) {
-                    p.isRw   = cur().text == "rw";
-                    p.isCopy = cur().text == "copy";
+                    p.isRw   = cur().text == "rw" || (p.isRw && cur().text == "copy");   // (`is rw is copy`: no copy)
+                    p.isCopy = cur().text == "copy" && !p.isRw;
                     p.isRaw  = cur().text == "raw";
                 }
                 if (isIdent("required")) p.required = true;
@@ -11563,8 +11562,8 @@ std::vector<Param> Parser::parseSignature(Tok closeTok) {
             else if (!isKind(Tok::Comma) && !isKind(Tok::RParen) && !isKind(Tok::End) && !isOp("=")) {
                 bool builtinTrait = false;
                 if (trait == "is" && (isIdent("rw") || isIdent("copy") || isIdent("raw"))) {
-                    p.isRw   = cur().text == "rw";
-                    p.isCopy = cur().text == "copy";
+                    p.isRw   = cur().text == "rw" || (p.isRw && cur().text == "copy");   // (`is rw is copy`: no copy)
+                    p.isCopy = cur().text == "copy" && !p.isRw;
                     p.isRaw  = cur().text == "raw";
                     builtinTrait = true;
                 }
@@ -12682,6 +12681,15 @@ std::vector<Param> Parser::parseSignature(Tok closeTok) {
     return params;
 }
 
+// `<->` binds each parameter as `is rw` does: the container itself, and so no copy
+static void markDoubly(std::vector<Param>& ps) { for (auto& p : ps) { p.isRw = true; p.isCopy = false; } }
+bool Parser::matchPointy(std::vector<Param>& ps) {
+    const bool doubly = isOp("<->");
+    if (!matchOp("->") && !matchOp("<->")) return false;
+    ps = parsePointyParams();
+    if (doubly) markDoubly(ps);
+    return true;
+}
 std::vector<Param> Parser::parsePointyParams() {
     // pointy blocks share the full signature grammar (types, coercions, slurpies,
     // named params, destructuring, traits) — the body brace ends the signature
@@ -15248,13 +15256,14 @@ StmtPtr Parser::parseIf(bool isUnless) {
     // the shape TAP unpacks a result's parse errors with (issue #34). Only a
     // sub-signature needs real binding; a lone name keeps the string fast path.
     auto arrowBind = [this](std::string& into, std::vector<Param>& intoParams) {
-        std::vector<Param> ps = parsePointyParams();
+        std::vector<Param> ps;
+        if (!matchPointy(ps)) return;
         if (lonePointyNeedsBinding(ps)) intoParams = std::move(ps);   // (all but one plain name)
         else if (!ps.empty() && !ps[0].name.empty())
             into = ps[0].name;
     };
     std::vector<Param> thenParams;
-    if (matchOp("->")) arrowBind(s->thenVar, thenParams);
+    arrowBind(s->thenVar, thenParams);
     auto blk = parseBlock();
     s->branches.emplace_back(std::move(cond), std::move(blk));
     s->branchVars.push_back(s->thenVar);
@@ -15270,7 +15279,7 @@ StmtPtr Parser::parseIf(bool isUnless) {
         markFatalExempt(c.get());
         std::string bv;
         std::vector<Param> bps;
-        if (matchOp("->")) arrowBind(bv, bps); // elsif EXPR -> $x is copy / -> *@x / -> \x / -> ($a,$b)
+        arrowBind(bv, bps); // elsif EXPR -> $x is copy / -> *@x / -> \x / -> ($a,$b)
         auto b = parseBlock();
         s->branches.emplace_back(std::move(c), std::move(b));
         s->branchVars.push_back(bv);
@@ -15296,7 +15305,7 @@ StmtPtr Parser::parseIf(bool isUnless) {
         if (isIdent("if")) // C-style `else if` — Raku spells it elsif
             throw ParseError("Please use 'elsif' instead of 'else if'",
                              cur().line, "X::Syntax::Malformed::Elsif", {});
-        if (matchOp("->")) arrowBind(s->elseVar, s->elseParams); // else -> $x is copy / -> *@x / -> \x / -> ($a,$b)
+        arrowBind(s->elseVar, s->elseParams); // else -> $x is copy / -> *@x / -> \x / -> ($a,$b)
         s->elseBlock = parseBlock();
     }
     return s;
@@ -15307,12 +15316,11 @@ StmtPtr Parser::parseWhile(bool isUntil) {
     s->isUntil = isUntil;
     s->cond = parseStmtCond();
     markFatalExempt(s->cond.get());   // (a loop's condition tests its Failure, as `if`'s does)
-    if (matchOp("->")) {
+    if (std::vector<Param> ps; matchPointy(ps)) {
         // The binder is the full pointy-signature grammar, as on a block: a plain
         // name, a sigilless `\r` (DBIish's StatementHandle is written that way), or
         // a DESTRUCTURING signature — `while $c.receive -> (:key($i), :value($r))`,
         // `-> @ ($head, *@tail)`. Only a sub-signature needs real binding.
-        std::vector<Param> ps = parsePointyParams();
         if (lonePointyNeedsBinding(ps)) s->params = std::move(ps);
         else if (!ps.empty() && !ps[0].name.empty()) s->var = ps[0].name;
     }
@@ -15377,7 +15385,8 @@ StmtPtr Parser::parseFor() {
         std::vector<Param> ps = parsePointyParams();
         if (ps.empty() && !s->destructure) s->emptyPointy = true;
         bool needsBinding = false;
-        for (auto& p : ps) { needsBinding = needsBinding || pointyParamNeedsBinding(p);
+        for (auto& p : ps) { if (doubly) p.isCopy = false;
+                             needsBinding = needsBinding || pointyParamNeedsBinding(p);
                              if (p.isRw) s->rwVars = true; }
         // The plain-name path keeps only the name, so anything else a parameter
         // carries has to send it to real binding — see pointyParamNeedsBinding.
@@ -16956,9 +16965,7 @@ StmtPtr Parser::parseStatementImpl() {
             auto g = std::make_unique<GivenStmt>();
             g->defGuard = isWith ? 1 : isWithout ? 2 : 0;
             g->topic = parseStmtCond();
-            if (isOp("->") || isOp("<->")) { // `given X -> $y is copy { }` / `-> ($a, $b)`
-                advance();
-                auto ps = parsePointyParams();
+            if (std::vector<Param> ps; matchPointy(ps)) { // `given X -> $y is copy { }` / `-> ($a, $b)`
                 if (lonePointyNeedsBinding(ps)) g->params = std::move(ps);   // (all but one plain name) — bindParams
                 else if (!ps.empty() && !ps[0].name.empty()) g->var = ps[0].name; // "$_" too: marks an explicit binder
             }
@@ -16990,9 +16997,7 @@ StmtPtr Parser::parseStatementImpl() {
             g->hasElse = (g->defGuard && isIdent("else"));
             if (g->hasElse) {
                 advance();
-                if (isOp("->") || isOp("<->")) { // `else -> $pos { }` binds the topic
-                    advance();
-                    auto ps = parsePointyParams();
+                if (std::vector<Param> ps; matchPointy(ps)) { // `else -> $pos { }` binds the topic
                     if (lonePointyNeedsBinding(ps)) g->elseParams = std::move(ps);
                     else if (!ps.empty() && !ps[0].name.empty()) g->elseVar = ps[0].name;
                 }

@@ -3771,9 +3771,12 @@ public:
     const void* containerId(const Value* slot); // what `=:=` compares (see InterpreterCalls.cpp)
     void assignContainerPrologue(struct Assign* a, bool isBind); // evalAssign's `:=` / `f() =` arms
     void setupRwSlots(const std::vector<Param>* params, std::shared_ptr<Env>& env, const std::vector<Value*>* slots);
-    // The lone `is rw` parameter of a conditional's pointy block IS the condition's own
-    // container, where the condition names one: `given $x -> $t is rw { $t = 9 }` writes $x.
-    void linkLoneRwParam(const std::vector<Param>& ps, std::shared_ptr<Env>& scope, Expr* cond);
+    // What a conditional's pointy block is given: the condition's value and, for a
+    // parameter that wants it (wantsPlace), the container the condition names, both
+    // from one evaluation. `if $s <-> $x { $x = 1 }` writes $s.
+    struct CondPlace { Expr* e = nullptr; Named named = Named::Unknown; Value place; };
+    Value evalCondPlace(Expr* cond, CondPlace& at);
+    void bindCondParams(const std::vector<Param>& ps, const Value& v, const CondPlace& at, std::shared_ptr<Env>& scope);
     // shared hyper-operator core for every spelling (>>op<<, »op«, >>[&op]<<)
     Value hyperCore(Value& l, Value& r, bool strictL, bool strictR,
                     const std::function<Value(const Value&, const Value&, Value*, Value*)>& apply,
