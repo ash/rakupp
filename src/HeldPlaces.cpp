@@ -18,7 +18,11 @@
 // a recursion through the same statement holds its own.
 #include "HeldPlaces.h"
 #include "Interpreter.h"
+#include "InterpreterParts.h"
 
+#include <charconv>
+#include <exception>
+#include <memory>
 #include <unordered_set>
 
 namespace rakupp {
@@ -296,6 +300,191 @@ Value* Interpreter::heldCallPlace(const Expr* e) {
         return nullptr;
     p->place = makePayload<Value>(std::move(p->v));
     return p->place.get();
+}
+
+// `C[k] op= v`: the element is made last.
+//
+// `@a[5] += die` made @a[5] and then died, and `@a[3] += @a.elems` counted the
+// element it was about to make. In Rakudo an element that is not there is a
+// container of its own until the operation stores into it, and one of a native
+// array is read when the operation reads it. So where the full path is about to
+// make an element, or takes one of a native array, the right side runs first,
+// with every key of the place as it was before it. One that is there already
+// is found first, as ever: the right side may put another in its place
+// (ElemHome). What is made and then refused (`@a[5] += 'abc'`) is taken back.
+//
+// What find() learns on its way: the keys it evaluated, and the deepest
+// container that is there with the element of it that comes next. Pointers and
+// values it has anyway: most elements are there, and need no more.
+struct Interpreter::LateElem::Way {
+    static constexpr int kKeys = 4;
+    Expr* e[kKeys]; Value k[kKeys]; int n = 0;
+    Value* at = nullptr;     // the place, when it is There and has a Value of its own
+    Value* home = nullptr;   // …the container it is, or would be, an element of
+    Value* undef = nullptr;  // …which holds an undefined value there, about to become a container
+    size_t had = 0; long long pos = -1;
+    bool native = false;
+};
+struct Interpreter::LateElem::Note {
+    Value home, prev; size_t had = 0; long long pos = -1; std::string key; Value* root = nullptr;
+    bool armed = false, fresh = false, putBack = false; int unwinding = 0;
+    const Assign* holds = nullptr; const Assign* of = nullptr; Value ofRhs;
+};
+// Where the place `e` names is. Nothing is made, and no code runs that has not
+// run (the calls and the keys on the way are held). Unknown is any container
+// with rules of its own, which stays as it was.
+Interpreter::LateElem::Is Interpreter::LateElem::find(Expr* e, Way& w) {
+    w.at = nullptr;
+    if (e->kind != NK::Index) {
+        if (e->kind != NK::VarExpr && !I.parkedFor(e)) return Unknown;
+        if (e->kind == NK::VarExpr) {
+            auto* v = static_cast<VarExpr*>(e);
+            if (v->declare) return Unknown;
+            w.at = I.padPtr(v);
+        }
+        if (!w.at) try { w.at = I.lvalue(e, /*asInvocant=*/true); } catch (RakuError&) { return Unknown; }
+        return w.at ? There : Unknown;
+    }
+    auto* ix = static_cast<Index*>(e);
+    if (ix->zen || !ix->adverb.empty() || !ix->index || !ix->base) return Unknown;
+    Is is = find(ix->base.get(), w);
+    if (is == Unknown) return Unknown;
+    Value* c = w.at;
+    w.at = nullptr;
+    // one key into `c` (null once something on the way is missing)
+    auto step = [&](Expr* ke) -> Is {
+        if (ke->kind == NK::Whatever || ke->kind == NK::Range || ke->kind == NK::ArrayLit) return Unknown;
+        if (is == There) {
+            if (!c) return Unknown;
+            if (c->t == VT::Object) c = boxedElems(c, ix->isHash);   // (an object of `class H is Hash`: its own Hash)
+            if (c->readonly || c->isCell()) return Unknown;
+            if ((c->t == VT::Any && !c->isHole()) || (c->t == VT::Type && c->s == "Any")) { is = Missing; if (w.home) w.undef = c; else w.home = c; }
+            else if (ix->isHash ? c->t != VT::Hash || !c->hash() : c->t != VT::Array || c->isList || (c->pk_ != PK::List && c->pk_ != PK::Packed))
+                return Unknown;
+            else if (!c->hashKind.empty() || (c->x_ && (c->ext() || c->shape() || c->elemView() || !c->enumName().empty()))) return Unknown;
+        }
+        // (a key parked to be read once is read here, and again by lvalue())
+        if (ParkedSubscript* p = I.parkedFor(ke); p && p->how == Parked::Once) p->how = Parked::Kept;
+        Value k = I.subscriptKey(ke);
+        if (k.t == VT::Array || k.t == VT::Range || k.t == VT::Whatever) return Unknown;   // (a slice)
+        const bool code = k.t == VT::Code;
+        if (code && (ix->isHash || !k.code() || !k.code()->ci().isWhateverCode)) return Unknown;
+        PackedArr* const pa = is == There && !ix->isHash && c->packedLive() ? c->packed() : nullptr;
+        const size_t n = is != There ? 0 : ix->isHash ? c->hash()->size() : pa ? pa->w.size() : c->arr()->size();
+        if (code) k = I.whateverPos(k, (long long)n);
+        if (!ix->isHash && (k.t != VT::Int || k.big() || k.i < 0)) return Unknown;
+        // (`=` hands its own key over as the container it is, read when it stores)
+        if (ke->kind != NK::IntLit && ke->kind != NK::StrLit && !(e == stores && ke->kind == NK::VarExpr)) {
+            if (w.n == Way::kKeys) return Unknown;
+            w.e[w.n] = ke; w.k[w.n++] = k;
+        }
+        if (is != There) return is;
+        w.home = c; w.had = n; w.pos = -1;
+        if (ix->isHash) {
+            w.native = false;
+            char buf[24];
+            std::string made;
+            const bool plain = !k.x_ && k.hashKind.empty() && !c->objKeyed;
+            const std::string_view key =
+                plain && k.t == VT::Int && k.pk_ == PK::None ? std::string_view(buf, (size_t)(std::to_chars(buf, buf + sizeof buf, (long long)k.i).ptr - buf))
+                : plain && k.t == VT::Str && !k.s.empty() && *k.s.c_str() != '\x01' ? std::string_view(k.s.str()) : std::string_view(made = hashSubKey(k, c));
+            auto it = c->hash()->find(key);
+            if (it == c->hash()->end()) { c = nullptr; return Missing; }
+            c = &it->second;
+            return There;
+        }
+        w.native = (c->pk_ == PK::Packed && !c->packed()->selfPacked) || (c->x_ && !c->ofType().empty() && isNativeTypeName(c->ofType()));
+        if (k.i >= (long long)n) { c = nullptr; return Missing; }
+        w.pos = k.i;
+        if (pa) { c = nullptr; return There; }
+        c = &(*c->arr())[(size_t)k.i];
+        if (c->isHole()) { c = nullptr; return Missing; }
+        return There;
+    };
+    if (ix->multiDim) {
+        if (ix->index->kind != NK::ListExpr) return Unknown;
+        for (auto& d : static_cast<ListExpr*>(ix->index.get())->items) if ((is = step(d.get())) == Unknown) return Unknown;
+    }
+    else if (ix->index->kind == NK::ListExpr) return Unknown;
+    else is = step(ix->index.get());
+    w.at = c;
+    return is;
+}
+Interpreter::LateElem::Note& Interpreter::LateElem::noted() { if (!note) note = new Note; return *note; }
+// the keys as they are now, whatever the right side does to its variables (`*-1` as the position it names)
+void Interpreter::LateElem::hold(Way& w) {
+    for (int i = 0; i < w.n; i++) {
+        if (ParkedSubscript* p = I.parkedFor(w.e[i])) { p->v = std::move(w.k[i]); p->how = Parked::Kept; }
+        else I.parkSubscript(w.e[i], std::move(w.k[i]), Parked::Kept);
+    }
+}
+void Interpreter::LateElem::about(Expr* target) {
+    Way w;
+    const Is is = find(target, w);
+    about(is, w);
+}
+void Interpreter::LateElem::about(Is is, Way& w) {
+    const bool fresh = missing && is == There && w.at && w.home && !w.native && !w.home->elemDefault();
+    if (is != Missing && !fresh) return;
+    Note& n = noted();
+    n.fresh = fresh; n.armed = true;
+    n.unwinding = std::uncaught_exceptions();
+    if (w.home->t == VT::Any || w.home->t == VT::Type) {   // an undefined value on the way: it is one again
+        n.root = w.home;
+        return;
+    }
+    n.home = *w.home; n.had = w.had; n.pos = w.pos;
+    Value* const was = w.at ? w.at : w.undef;
+    n.putBack = was;
+    if (was) n.prev = *was;
+    else if (w.pos >= 0 && !n.home.packedLive()) n.prev = Value::hole();
+    if (was && n.home.t == VT::Hash) for (auto& kv : *n.home.hash()) if (&kv.second == was) { n.key = kv.first; break; }
+}
+void Interpreter::LateElem::rhsFirst(Assign* a) {
+    if (a->op.size() == 1) stores = a->target.get();
+    Way w;
+    const Is is = find(a->target.get(), w);
+    missing = is == Missing;
+    if (!missing && !(is == There && w.native)) return;
+    ExecContext& t = tctx();
+    if (t.heldRhsFor == a || quietLeaf(a->value.get())) {   // (nothing runs before the element is made)
+        if (missing) { about(is, w); hold(w); }
+        return;
+    }
+    hold(w);
+    Value v = a->op.size() == 1 ? I.evalValueOf(a->value.get()) : I.eval(a->value.get());
+    Note& n = noted();
+    n.holds = a; n.of = t.heldRhsFor; n.ofRhs = std::move(t.heldRhs);
+    t.heldRhs = std::move(v); t.heldRhsFor = a;
+    about(a->target.get());
+}
+bool Interpreter::LateElem::holdMissing(Expr* target) {
+    Way w;
+    missing = find(target, w) == Missing;
+    if (missing) hold(w);
+    return missing;
+}
+// (the right side made one of that name: the operation has the container it was
+// named with, which held nothing)
+void Interpreter::LateElem::madeHere(Value* lv) { if (note->fresh && lv && !lv->readonly && !lv->isCell()) *lv = Value::any(); }
+void Interpreter::LateElem::finish() {
+    std::unique_ptr<Note> n(note);
+    note = nullptr;
+    if (n->holds) { ExecContext& t = tctx(); t.heldRhsFor = n->of; t.heldRhs = std::move(n->ofRhs); }
+    if (!n->armed || std::uncaught_exceptions() <= n->unwinding) return;
+    if (n->root) { if (!n->root->readonly) *n->root = Value::any(); return; }
+    Value& home = n->home;
+    if (home.t == VT::Hash && home.hash()) {
+        if (n->putBack) { if (auto it = home.hash()->find(n->key); it != home.hash()->end()) it->second = std::move(n->prev); }
+        else I.dropNewKeys(home, n->had);
+    }
+    else if (home.t == VT::Array) {
+        if (home.packedLive()) { if (home.packed()->w.size() > n->had) home.packed()->w.resize(n->had); }
+        else if (ValueList* l = home.arr()) {
+            if (n->pos >= 0 && n->pos < (long long)l->size()) (*l)[(size_t)n->pos] = std::move(n->prev);
+            if (l->size() > n->had) l->resize(n->had);
+        }
+    }
 }
 // The calls lvalue() answers before it looks any further
 Value* Interpreter::callPlace(Expr* e, bool asInvocant) {

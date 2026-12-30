@@ -4550,6 +4550,32 @@ public:
     void holdArgs(const std::vector<ExprPtr>& args);
     Value reusable(Value v);
     int methodPlaces(const MethodCall* mc);
+    // `C[k] op= v` in the full path: an element not there yet is made after the
+    // right side has run, and taken back when the operation then refuses
+    // (HeldPlaces.cpp).
+    struct LateElem {
+        enum Is : char { Unknown, There, Missing };
+        Interpreter& I;
+        bool missing = false;
+        explicit LateElem(Interpreter& in) : I(in) {}
+        LateElem(const LateElem&) = delete;
+        ~LateElem() { if (RAKUPP_UNLIKELY(note != nullptr)) finish(); }
+        void rhsFirst(Assign* a);         // before lvalue(): runs the right side when the element waits for it
+        bool holdMissing(Expr* target);   // …of a short-circuit operator, whose right side may not run at all
+        void about(Expr* target);         // the next lvalue() may make it: note what to take back
+        void made(Value* lv) { if (RAKUPP_UNLIKELY(note != nullptr)) madeHere(lv); }   // it has, or found the one the right side put there
+    private:
+        struct Note;   // (only an element that waits needs one)
+        Note* note = nullptr;
+        const Expr* stores = nullptr;   // the target, when the operator is `=`
+        struct Way;
+        Is find(Expr* e, Way& w);
+        Note& noted();
+        void hold(Way& w);
+        void about(Is is, Way& w);
+        void madeHere(Value* lv);
+        void finish();
+    };
     struct HeldPlace {
         Interpreter& I; size_t at = ~(size_t)0;
         explicit HeldPlace(Interpreter& in) : I(in) {}

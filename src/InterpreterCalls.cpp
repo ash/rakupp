@@ -7699,6 +7699,7 @@ bool Interpreter::elemOpLane(Assign* a, Value& out, bool sink) {
     }
 
     const bool had = !rest && element();
+    if (!rest && !had && ix->base->kind == NK::Index) return whole();   // (the keys on the way are held there: the right side may change one)
     Value rv = eval(a->value.get());
     if (RAKUPP_UNLIKELY(rv.natBits() || rv.natSigned || rv.natFloat)) dropNativeTags(rv);
     if (!again() || !elemOpPlain(rv)) return held(std::move(rv));
@@ -7716,8 +7717,11 @@ bool Interpreter::elemOpLane(Assign* a, Value& out, bool sink) {
             }
         slot = &(*c->arr())[(size_t)i];   // (not a word any more)
     }
-    const bool none = !slot || slot->t == VT::Any || slot->t == VT::Type || slot->t == VT::Nil;
+    // (the right side made one of that name: the statement's own held nothing)
+    const bool theirs = !rest && !had && slot;
+    const bool none = theirs || !slot || slot->t == VT::Any || slot->t == VT::Type || slot->t == VT::Nil;
     if (none ? op.kind != 'n' || (!slot && !isHash) || (slot && elemBound(*slot)) : elemBound(*slot) || !elemOpPlain(*slot)) {
+        if (theirs && !elemBound(*slot)) *slot = Value::any();
         if (slot || !had) return held(std::move(rv));
     }
     const bool cat = op.name[0] == '~';

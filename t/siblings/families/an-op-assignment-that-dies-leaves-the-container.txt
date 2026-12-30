@@ -1,0 +1,95 @@
+# src/InterpreterCore.cpp (evalAssignInner): `@a[$i] op= EXPR` where EXPR dies.
+# The class: an assignment whose right side dies leaves the container as it was: no element, key or hole is made for a value that never came.
+# Found by fuzzing the loop kernels on against off (NUMERIC-KERNELS-PLAN N3): with them off, `@a[5] += die` on a popped array of Nums left it longer.
+=== native-num
+my num @a = 1e0, 2e0; try { @a[5] += die 'x' }; say @a.elems; try { @a[2] *= die 'x' }; say @a.elems, @a[0], @a[1];
+=== native-int
+my int @a = 1, 2; try { @a[5] += die 'x' }; say @a.elems; try { @a[2] -= die 'x' }; say @a.elems, @a[0], @a[1];
+=== native-str
+my str @a = 'a', 'b'; try { @a[5] ~= die 'x' }; say @a.elems;
+=== native-plain-store
+my num @a = 1e0, 2e0; try { @a[5] = die 'x' }; say @a.elems; my int @b = 1, 2; try { @b[5] = die 'x' }; say @b.elems;
+=== nums-popped
+my @a = 1e0,2e0,3e0,4e0,5e0,6e0,7e0,8e0,9e0; @a.pop; try { @a[8] += die 'x' }; say @a.elems; try { @a[12] += die 'x' }; say @a.elems, @a.raku;
+=== nums-not-popped
+my @a = 1e0,2e0,3e0,4e0,5e0,6e0,7e0,8e0,9e0; try { @a[9] += die 'x' }; say @a.elems; try { @a[12] ~= die 'x' }; say @a.elems;
+=== nums-shifted-spliced
+my @a = 1e0,2e0,3e0,4e0,5e0,6e0,7e0,8e0,9e0; @a.shift; try { @a[8] += die 'x' }; say @a.elems; @a.splice(2, 1); try { @a[8] += die 'x' }; say @a.elems;
+=== ints-packed-and-popped
+my @a = 1..12; try { @a[15] += die 'x' }; say @a.elems; @a.pop; try { @a[11] += die 'x' }; say @a.elems; try { @a[20] min= die 'x' }; say @a.elems;
+=== boxed
+my @a = 1, 'a'; try { @a[5] += die 'x' }; say @a.elems; @a.pop; try { @a[1] ~= die 'x' }; say @a.elems; my @b; try { @b[0] += die 'x' }; say @b.elems;
+=== each-operator
+my @r; for 1..12 { my num @n = 1e0, 2e0; my @a = 1, 2; for @n, @a -> @x { try { given $_ { when 1 { @x[4] += die 'x' }; when 2 { @x[4] -= die 'x' }; when 3 { @x[4] *= die 'x' }; when 4 { @x[4] /= die 'x' }; when 5 { @x[4] **= die 'x' }; when 6 { @x[4] ~= die 'x' }; when 7 { @x[4] %= die 'x' }; when 8 { @x[4] max= die 'x' }; when 9 { @x[4] min= die 'x' }; when 10 { @x[4] x= die 'x' }; when 11 { @x[4] +|= die 'x' }; when 12 { @x[4] div= die 'x' } } }; @r.push: @x.elems } }; say @r;
+=== short-circuit
+my @a = 1, 2; try { @a[5] //= die 'x' }; try { @a[5] ||= die 'x' }; try { @a[5] orelse= die 'x' }; say @a.elems; my num @n = 1e0, 2e0; try { @n[5] ||= die 'x' }; say @n.elems; my %h; try { %h<a> //= die 'x' }; try { %h<a> ||= die 'x' }; say %h.elems;
+=== hash
+my %h = b => 1; try { %h<a> += die 'x' }; try { %h{'c'} ~= die 'x' }; try { %h<d> = die 'x' }; try { %h{'e'} max= die 'x' }; say %h.raku;
+=== typed-containers
+my Int @a = 1, 2; try { @a[5] += die 'x' }; say @a.elems; my Num @n = 1e0, 2e0; try { @n[5] += die 'x' }; say @n.elems; my Int %h; try { %h<a> += die 'x' }; say %h.elems; my @d is default(7) = 1, 2; try { @d[5] += die 'x' }; say @d.elems;
+=== nested
+my @g = [1, 2], [3]; try { @g[0][4] += die 'x' }; say @g.raku; my %h; try { %h<a><b> += die 'x' }; say %h.raku; my @e; try { @e[1][2] ~= die 'x' }; say @e.raku; my %l; try { %l<a>[2] += die 'x' }; say %l.raku;
+=== attributes
+class C { has @.a; has num @.n; has %.h; method go { try { @!a[3] += die 'x' }; try { @!n[3] += die 'x' }; try { %!h<k> += die 'x' }; say @!a.elems, @!n.elems, %!h.elems } }; my num @i = 1e0, 2e0; C.new(a => [1], n => @i).go; my $c = C.new(a => [1], n => @i); try { $c.a[3] += die 'x' }; try { $c.h<k> += die 'x' }; say $c.a.elems, $c.h.elems;
+=== through-a-scalar
+my $s = [1, 2]; try { $s[5] += die 'x' }; say $s.elems; my num @n = 1e0, 2e0; my $r = @n; try { $r[5] += die 'x' }; say $r.elems; my $u; try { $u[3] += die 'x' }; say $u.raku; my $v; try { $v<k> += die 'x' }; say $v.raku;
+=== a-parameter-and-a-binding
+sub f(@x) { try { @x[5] += die 'x' }; @x.elems }; my num @n = 1e0, 2e0; say f(@n); my @b := @n; try { @b[4] += die 'x' }; say @n.elems; my @p = 1e0 xx 9; @p.pop; say f(@p);
+=== right-side-grows-it
+my num @a = 1e0, 2e0; @a[2] += do { @a.push(5e0); 1e0 }; say @a[0], @a[1], @a[2], @a.elems; my @b = 1e0 xx 9; @b.pop; @b[8] += do { @b.push(5e0); 1e0 }; say @b.raku; my @c = 1, 2; @c[2] += do { @c.push(5); 1 }; say @c.raku;
+=== right-side-shrinks-it
+my num @a = 1e0, 2e0, 3e0; @a[2] += do { @a.pop; 1e0 }; say @a.elems, @a[2]; my @c = 1, 2, 3; @c[2] += do { @c.pop; 1 }; say @c.raku;
+=== right-side-reads-it
+my num @a = 1e0, 2e0; @a[3] += @a.elems; say @a[3], @a.elems; my @b = 1e0 xx 9; @b.pop; @b[10] += @b.elems; say @b.raku; my @c = 1, 2; @c[4] += @c.elems; say @c.raku; my %h; %h<a> += %h.elems; say %h.raku;
+=== left-by-next-and-return
+my num @a = 1e0; for ^2 { @a[4] += do { next } }; say @a.elems; sub f(@x) { @x[4] += do { return 3 } }; f(@a); say @a.elems; my @b = 1e0 xx 9; @b.pop; for ^2 { @b[12] += do { last } }; say @b.elems;
+=== a-value-the-element-refuses
+my num @a = 1e0, 2e0; try { @a[5] += 'abc' }; say @a.elems; my int @i = 1, 2; try { @i[5] += 'abc' }; say @i.elems; my Int @t = 1, 2; try { @t[5] = 'abc' }; say @t.elems; try { @t[5] ~= 'abc' }; say @t.elems;
+=== index-from-the-end
+my num @a = 1e0, 2e0; try { @a[*-1] += die 'x' }; try { @a[* + 3] += die 'x' }; say @a.elems, @a[1]; my $i = 6; try { @a[$i] += die 'x' }; try { @a[$i + 1] += die 'x' }; say @a.elems;
+=== kept-values
+my num @a = 1e0, 2e0; try { @a[1] += die 'x' }; say @a[1]; my @b = 1e0 xx 9; try { @b[1] *= die 'x' }; say @b.raku; my %h = a => 5; try { %h<a> += die 'x' }; say %h.raku;
+=== that-works
+my num @a = 1e0, 2e0; @a[4] += 3e0; say @a.elems, @a[4], @a[3]; my int @i = 1, 2; @i[4] += 3; @i[5] *= 3; say @i.elems, @i[4], @i[5]; my @p = 1e0 xx 9; @p.pop; @p[8] += 3e0; @p[10] *= 3e0; say @p.raku;
+=== shaped
+my num @m[2;2]; try { @m[1;1] += die 'x' }; say @m[1;1]; my @u[3]; try { @u[2] += die 'x' }; say @u.raku; my @v[3] = 1, 2, 3; try { @v[7] += 1 }; say @v.raku;
+=== right-side-makes-the-key
+my %h; %h<a> += do { %h<a> = 5; 1 }; say %h.raku; my %n; %n<a><b> += do { %n<a><b> = 5; 1 }; say %n.raku; my @a = 1, 2; @a[2] /= do { @a.push(8); 2 }; say @a.raku; my @s = 'a'; @s[1] ~= do { @s.push('z'); 'b' }; say @s.raku; my @m = 1; @m[1] max= do { @m.push(9); 2 }; say @m.raku;
+=== right-side-moves-the-index
+my $i = 0; my num @a = 1e0, 2e0; @a[$i] += ++$i; say @a[0], @a[1]; $i = 2; @a[$i] += ++$i; say @a.elems, @a[2]; my @b = 1e0 xx 9; @b.pop; $i = 8; @b[$i] += ++$i; say @b.raku; my %h; my $k = 'x'; %h{$k}{$k} += do { $k = 'y'; 1 }; say %h.raku; my @g = [1], [2]; $i = 0; @g[$i][$i + 1] += do { $i = 1; 5 }; say @g.raku;
+=== right-side-replaces-it
+my num @n = 1e0, 2e0; @n[3] += do { @n = 7e0, 8e0, 9e0, 10e0; 1e0 }; say @n[3], @n.elems; my %h; %h<a><b> += do { %h = z => 1; 1 }; say %h.raku; my @a = 1, 2, 3; @a[1] += do { @a = (); 5 }; say @a.raku;
+=== index-from-the-end-then-grown
+my num @a = 1e0, 2e0; @a[*-1] += do { @a.push(9e0); 1e0 }; say @a[0], @a[1], @a[2]; my @b = 1, 2; @b[*-1] += do { @b.push(9); 1 }; say @b.raku; my @c = 1, 2; @c[*+1] += do { @c.push(9); 1 }; say @c.raku;
+=== order-of-the-parts
+my $o = ''; sub i($n) { $o ~= "i$n"; $n }; sub v($n) { $o ~= 'v'; $n }; my num @a = 1e0; @a[i(3)] += v(1e0); my @g; @g[i(1)][i(2)] += v(1); my %h; %h{i(1)}{i(2)} //= v(1); %h{i(1)}{i(2)} //= v(1); %h{i(4)}<x> ||= v(0); @g[i(1)][i(2)] ||= v(1); say $o; say @g.raku, %h.raku;
+=== semicolon-subscripts
+my @g = [1, 2], [3]; try { @g[0;4] += die 'x' }; try { @g[3;1] += die 'x' }; say @g.raku; my %h; try { %h{'a';'b'} += die 'x' }; say %h.raku; @g[1;2] += 5; say @g.raku;
+=== nested-and-refused
+sub infix:<foo>($a, $b) { die 'x' }; my @g = [1, 2], [3]; try { @g[0][4] foo= 2 }; try { @g[5][4] foo= 2 }; say @g.raku; my %h; try { %h<a><b> foo= 2 }; say %h.raku; my @e; try { @e[1][2] foo= 2 }; say @e.raku; my $u; try { $u[2] foo= 2 }; say $u.raku; my $w; try { $w<a> foo= 2 }; say $w.raku; my %k = a => 1; try { %k<b> foo= 2 }; try { %k<a> foo= 2 }; say %k.raku;
+=== nested-short-circuit
+my %h; try { %h<a><b> //= die 'x' }; try { %h<a><b> ||= die 'x' }; say %h.raku; my @g; try { @g[2][1] //= die 'x' }; say @g.raku; %h<a><b> //= 3; @g[1][1] ||= 4; say %h.raku, @g.raku; my $u; try { $u<a><b> //= die 'x' }; say $u.raku; my %e; %e<a><b> &&= 5; say %e.elems;
+=== nested-plain-store
+my @g; try { @g[1][2] = die 'x' }; say @g.raku; my %h; try { %h<a><b> = die 'x' }; say %h.raku; my $u; try { $u[1] = die 'x' }; say $u.raku; my num @n = 1e0; try { @n[3] = 'abc' }; say @n.elems;
+=== holes
+sub infix:<foo>($a, $b) { die 'x' }; my @a; @a[3] = 1; try { @a[1] += die 'x' }; say @a[1]:exists, @a.elems; try { @a[1] foo= 2 }; say @a[1]:exists; @a[1] += 2; say @a.raku;
+=== an-element-that-is-there
+sub infix:<foo>($a, $b) { die 'x' }; my @a = 1, 2, 3; try { @a[1] foo= 2 }; say @a.raku; my @g = [1, 2], 5; @g[0][0] += do { @g[0] = [7, 8]; 1 }; say @g.raku; my num @n = 1e0, 2e0; try { @n[1] foo= 2 }; say @n[1]; my @o = 1, Any; try { @o[1] += die 'x' }; say @o.raku; try { @o[1] foo= 2 }; say @o.raku;
+=== the-program-s-own-operator
+sub infix:<foo>($a, $b) { die 'x' }; my num @n = 1e0; try { @n[3] foo= 2 }; say @n.elems; my %h; try { %h<a><b> foo= 2 }; say %h.raku; my @a = 1; try { @a[4] foo= 2 }; try { @a[0] foo= 2 }; say @a.raku;
+=== list-valued-and-other-metaops
+my @a = 1; @a[1] ,= 5; say @a.elems; my @b = 1e0 xx 9; @b.pop; @b[8] ~= 'z'; say @b[8]; my %h; %h<l><m> xx= 2; say %h<l>:exists; my @c; try { @c[1] R+= die 'x' }; say @c.elems; my @d; try { @d[2] ^^= die 'x' }; say @d.elems; my @e; try { @e[0] ,= die 'x' }; say @e.elems;
+=== a-loop-of-them
+my %c; for <a b a c a> { %c{$_}<n> += 1; %c{$_}<l> ~= $_ }; say %c.sort.raku; my @m; for ^3 -> $i { for ^3 -> $j { @m[$i][$j] += $i * $j } }; say @m.raku; my num @t; for ^5 -> $i { @t[$i] += $i.sqrt.floor.Num }; say @t.elems, ' ', @t.sum;
+=== own-containers
+my %h is SetHash; %h<a> = True; my %b is BagHash; %b<x> += 2; say %b<x>; my $b = BagHash.new; try { $b<z> += die 'x' }; say $b.elems; my $buf = Buf.new(1, 2); try { $buf[4] += die 'x' }; say $buf.elems; $buf[3] += 7; say $buf.elems; class H is Hash { }; my $o = H.new; try { $o<k> += die 'x' }; say $o.elems;
+=== nested-plain-store-other-shapes
+my @k; my $i = 1; try { @k[$i][2] = die 'x' }; say @k.raku; my %d; try { %d<a>[1] = die 'x' }; say %d.raku; my @z; try { @z[1]<a> = die 'x' }; say @z.raku; my @o; my $j = 0; @o[$j][$j] = do { $j = 1; 5 }; say @o.raku; @k[$i][0] = 4; %d<a>[1] = @k.elems; @z[1]<a> = 'q'; say @k.raku, %d.raku, @z.raku; my @l; @l[1][0] = (1, 2); @l[1][1] = 1, 2; say @l.raku;
+=== an-undefined-value-on-the-way
+sub infix:<foo>($a, $b) { die 'x' }; my @e = Any, 1; try { @e[0][2] foo= 2 }; try { @e[0][2] += die 'x' }; say @e.raku; my %h = a => Any; try { %h<a><b> foo= 2 }; try { %h<a>[1] += die 'x' }; say %h.raku; @e[0][1] += 2; %h<a><b> += 2; say @e.raku, %h.raku; my @x; @x[2] = 5; try { @x[0][1] foo= 1 }; say @x[0]:exists, @x.elems;
+=== a-variable-that-dies-as-it-is-read
+my num @a = 1e0; my $f = Failure.new('x'); try { @a[3] += $f }; say @a.elems; my %h; my $s = 'abc'; my $r = try { my num @b = 1e0; @b[2] += $s; 1 }; say $r.defined;
+=== a-key-that-runs-code-runs-once
+my $i = 0; my @d is default(7) = 1, 2, 3; @d[$i++] += 1; @d[$i++ + 0.5] += 1; @d[$i++ + 3] += 1; say $i, @d.raku; $i = 0; my num @n = 1e0, 2e0, 3e0; @n[$i++] += 1e0; @n[$i++ + 0.5] += 1e0; @n[$i++ + 2] += $i; say $i, @n[0], @n[1], @n[4], @n.elems; $i = 0; my %h; %h{$i++}{$i++} += 1; %h{$i++}{$i++} //= 1; %h{$i++}[$i++] = 1; say $i, %h.sort.raku; $i = 0; my @g = [1, 2], [3, 4]; @g[$i++][$i++] += 5; @g[$i++][$i++] += 5; say $i, @g.raku; $i = 0; my $r = @n; $r[$i++] += 1e0; $r[$i++ .. 2] = 7e0, 8e0; say $i, @n[0], @n[1], @n[2]; $i = 0; my Int @t = 1, 2; @t[$i++] += 1; @t[$i++ + 0.5] += 1; @t[$i++] max= 4; say $i, @t[0], @t[1], @t[2];
+=== …and-each-place-of-a-recursion-is-its-own
+sub f($n) { my num @a; my %h; my $i = $n; @a[$i++] += $n ?? f($n - 1) !! 1e0; %h{$i++}<x> += $n ?? f($n - 1) !! 1; @a[$n] + %h{$n + 1}<x> + $i }; say f(4);

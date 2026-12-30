@@ -382,15 +382,16 @@ NaN.
 
 **Kernels on against kernels off** was also checked on 15,000 generated loops
 over mixed containers, of which about a third gave up part of the way. One
-differed, and the kernel was right: with kernels off, `@a[5] += die` leaves the
-array longer after a `.pop` (below).
+differed, and the kernel was right: with kernels off, `@a[5] += die` left the
+array longer after a `.pop`. That was a class of its own, fixed the same day:
+the element of `op=` is made after the right side (`LateElem`,
+`src/HeldPlaces.cpp`). It costs the full path 7 to 33% more instructions; the
+lanes and the kernels, which take the common shapes, cost what they did.
 
 **Not fixed, each different from Rakudo before N3 as well:** a chain of three
 (`0 max 0e0 max -0e0`) answers the last of equals; so does `Zmax` on a tie;
 `[+]` of a `my int @a` past 64 bits is a big Int, where Rakudo wraps; a hyper
-over a native array answers an Array; `@a[$i] op= EXPR` on a packed array makes
-the element before it works out EXPR, so one that dies leaves holes behind;
-compiled code spreads the one item of `[max] $[1, 2]`.
+over a native array answers an Array; compiled code spreads the one item of `[max] $[1, 2]`.
 
 ### N4: sorting Nums, and Complex
 

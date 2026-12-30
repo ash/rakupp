@@ -97,3 +97,9 @@ a-write-to-a-typed-rw-name-reaches-the-variable/in-a-loop
 a-write-to-a-typed-rw-name-reaches-the-variable/is-raw
 a-module-s-code-names-its-file-and-its-module/const
 the-first-of-equal-numbers-is-the-least/lists-of-other-shapes
+an-op-assignment-that-dies-leaves-the-container/nested-and-refused
+an-op-assignment-that-dies-leaves-the-container/nested-plain-store-other-shapes
+an-op-assignment-that-dies-leaves-the-container/right-side-grows-it
+an-op-assignment-that-dies-leaves-the-container/right-side-makes-the-key
+an-op-assignment-that-dies-leaves-the-container/the-program-s-own-operator
+an-op-assignment-that-dies-leaves-the-container/an-undefined-value-on-the-way

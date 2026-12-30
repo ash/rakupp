@@ -118,6 +118,18 @@ here.*
 
 - **`.max` of a `my num @a`** that holds a NaN passes over it, as Rakudo's
   does: it was NaN whenever there was one.
+- **`@a[$i] op= EXPR` makes the element after EXPR has run.** On a native
+  array, a packed one after `.pop`, a container with `is default` and a nested
+  subscript it was made first, so EXPR could count it, and an EXPR that died
+  left it behind:
+
+      my num @a = 1e0, 2e0;
+      @a[3] += @a.elems;  say @a[3];                 # 2, was 4
+      try { @a[9] += die 'x' };  say @a.elems;       # 4, was 10
+      my %h; try { %h<a><b> += die 'x' };  say %h;   # {}, was {a => {b => (Any)}}
+
+  A store into a nested subscript (`@g[1][2] = die`) left the row behind the
+  same way. An index variable that EXPR changes is read before it does.
 
 ### Fixed: crashes
 

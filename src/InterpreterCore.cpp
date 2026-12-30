@@ -13880,6 +13880,8 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
         held.place(a->target.get(), true);   // (its own key runs before the right side too)
         if (isBind && a->value && a->value->kind == NK::Index) held.place(a->value.get(), true);
     }
+    LateElem late(*this);   // (`@g[1][2] = die`: no row is made for it)
+    if (!isBind && a->op.size() == 1 && a->target->kind == NK::Index && static_cast<Index*>(a->target.get())->base->kind == NK::Index) late.rhsFirst(a);
     bool sameTypeOk = false;
     Value* ctSlot = constInit ? nullptr : compoundCheckSlot(a, sameTypeOk);
     if (ctSlot) {
@@ -17256,6 +17258,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                           (ix->index->kind == NK::VarExpr || ix->index->kind == NK::StrLit ||
                            ix->index->kind == NK::IntLit);
             }
+            LateElem late(*this);   // (…and any other subscript that names nothing yet)
+            if (a->target->kind == NK::Index && late.holdMissing(a->target.get())) deferLv = true;
             // a TYPED container's element (`my Int %h; %h<a> //= "x"`) checks
             // and coerces what the assignment stores, as `=` does
             std::string scElemWant;
@@ -17287,7 +17291,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 return storeNil(static_cast<VarExpr*>(a->target.get()), sink);
             scAttrOp.suit(rhs);
             if (!lv) {
-                if (scElem) tctx().lastLvalueElemType.clear();
+                if (scElem) { late.about(a->target.get()); tctx().lastLvalueElemType.clear(); }
                 try { lv = lvalue(a->target.get()); } catch (RakuError&) {}
                 if (scElem) { scElemWant = tctx().lastLvalueElemType; tctx().lastLvalueElemType.clear(); }
             }
@@ -17376,14 +17380,16 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         Value zx;
         if (zipCrossAssignEach(a, zx)) return sink ? Value::any() : zx;
     }
-    g_lvAttrSigil = 0;
     const bool opElemTarget = a->target->kind == NK::Index;
+    LateElem late(*this); if (opElemTarget) late.rhsFirst(a);   // (an element is not made for a right side that dies)
+    g_lvAttrSigil = 0;
     if (opElemTarget) { tctx().viewMirrorArr.reset(); tctx().lastLvalueElemType.clear(); }
     tctx().lastLvalueElemArr = nullptr;
     NatAttrSlot natAttr; const bool attrPlace = NatAttrSlot::names(a->target.get());
     AttrOpCheck attrOp(*this); if (attrPlace) AttrOpCheck::arm();
     Value* lv = lvalue(a->target.get());
     if (attrPlace) { natAttr.take(tctx().lastLvalueAttrType, lv); attrOp.take(lv); }
+    late.made(lv);
     ElemHome opElemHome; opElemHome.take(tctx(), lv);   // (the RHS may grow the array the target is in)
     // a TYPED container's element checks (and coerces) what OP= leaves in it,
     // and keeps what it held when that is refused: `my Int @a; @a[0] ~= "x"`
