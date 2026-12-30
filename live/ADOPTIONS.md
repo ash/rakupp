@@ -31,6 +31,7 @@ raku.online — those are ours and belong in
 | [**raku-webview**](https://github.com/dontlaugh/raku-webview) | Coleman McFarland | calls Raku subs from the page of a desktop webview, through the C++ binding and a prebuilt `librakupp` |
 | [**OneFit-Engine**](https://github.com/fitteia/OneFit-Engine) | Pedro Sebastião | ships a scientific curve-fitting tool as native packages for Debian and macOS, compiled with a fork of Raku++ |
 | [**Rocky Linux's Sparky guide**](https://docs.rockylinux.org/10/guides/automation/sparky_getting_started/) | Chris Stackpole, Alexey Melezhik | installs Raku++ as `raku` on RISC-V, to run the Rocky Linux Testing Team's automated tests |
+| [**Sparrowdo**](https://github.com/melezhik/sparrowdo) | Alexey Melezhik | sets up Rocky Linux hosts with Raku++ before running automation tasks on them |
 
 ## RakuppLink — the Wolfram binding as an official paclet
 
@@ -373,13 +374,45 @@ guide's download address answered 404, so its RISC-V steps stop there;
 glibc 2.35 or later, which Rocky Linux 10 has. We have not run the guide
 ourselves.
 
+## Sparrowdo — Raku++ as what a Rocky Linux host gets
+
+[**Sparrowdo**](https://github.com/melezhik/sparrowdo)
+([raku.land](https://raku.land/zef:sp1983/Sparrowdo), Artistic-2.0) is Alexey
+Melezhik's tool for running [Sparrow6](https://github.com/melezhik/Sparrow6)
+tasks on other machines, over SSH or in a container. A new host is
+bootstrapped first: a shell script installs a Raku, Sparrow6 and
+`Sparky::JobApi` on it.
+
+Since 28 December 2026 the Raku that a Rocky Linux host gets is Raku++. Version
+0.1.59 (tagged [0.0.59](https://github.com/melezhik/sparrowdo/releases/tag/0.0.59))
+replaced the Rakudo packages the script had used on Rocky Linux 9 and 10
+([the change](https://github.com/melezhik/sparrowdo/pull/8)). It runs our
+`install.sh` with `--raku-alias` into `/opt/rakupp`, then adds the modules with
+`rakupp install --to=site --no-test`. The next version, the same day, pinned
+v5.13.0. The reason is in
+[the issue that started it](https://github.com/melezhik/sparrowdo/issues/7):
+Raku++ is "mature enough", and the scenarios should run faster.
+
+RISC-V hosts, on Rocky Linux, Debian and Ubuntu, get Raku++ too, but from the
+author's own build on sparrowhub.io, the one the guide above uses. The other
+systems still get Rakudo.
+
+**What it asked of us.** The author needed one installation for every user of
+a host, modules included, and reported in
+[#363](https://github.com/ash/rakupp/issues/363) that this did not work: first
+modules went to root's own `~/.raku`, then installing Sparrow6 with
+`--to=site` failed on v5.12.0. The author confirmed it working in v5.13.0. A
+[proposed change](https://github.com/melezhik/sparrowdo/pull/9), open on
+31 December, would take Raku++ from the Rocky Linux testing team's RPM
+repository instead of our installer. We have not run the bootstrap ourselves.
+
 ## What they have in common
 
 Nearly every one of these pins a snapshot. The playground vendors a July
 build, the Guix channel a v1.2.0 tag, the koans, `321` and `iz4` a v4.0.1
 release by checksum, `xc` a v5.2.1 release by checksum, raku-webview a v5.12.0 release by
 checksum, OneFit-Engine a commit of its own fork, the Rocky Linux guide a build made
-shortly after v5.2.1, and the
+shortly after v5.2.1, Sparrowdo v5.13.0 by version number, and the
 paclet carries its own copy of RakuLang.wl (v1.0.3's code is the file as
 fb9009bc left it), written against the C ABI in
 [include/rakupp/rakupp.h](../include/rakupp/rakupp.h), linking whatever
@@ -394,5 +427,5 @@ are the exception: they pin nothing, and tell the agent to check whatever
 
 None of this is under our control. Rows can move or disappear without notice;
 the links are what they were on the date each was last checked —
-**2026-12-24** for the Rocky Linux guide, **2026-12-23** for OneFit-Engine, **2026-12-11** for raku-webview, **2026-10-31** for RakuppLink, **2026-10-04** for xc and the agent skills, **2026-10-03** for 321 and iz4, **2026-09-28** for Raku Koans, **2026-08-28** for
+**2026-12-31** for Sparrowdo, **2026-12-24** for the Rocky Linux guide, **2026-12-23** for OneFit-Engine, **2026-12-11** for raku-webview, **2026-10-31** for RakuppLink, **2026-10-04** for xc and the agent skills, **2026-10-03** for 321 and iz4, **2026-09-28** for Raku Koans, **2026-08-28** for
 the rest.
