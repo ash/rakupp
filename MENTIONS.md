@@ -31,9 +31,11 @@ say something worth quoting.
 | August 2026 | [on X](https://x.com/perlancar/status/2090616597169967282) | perlancar | start-up time, and native-compiled Raku++ against Perl 5 |
 | 25 August 2026 | [Raku Weekly 2026.34](https://rakuweekly.blog/2026/08/25/2026-34-yar-by-coke/) | Elizabeth Mattijsen | the [live/](live/) registry, and JSON::Native |
 | 31 August 2026 | [Raku Weekly 2026.35](https://rakuweekly.blog/2026/08/31/2026-35-infinity-revisited/) | Elizabeth Mattijsen | the early-adopters post, the benchmark board, perlancar's remark |
+| 3 September 2026 | [problem-solving#527](https://github.com/Raku/problem-solving/issues/527) on GitHub | Elizabeth Mattijsen | a proposal to remove Rakudo's JavaScript backend, with Raku++ and Mutsu running in the browser as the reason |
 | 14 September 2026 | [Raku Weekly 2026.36/7](https://rakuweekly.blog/2026/09/14/2026-36-7-multiplicity/) | Elizabeth Mattijsen | CSV::Native |
 | 21 September 2026 | [Raku Weekly 2026.38](https://rakuweekly.blog/2026/09/21/2026-38-italiano-per-favore/) | Elizabeth Mattijsen | the module-manager post, and the three new L10N localizations |
 | 29 September 2026 | [Raku Weekly 2026.39](https://rakuweekly.blog/2026/09/29/2026-39-mainstreamed/) | Elizabeth Mattijsen | the v5.0.0 post: 100.00% of Roast |
+| 30 September 2026 | [problem-solving#531](https://github.com/Raku/problem-solving/issues/531) on GitHub | Naoum Hankache | Raku++ reporting a Rakudo release number as its compiler version, and how modules could stop depending on Rakudo versions |
 | 5 October 2026 | [Raku Weekly 2026.40](https://rakuweekly.blog/2026/10/05/2026-40-pythonesque/) | Elizabeth Mattijsen | Raku++ as a Python module, the Junctions post; the rename credits three viable implementations |
 | 5 October 2026 | [Is generative AI killing or saving Raku?](https://dev.to/2colours/is-generative-ai-killing-or-saving-raku-37ai) on dev.to | 2colours | Raku++ and Mutsu as the end of Rakudo's monopoly; Junctions as a language problem; questions to the implementors |
 | 10 October 2026 | [compiler-explorer#9257](https://github.com/compiler-explorer/compiler-explorer/issues/9257) on GitHub | Ang3lERR404 | a request to add Raku++ v5.3.0 to Compiler Explorer as an alternate Raku compiler |
@@ -56,6 +58,9 @@ say something worth quoting.
 | 21 December 2026 | [Raku Advent Calendar, Day 21](https://raku-advent.blog/2026/12/21/what-the-hal-is-a-meta-harness/) | Nigel Hamilton | 321, an agent meta-harness in Raku, compiled into a standalone executable with Raku++ |
 | 22 December 2026 | [Raku Weekly 2026.51](https://rakuweekly.blog/2026/12/22/2026-51-third-advents/) | Elizabeth Mattijsen | *Raku++ Developments*: speed, recursion, Test::Laws and RakuLaws; mutsu's gains on Anton Antonov's benchmarks |
 | 23 December 2026 | [Raku Advent Calendar, Day 23](https://raku-advent.blog/2026/12/23/day-23-debra/) | Patrick Böker | Debra, a debugger that needs MoarVM and so cannot debug under Raku++ |
+| 25 December 2026 | [Raku Advent Calendar, Day 25](https://raku-advent.blog/2026/12/25/day-25-raku-2026-review/) | Elizabeth Mattijsen | *Raku 2026 Review*: three new implementations, Raku++ among them, as the big news of the year |
+| 28 December 2026 | [Raku Weekly 2026.52](https://rakuweekly.blog/2026/12/28/2026-52-goodbye-legacy/) | Elizabeth Mattijsen | *Raku++ Developments*: v5.13.0 and bench.raku.online |
+| 30 December 2026 | [Managing Multiple Raku Compilers with Mise](https://dev.to/m_dango/managing-multiple-raku-compilers-with-mise-23pm) on dev.to | Daniel Mita | installing Rakudo, Raku++ and mutsu side by side with mise, and switching `raku` between them |
 
 ## Raku Weekly News
 
@@ -207,6 +212,15 @@ slides (below), but does not name Raku++ itself, so it has no row.
   earlier it was ahead on none. The issue also introduces
   [MicroRaku](https://opsbr.github.io/microraku/), a new implementation for
   small boards.
+- [**2026.52 Goodbye Legacy**](https://rakuweekly.blog/2026/12/28/2026-52-goodbye-legacy/)
+  (28 December 2026) — *Raku++ Developments* has
+  [v5.13.0](https://github.com/ash/rakupp/releases/tag/v5.13.0), with an
+  average speed improvement of 20%, more parity with Rakudo, and
+  [bench.raku.online](https://bench.raku.online/), which compares Rakudo,
+  Raku++, mutsu and MicroRaku on the same programs. The Day 24 post is in the
+  calendar list, and
+  [Date::NameDays::LV](https://raku.land/zef:ash/Date::NameDays::LV) among the
+  new modules.
 
 ## perlancar, August 2026
 
@@ -232,6 +246,27 @@ perl's 81.8 in the same sitting. `perl` is now a column in
 
 An outside remark became a kernel, and the kernel reached perl. That is what
 this file is for.
+
+## Two issues in Raku/problem-solving, September 2026
+
+[Raku/problem-solving](https://github.com/Raku/problem-solving) is where
+changes to the language and its core are discussed. Two issues there start
+from Raku++.
+
+- [**It's time to remove support for the JS backend**](https://github.com/Raku/problem-solving/issues/527)
+  (3 September 2026), by Elizabeth Mattijsen. With two other implementations,
+  Raku++ and Mutsu, both running in the browser through WASM and both
+  supporting NFG, which Rakudo's JavaScript backend does not, the issue
+  proposes taking that backend out of Rakudo. It is closed, and the Day 25
+  Advent post (below) says that the backend is gone in Rakudo 2026.12.
+- [**Decoupling Raku module requirements from Rakudo versions**](https://github.com/Raku/problem-solving/issues/531)
+  (30 September 2026), by Naoum Hankache. It opens on Raku++ passing Roast and
+  now being considered Raku, and yet reporting a Rakudo release, `v2026.09`,
+  in `$*RAKU.compiler.version`, because some modules refuse a compiler with a
+  lower number. The issue compares that to the browsers' `Mozilla/5.0`, and
+  suggests that modules should require a version of Roast rather than of
+  Rakudo. Will Coleda and Nick Logan (ugexe) doubt that in the comments. The
+  issue is open.
 
 ## 2colours, October 2026
 
@@ -486,6 +521,38 @@ implementations of Raku". Both programs are in
   terminal debugger. It relies on the MoarVM debug server, so it works only
   with Rakudo; the post says plainly that Raku++ and mutsu can't be used with
   it, and that work on it began well before either appeared.
+
+## Elizabeth Mattijsen's review of the year, December 2026
+
+[*Day 25 — Raku 2026 Review*](https://raku-advent.blog/2026/12/25/day-25-raku-2026-review/)
+(25 December 2026) closes the Raku Advent Calendar, and opens on the new
+implementations as the big news of 2026: Mutsu, Raku++ and MicroRaku, in the
+order the projects started, all three made with extensive use of LLMs.
+
+It then lists what followed from them. Rakudo becomes, de facto, a reference
+implementation, which brings more responsibility and a need for coordination
+between the teams; our Day 6 post is cited for the effect on testing. The
+newsletter became Raku Weekly. Raku++ and Mutsu run Raku in the browser, which
+made it "painfully clear" that Rakudo's JavaScript backend was beyond repair,
+and it was removed. Three of our Advent posts, Days 9, 14 and 22, are in its
+list of posts on the subject, and the books and the finished Complete Course
+come up further down.
+
+## Daniel Mita on mise, December 2026
+
+[*Managing Multiple Raku Compilers with Mise*](https://dev.to/m_dango/managing-multiple-raku-compilers-with-mise-23pm)
+(dev.to, 30 December 2026) is a short how-to on [mise](https://mise.jdx.dev/),
+a manager of development tools. An alias per compiler makes them installable
+by name, Raku++ straight from our GitHub releases:
+
+```shell
+mise tool-alias set rakupp github:ash/rakupp
+mise use -g rakudo rakupp mutsu
+```
+
+The post shows Raku++ 5.13.0 next to Rakudo 2026.11 and mutsu 2.1.0, a shell
+alias that decides which of them `raku` runs, and the `mise.toml` that does it
+all.
 
 ## Adding an entry
 
