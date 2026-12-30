@@ -434,6 +434,13 @@ three untyped kernels the change was measured against, the interpreter went
 from 100 to 4.9 ns per operation on a dot product, 216 to 9.3 on a matrix
 multiply and 272 to 7.1 on a stencil.
 
+**A loop kernel does not need the words.** An array filled by `.push` stays
+boxed, and so does a hash. Since 2026-12-30 a kernel reads and stores a plain
+Num or Bool in its box as it does an Int. It checks each element as it reads
+it, and gives the loop back when it meets anything else. Rows of Nums and a
+`my num @m[R;C]` are read and stored the same way. The boxed form costs 1.5 to
+4 times the packed one, where it used to cost 25.
+
 The costs are stated with it. Peak memory is not lower, because the words are
 built beside the `Value`s they came from. Where no kernel takes the loop, the
 tree-walker alone ran the matrix multiply 16% slower. And an array that

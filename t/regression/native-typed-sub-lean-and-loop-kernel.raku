@@ -104,9 +104,11 @@ my $k = run($bin, $f.absolute, :out, :err, :%env);
 my $kout = $k.out.slurp(:close).trim;
 my $trace = $k.err.slurp(:close);
 @fail.push("kernels on: {$kout.raku}") unless $kout eq $want;
-for 22, 28, 30, 32, 34 -> $line {
+for 22, 28, 30, 34 -> $line {
     @fail.push("the loop at line $line entered no kernel") unless $trace.contains("loop at line $line compiled");
 }
+# (the whole of `a12` is a kernel since 2026-12-30: its loop is not offered alone)
+@fail.push("a12 entered no kernel") unless $trace.contains("a12 compiled") || $trace.contains("loop at line 32 compiled");
 @fail.push("the loop at line 24 did not bail") unless $trace.contains("loop at line 24 bailed");
 @fail.push("the int8 loop entered a kernel") if $trace.contains("loop at line 26 compiled");
 

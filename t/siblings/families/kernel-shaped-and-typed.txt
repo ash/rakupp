@@ -1,0 +1,35 @@
+# src/IntKernel.cpp: `@m[$i;$j]` of a `my num @m[R;C]` read and stored by a loop kernel (MGet … MDivTo), and a `my` with a core type in a kernel's body (declaredKind).
+# The class: a declared type or shape changes how fast a loop runs, and neither what it answers nor when it dies.
+# From NUMERIC-KERNELS-PLAN N3.
+=== fill-and-sum
+my num @m[3;4]; for ^3 -> $i { for ^4 -> $j { @m[$i;$j] = $i * 10e0 + $j } }; my $s = 0e0; for ^3 -> $i { for ^4 -> $j { $s += @m[$i;$j] } }; say $s, ' ', @m[2;3];
+=== each-operator
+my num @m[2;4]; for ^2 -> $i { for ^4 -> $j { @m[$i;$j] = 6e0 + $j } }; for ^2 -> $i { @m[$i;0] += 1; @m[$i;1] -= 0.5e0; @m[$i;2] *= 2e0; @m[$i;3] /= 4e0 }; say (^4).map(-> $j { @m[1;$j] }).raku;
+=== past-an-edge
+my num @m[3;3]; my $r = try { for ^4 -> $i { @m[$i;0] = 7e0 }; 'done' }; say $r // 'died', @m[0;0], @m[2;0]; my $q = try { my $t = 0e0; for ^4 -> $j { $t += @m[0;$j] }; $t }; say $q // 'died';
+=== gives-up-late
+my num @n[40;30]; my $k = 0; for ^40 -> $i { for ^30 -> $j { @n[$i;$j] += 1e0 + $j; @n[$i;$j] *= 2e0; $k = 9223372036854775807 + $i * $j - 1100 } }; say $k, ' ', (^40).map(-> $i { @n[$i;29] + @n[$i;3] }).sum;
+=== matrix-product
+my num @a[4;4]; my num @b[4;4]; my num @c[4;4]; for ^4 -> $i { for ^4 -> $j { @a[$i;$j] = $i * 1e0 + $j; @b[$i;$j] = $i * 1e0 - $j } }; for ^4 -> $i { for ^4 -> $j { for ^4 -> $k { @c[$i;$j] += @a[$i;$k] * @b[$k;$j] } } }; say (^4).map(-> $i { @c[$i;$i] }).raku;
+=== other-shapes
+my @u[2;2]; for ^2 -> $i { for ^2 -> $j { @u[$i;$j] = $i + $j } }; my $t = 0; for ^2 -> $i { for ^2 -> $j { $t += @u[$i;$j] } }; say $t; my int @q[2;2]; for ^2 -> $i { @q[$i;$i] = $i + 1; @q[0;$i]++ }; say @q[0;0], @q[0;1], @q[1;1]; my num @p[2;2;2]; for ^2 -> $i { @p[$i;0;1] = 1e0 }; say @p[1;0;1];
+=== semicolons-on-plain-arrays
+my @r = [1e0, 2e0], [3e0, 4e0]; my $t = 0e0; for ^2 -> $i { for ^2 -> $j { $t += @r[$i;$j] } }; say $t; for ^2 -> $i { @r[$i;0] = 9e0 }; say @r.raku;
+=== two-names
+my num @n[3;3]; my @s := @n; for ^3 -> $i { @s[$i;0] = $i * 1e0; @n[$i;2] = @s[$i;0] + 1e0 }; say @n[2;0], @n[2;2];
+=== typed-my
+my $o = ''; for ^3 -> $i { my Int $x = $i; my Num $y = $i * 0.5e0; my num $z = $y + 1e0; my int $n = $i * 3; my Str $s = "v$i"; my Bool $b = $i > 1; $o ~= "$x $y $z $n $s $b;" }; say $o;
+=== typed-my-assigned-again
+my $s = 0; for ^5 -> $i { my Int $x = $i; $x = $x + 1; $x++; $x *= 2; $s += $x }; say $s; my $t = 0e0; for ^5 -> $i { my Num $x = $i * 1e0; $x += 1; $x /= 2e0; $t += $x }; say $t;
+=== a-value-of-another-type
+sub t(&c) { my $r = try c(); say $! ?? 'died' !! $r }; t { my $s = 0; for ^5 -> $i { my Int $x = $i * 0.5; $s += $x }; $s }; t { my $s = 0e0; for ^5 -> $i { my Num $x = $i; $s += $x }; $s }; t { my $s = 0; for ^5 -> $i { my Int $x = $i; $x /= 2; $s += $x }; $s }; t { my $s = 0; for ^5 -> $i { my Int $x = $i; $x = $i * 0.5 if $i == 3; $s += $x }; $s };
+=== a-bool-in-an-int
+my $s = 0; for ^5 -> $i { my Int $x = True; $s += $x }; say $s; my @r; for ^2 -> $i { my Int $x = $i > 0; @r.push($x) }; say @r.raku;
+=== past-a-word
+my $s = 0; for ^5 -> $i { my Int $x = 9223372036854775800; $x += $i * 4; $s = $x }; say $s; my $t = 0; for ^5 -> $i { my int $x = 9223372036854775807; $x++; $t = $x }; say $t;
+=== kept-in-an-array
+my @r; for ^3 -> $i { my num $x = $i * 1e0; @r.push: $x }; say @r.raku, @r[0].^name; my @s; for ^3 -> $i { my Int $k = $i; @s[$i] = $k }; say @s.raku;
+=== undefined-and-sized
+my $s = 0; for ^3 -> $i { my Int $x; $s++ unless $x.defined }; say $s; my $t = 0; for ^3 -> $i { my int8 $x = $i * 100; $t += $x }; say $t; my $u = 0; for ^3 -> $i { my Real $x = $i; my Cool $c = $i; $u += $x + $c }; say $u;
+=== a-class-of-that-name
+{ my class Num { }; my $r = try { my $s = 0; for ^3 -> $i { my Num $x = $i * 1e0; $s += 1 }; $s }; say $r // 'died' }

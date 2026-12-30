@@ -755,50 +755,6 @@ std::optional<Value> Interpreter::catchAllDelegation(const Value& inv, const MNa
     return std::nullopt;
 }
 
-// The fold behind a borrowed `.sum` / `.min` / `.max` (see methodCallTail):
-// nullopt unless every element is a plain Int (or, for `.sum`, every one a
-// Num), which is what lets it walk the live array — no element of either kind
-// runs user code. An Int sum that leaves int64 goes on through applyArith,
-// where BigInts live; Ints compare as Ints, keeping the first on ties.
-std::optional<Value> borrowedNumericFold(const ValueList& a, char how) {   // (CoreLanes.h: the lanes fold with it too)
-    if (a.empty()) return std::nullopt;
-    auto plainInt = [](const Value& v) {
-        return v.t == VT::Int && !v.x_ && v.hashKind.empty() && v.enumName().empty() && v.enumType().empty();
-    };
-    auto plainNum = [](const Value& v) {
-        return v.t == VT::Num && !v.x_ && v.hashKind.empty() && v.enumName().empty() && v.enumType().empty();
-    };
-    if (plainInt(a[0])) {
-        for (const Value& v : a) if (!plainInt(v)) return std::nullopt;
-        if (how == 's') {
-            long long acc = 0;
-            for (size_t k = 0; k < a.size(); k++) {
-                const long long x = a[k].i;
-                long long next;
-                if (!add_ovf(acc, x, &next)) { acc = next; continue; }   // (IntOps.h: MSVC has no builtin)
-                Value big = Value::integer(acc);
-                for (; k < a.size(); k++) big = applyArith("+", big, a[k]);
-                return big;
-            }
-            return Value::integer(acc);
-        }
-        size_t at = 0;
-        long long best = a[0].i;
-        for (size_t k = 1; k < a.size(); k++) {
-            const long long x = a[k].i;
-            if (how == '<' ? x < best : x > best) { best = x; at = k; }
-        }
-        return a[at];
-    }
-    if (how == 's' && plainNum(a[0])) {
-        for (const Value& v : a) if (!plainNum(v)) return std::nullopt;
-        double acc = 0;   // the Int 0 the general fold starts from, as a Num
-        for (const Value& v : a) { const double x = v.n; acc += x; }
-        return Value::number(acc);
-    }
-    return std::nullopt;
-}
-
 // `$_` aliases the element `slot` for the block's call (the one-shot
 // tctx().topicWriteback), and a typed array's element refuses what its type
 // does (`guard`, elemAliasGuard: #184). The call has no name for the array, so
@@ -1590,21 +1546,22 @@ static ValueList soleListElems(Interpreter& I, const Value& lst) {
 // one does: `.sum`/`.min`/`.max` may fold it in place too (the whole-list
 // methods have read it out by the time they ask) — a map a routine returned
 // paid a 25% slower `.sum` for being lazy.
-static bool lazyReadOut(const Value& lst) {
+bool lazyReadOut(const Value& lst) {   // (CoreLanes.h)
     auto st = std::static_pointer_cast<LazySeqState>(lst.ext());
     return st && st->exhausted && !st->infinite;
 }
 
 // The operator a BUILT-IN chaining comparison's Code stands for (`&[>]` is
 // `infix:«>»`), or "" for any other callable: `reduce &[>], 6, 5, 4` chains
-// as `[>]` does, 6 > 5 > 4, not (6 > 5) > 4 (rakudo#4128)
+// as `[>]` does, 6 > 5 > 4, not (6 > 5) > 4 (rakudo#4128). `min` and `max`
+// too: their list form keeps the first of equal elements, pairs the last
 static std::string builtinChainOp(const Value& f) {
     if (f.t != VT::Code || !f.code() || !f.code()->ci().builtin) return "";
     const std::string& rn = f.code()->ci().name;
     std::string cop = rn.rfind("infix:<", 0) == 0 && rn.back() == '>' ? rn.substr(7, rn.size() - 8)
                     : rn.rfind("infix:\u00AB", 0) == 0 && rn.size() > 10 ? rn.substr(8, rn.size() - 10) : std::string();
     static const std::set<std::string> chainOps = {"<", "<=", ">", ">=", "==", "!=", "eq", "ne", "lt", "le",
-        "gt", "ge", "=:=", "===", "eqv", "before", "after", "~~"};
+        "gt", "ge", "=:=", "===", "eqv", "before", "after", "~~", "min", "max"};
     return chainOps.count(cop) ? cop : std::string();
 }
 
@@ -3577,13 +3534,13 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             return m == "push" || m == "append" || m == "unshift" ||
                    m == "prepend" || m == "pop" || m == "shift" || m == "splice";
         };
-        // `.sum`, `.min` and `.max` of a plain array of Ints (or `.sum` of Nums)
+        // `.sum`, `.min` and `.max` of a plain array of Ints, or of Nums,
         // read the elements where they are: the snapshot below copied every
         // element to fold it once. Only when no element could run user code —
         // an object, a hole, an allomorph or a mixin takes the general arms.
         if (inv.t == VT::Array && inv.arr() && (!inv.ext() || lazyReadOut(inv)) && args.empty() &&
             (m == "sum" || m == "min" || m == "max")) {
-            if (auto r = borrowedNumericFold(*inv.arr(), m == "sum" ? 's' : m == "min" ? '<' : '>'))
+            if (auto r = numericFold(inv, m == "sum" ? 's' : m == "min" ? '<' : '>'))
                 return r;
         }
         ValueList items;
@@ -4012,7 +3969,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             // double and casting back saturated at int64 (`(2**70, 1).sum` came
             // out as 9223372036854775807) and lost Rat exactness. applyArith also
             // autothreads a junction element, which is what Rakudo does.
-            if (items.empty()) return Value::integer(0);
+            if (items.empty()) return inv.ofType() == "num" || inv.ofType() == "num64" || inv.ofType() == "num32" ? Value::number(0) : Value::integer(0);
             Value acc = Value::integer(0);
             for (auto& v : items) {
                 if (v.t == VT::Any || v.t == VT::Nil) warnUninitNum(v);   // 0, with Rakudo's warning

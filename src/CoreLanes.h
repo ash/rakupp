@@ -62,7 +62,10 @@ void trimBounds(std::string_view s, bool lead, bool trail, size_t& a, size_t& b)
 // …its words, at most `limit` of them (-1: all), and its lines by every logical newline…
 void strWords(std::string_view s, long long limit, ValueList& out);
 void strLines(const std::string& s, bool chomp, long long limit, ValueList& out);
-// …and a `.sum`, `.min` or `.max` ('s', '<', '>') of elements that are all plain Ints (or, summed, all Nums)
-std::optional<Value> borrowedNumericFold(const ValueList& a, char how);
+// …and a `.sum`, `.min`, `.max`, `[+]` or `[*]` ('s', '<', '>', '+', '*') of
+// a list whose elements are all plain Ints or all plain Nums (nullopt of any other)
+std::optional<Value> numericFold(const Value& list, char how, bool reduction = false);
+// Whether a lazy list has been read to its end: its elements are then all there (MethodCallTail.cpp)
+bool lazyReadOut(const Value& lst);
 
 }  // namespace rakupp

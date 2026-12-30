@@ -54,6 +54,23 @@ here.*
   (69 before, Rakudo 8.4), and `grep(*.is-prime)` 17 (69, Rakudo 39).
 - **A bare `.method` on a loop's topic** runs in a loop kernel, as `$_.method`
   did: `for ^N { $s += .sqrt }` was 18 ms and is 0.7.
+- **Loops over numbers, in more of the shapes people write.** An array of Nums
+  filled by `.push`, a hash of Nums, rows of Nums, `my num @m[R;C]`, a sieve
+  storing `False`, `rand`, and `my Num $x = …` in the body all run in a loop
+  kernel now. 300,000 elements, milliseconds:
+
+  | | before | now | Rakudo |
+  |---|--:|--:|--:|
+  | `$s += @p[$i] * @p[$i]`, `@p` filled by `.push` | 39 | 2.0 | 66 |
+  | a matrix product on `@a[$i][$k]` | 132 | 5.5 | 376 |
+  | `%h{$k} += …`, Nums | 36 | 6.6 | 241 |
+  | a sieve of Bools | 69 | 24 | 185 |
+  | `$s += rand` | 40 | 0.74 | 28 |
+
+- **`[+]`, `[min]` and `[max]` of a list** cost what `.sum`, `.min` and `.max`
+  do, and those two are fast on Nums as well: `[max] @a` was 20 ms and is 0.09.
+- **`@a».log`, `».log2`, `».log10`, `».floor`, `».ceiling`, `».round`,
+  `».truncate` and `».sign`** run as `».sin` does: 14 to 68 times faster.
 
 ### Fixed: silent wrong answers
 
@@ -92,6 +109,15 @@ here.*
       say (1/3**39).base(10);    # 0.00000000000000000025, was 0.0000000000000000002
       say 0.1e0.base(10);        # 0.1, was 0.10000000
       say (-1/1000).base(10, 2); # -0.00, was 0.00
+- **Which of several equal numbers `min` and `max` answer** is Rakudo's choice
+  now, and a lone `-0e0` keeps its sign:
+
+      say ([max] 0, 0e0, 0.0).raku;    # 0, was 0.0
+      say (0e0 max -0e0).raku;         # 0e0, was -0e0
+      say ([+] (-0e0,)).raku;          # -0e0, was 0e0
+
+- **`.max` of a `my num @a`** that holds a NaN passes over it, as Rakudo's
+  does: it was NaN whenever there was one.
 
 ### Fixed: crashes
 

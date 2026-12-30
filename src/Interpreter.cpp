@@ -49,21 +49,32 @@ std::vector<StageModuleLoad> stageModuleLoads() {
     return g_stageLoads;
 }
 
-// Uniform random double in [0, 1). Seeded once from time+pid if srand wasn't called.
-double randDouble() {
-    if (!g_rand_seeded) {
-        if (g_seedOverrideSet.load(std::memory_order_relaxed)) {
-            srandSeed(g_seedOverride.load(std::memory_order_relaxed) + g_seedUsers.fetch_add(1));
-            return erand48(g_rand_xs);
-        }
-        g_rand_seeded = true;
-        // 64-bit on purpose: unsigned long is 32 bits on LLP64 (Windows) and
-        // wasm32, where a `>> 32` would be undefined.
-        unsigned long long s = (unsigned long long)::time(nullptr) ^ ((unsigned long long)::getpid() << 16)
-                             ^ (unsigned long long)std::hash<std::thread::id>{}(std::this_thread::get_id());
-        g_rand_xs[0] = (unsigned short)s; g_rand_xs[1] = (unsigned short)(s >> 16); g_rand_xs[2] = (unsigned short)(s >> 32);
+// The generator's first use in a thread seeds it, from --seed or time+pid,
+// if srand wasn't called.
+static void randSeedOnce() {
+    if (g_rand_seeded) return;
+    if (g_seedOverrideSet.load(std::memory_order_relaxed)) {
+        srandSeed(g_seedOverride.load(std::memory_order_relaxed) + g_seedUsers.fetch_add(1));
+        return;
     }
+    g_rand_seeded = true;
+    // 64-bit on purpose: unsigned long is 32 bits on LLP64 (Windows) and
+    // wasm32, where a `>> 32` would be undefined.
+    unsigned long long s = (unsigned long long)::time(nullptr) ^ ((unsigned long long)::getpid() << 16)
+                         ^ (unsigned long long)std::hash<std::thread::id>{}(std::this_thread::get_id());
+    g_rand_xs[0] = (unsigned short)s; g_rand_xs[1] = (unsigned short)(s >> 16); g_rand_xs[2] = (unsigned short)(s >> 32);
+}
+// Uniform random double in [0, 1).
+double randDouble() {
+    randSeedOnce();
     return erand48(g_rand_xs);
+}
+RandState randTake() {
+    randSeedOnce();
+    return {(uint64_t)g_rand_xs[0] | (uint64_t)g_rand_xs[1] << 16 | (uint64_t)g_rand_xs[2] << 32};
+}
+void randGive(const RandState& s) {
+    for (int i = 0; i < 3; i++) g_rand_xs[i] = (unsigned short)(s.x >> (16 * i));
 }
 
 // sha1hex — one line now; the implementation is src/Digest.cpp, shared with the

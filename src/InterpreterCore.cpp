@@ -19860,9 +19860,8 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         return q * y <= LLONG_MAX ? Value::integer((long long)(q * y)) : Value::bigint(BigInt::fromU64(q * y));
     }
     // A TIE keeps the RIGHT operand: `0e0 max 0` is the Int 0 and `0 max 0e0`
-    // the Num, because Rakudo takes the left one only on a STRICT win. The two
-    // used to answer the left value, so the result's type depended on which side
-    // an equal value was written.
+    // the Num. Two Ints and two Nums have candidates of their own in Rakudo,
+    // which keep the LEFT one: `0e0 max -0e0` is 0e0, `True max 1` is True.
     // An UNDEFINED operand takes no part: `2 min Any` is 2, as the list forms
     // have always had it. (A Failure detonates first — see the guard at the top
     // of applyArith — so `min +'a', +'a'` still throws X::Str::Numeric.)
@@ -19873,8 +19872,11 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         if (undef(l)) return r;
         if (undef(r)) return l;
     }
-    if (opEq(op, "min")) return valueCmp(l, r) < 0 ? l : r;
-    if (opEq(op, "max")) return valueCmp(l, r) > 0 ? l : r;
+    if (opEq(op, "min") || opEq(op, "max")) {
+        const auto whole = [](const Value& v) { return v.t == VT::Int || v.t == VT::Bool; };
+        const int c = opEq(op, "min") ? -valueCmp(l, r) : valueCmp(l, r);
+        return c > 0 || (c == 0 && ((l.t == VT::Num && r.t == VT::Num) || (whole(l) && whole(r)))) ? l : r;
+    }
 
     // comparisons -> Bool
     if (opEq(op, "==")) return Value::boolean(l.toNum() == r.toNum());
@@ -25139,7 +25141,7 @@ Value Interpreter::evalUnary(Unary* u) {
             // a plain Int RANGE answers `[+]`/`[min]`/`[max]` from its endpoints:
             // `[+] 1..10**12` is Gauss, never a walk; `[*]` is a product tree
             if (!listInfix && !scanForm && (opEq(op, "+") || opEq(op, "*") || opEq(op, "×") || opEq(op, "min") || opEq(op, "max")))
-                if (Value fast; intRangeReduce(op, v, fast)) return fast;
+                if (Value fast; intRangeReduce(op, v, fast) || numericReduce(op, v, fast)) return fast;
             // a TRIANGLE reduce over an endless source is itself endless and
             // lazy: `([\*] 1..*)[^10]` computes ten running products
             if (scanForm && !listInfix) {
@@ -25174,7 +25176,7 @@ Value Interpreter::evalUnary(Unary* u) {
             }
             if (v.t == VT::Range) { for (auto& x : v.flatten()) items.push_back(x); }
             else if (v.t == VT::Array && v.arr() && !v.itemized) {
-                if (v.ext()) drainIfFiniteLazy(v);   // (the scan form missed endlessReduce's drain)
+                if (v.ext()) { drainIfFiniteLazy(v); if (Value fast; numericReduce(op, v, fast)) return fast; }   // (the scan form missed endlessReduce's drain)
                 reduceArrayElems(op, v, items);
             }
             else items.push_back(std::move(v));
@@ -27030,7 +27032,7 @@ Value Interpreter::evalCall(Call* c) {
             if (isSetOpStr(op) && !isSetPredicateStr(op))
                 if (auto j = setOpFoldN(op, args)) return *j; // one joint tier over every operand
             Value acc = args[0];
-            for (size_t k = 1; k < args.size(); k++) acc = applyBinOp(op, acc, args[k]);
+            for (size_t k = 1; k < args.size(); k++) if (args.size() == 2 || !extremeTie(op, acc, args[k])) acc = applyBinOp(op, acc, args[k]);
             return acc;
         }
         // No operands at all: the zero-arg identities, including the operators
@@ -30999,7 +31001,7 @@ Value Interpreter::infixCallable(const std::string& bare) {
             if (isSetOpStr(op) && !isSetPredicateStr(op))
                 if (auto j = setOpFoldN(op, a)) return *j; // one joint tier
             Value acc = a[0];
-            for (size_t k = 1; k < a.size(); k++) acc = I.applyBinOp(op, acc, a[k]);
+            for (size_t k = 1; k < a.size(); k++) if (a.size() == 2 || !extremeTie(op, acc, a[k])) acc = I.applyBinOp(op, acc, a[k]);
             return acc;
         }
         if (a.size() == 1) { // single arg combines with the op's identity

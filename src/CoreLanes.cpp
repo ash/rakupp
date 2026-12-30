@@ -255,40 +255,80 @@ RAKUPP_NOINLINE static Value numberLane(unsigned id, const Value& inv, bool& tak
     }
 }
 
-// methodCallTail's `.sum`, `.min` and `.max` of elements no one of which could
-// run the program's code (borrowedNumericFold).
-// PACKED-ARRAY-PLAN: a packed native array folds its words, answering what
-// that fold answers for the same elements boxed: an Int sum leaving int64
-// goes on through applyArith, Ints compare as Ints, and a `num` array folds
-// `.sum` only. Empty, it takes the general arms.
-RAKUPP_NOINLINE static Value foldLane(unsigned id, const Value& inv, bool& taken) {
-    if (inv.pk_ == PK::Packed && inv.packedLive() && !touched(Touch::Race)) {
-        const PackedArr* pa = inv.packed();
-        const std::vector<int64_t>& w = pa->w;
-        if (w.empty() || (pa->isNum && id != CL_Sum)) return refusedLane(taken);
-        if (pa->isNum) {
-            double acc = 0;   // the Int 0 the general fold starts from, as a Num
-            for (int64_t x : w) { double d; std::memcpy(&d, &x, 8); acc += d; }
-            return Value::number(acc);
-        }
-        if (id == CL_Sum) {
-            long long acc = 0;
-            for (size_t k = 0; k < w.size(); k++) {
-                long long next;
-                if (!add_ovf(acc, (long long)w[k], &next)) { acc = next; continue; }
-                Value big = Value::integer(acc);
-                for (; k < w.size(); k++) big = applyArith("+", big, Value::integer((long long)w[k]));
-                return big;
-            }
-            return Value::integer(acc);
-        }
-        long long best = (long long)w[0];
-        for (int64_t x : w) if (id == CL_Min ? (long long)x < best : (long long)x > best) best = (long long)x;
+// The fold behind `.sum`, `.min`, `.max` and the reductions `[+]`, `[*]`,
+// `[min]`, `[max]` of elements that are all machine Ints, or all Nums. It walks
+// the live elements, which no user code can run between. `at(k)` is the k-th.
+//
+// Ints: a sum or a product leaving int64 goes on through applyArith, where
+// BigInts live. Nums: `.sum` starts from the Int 0, so two -0e0 sum to 0e0; a
+// reduction, and a native array's `.sum`, start from the first element and
+// answer -0e0. `cmp` puts a NaN after every number and calls the two zeros the
+// same; a native array's `.min` and `.max` compare with `<` and `>`, so a NaN
+// there wins only by coming first. The first of several equal elements is the answer.
+template <class At>
+static Value foldInts(size_t n, char how, At at) {
+    if (how == '<' || how == '>') {
+        long long best = at(0);
+        for (size_t k = 1; k < n; k++) if (const long long x = at(k); how == '<' ? x < best : x > best) best = x;
         return Value::integer(best);
     }
-    if (!laneListPlain(inv) || inv.holdsContainers()) return refusedLane(taken);
-    raceLen(inv.arr(), RaceAcc::Read);
-    if (auto r = borrowedNumericFold(*inv.arr(), id == CL_Sum ? 's' : id == CL_Min ? '<' : '>')) return std::move(*r);
+    const bool mul = how == '*';
+    long long acc = at(0);
+    for (size_t k = 1; k < n; k++) {
+        long long next;
+        if (!(mul ? mul_ovf(acc, at(k), &next) : add_ovf(acc, at(k), &next))) { acc = next; continue; }   // (IntOps.h: MSVC has no builtin)
+        Value big = Value::integer(acc);
+        for (; k < n; k++) big = applyArith(mul ? "*" : "+", big, Value::integer(at(k)));
+        return big;
+    }
+    return Value::integer(acc);
+}
+template <class At>
+static Value foldNums(size_t n, char how, bool native, At at) {
+    double acc = how == 's' && !native ? 0.0 + at(0) : at(0);
+    if (how == '*') for (size_t k = 1; k < n; k++) acc *= at(k);
+    else if (how == '<') { for (size_t k = 1; k < n; k++) if (const double x = at(k); x < acc || (!native && acc != acc && x == x)) acc = x; }
+    else if (how == '>') { for (size_t k = 1; k < n; k++) if (const double x = at(k); x > acc || (!native && x != x && acc == acc)) acc = x; }
+    else for (size_t k = 1; k < n; k++) acc += at(k);
+    return Value::number(acc);
+}
+std::optional<Value> numericFold(const Value& list, char how, bool reduction) {
+    if (list.t != VT::Array) return std::nullopt;
+    const bool native = !reduction && (list.ofType() == "num" || list.ofType() == "num64" || list.ofType() == "num32");
+    if (list.pk_ == PK::Packed && list.packedLive()) {   // PACKED-ARRAY-PLAN: folded as words, never unpacked for it
+        if (touched(Touch::Race)) return std::nullopt;
+        const PackedArr* pa = list.packed();
+        const int64_t* w = pa->w.data();
+        const size_t n = pa->w.size();
+        if (n == 0) return std::nullopt;
+        if (!pa->isNum) return foldInts(n, how, [w](size_t k) { return (long long)w[k]; });
+        return foldNums(n, how, native, [w](size_t k) { double d; std::memcpy(&d, w + k, 8); return d; });
+    }
+    if (!list.noWords() || !list.arr() || list.arr()->empty() || list.holdsContainers()) return std::nullopt;
+    const ValueList& a = *list.arr();
+    const VT t = a[0].t;
+    if (t != VT::Int && t != VT::Num) return std::nullopt;
+    raceLen(&a, RaceAcc::Read);
+    for (const Value& v : a)
+        if (v.t != t || v.x_ || (t == VT::Int && v.big()) || !v.hashKind.empty() || !v.enumName().empty() || !v.enumType().empty()) return std::nullopt;
+    if (t == VT::Int) return foldInts(a.size(), how, [&a](size_t k) { return (long long)a[k].i; });
+    return foldNums(a.size(), how, native, [&a](size_t k) { return (double)a[k].n; });
+}
+
+// `[+]`, `[*]`, `[min]` and `[max]` of ONE list, as that fold; false leaves it
+// to applyReduce, as an operator the program declared does
+bool Interpreter::numericReduce(const std::string& op, const Value& v, Value& out) {
+    const char how = op == "+" ? '+' : op == "*" ? '*' : op == "min" ? '<' : op == "max" ? '>' : 0;
+    if (!how || v.t != VT::Array || v.itemized || !v.enumName().empty() || isMultiDimShaped(v) || (v.ext() && !lazyReadOut(v))) return false;
+    if (boundInfixPossible(op) && tctx().cur && tctx().cur->find("&infix:<" + op + ">")) return false;
+    std::optional<Value> r = numericFold(v, how, true);
+    if (r) out = std::move(*r);
+    return r.has_value();
+}
+
+RAKUPP_NOINLINE static Value foldLane(unsigned id, const Value& inv, bool& taken) {
+    if (!(inv.pk_ == PK::Packed && inv.packedLive()) && !laneListPlain(inv)) return refusedLane(taken);
+    if (auto r = numericFold(inv, id == CL_Sum ? 's' : id == CL_Min ? '<' : '>')) return std::move(*r);
     return refusedLane(taken);
 }
 

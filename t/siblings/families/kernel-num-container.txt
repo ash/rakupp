@@ -1,0 +1,65 @@
+# src/IntKernel.cpp: an element of a container of Nums or of Bools, read, stored, stepped, pushed and popped in place by a loop kernel (CNGet … CBPop); rows of Nums (GNGet), and what a kernel that gives up puts back.
+# The class: a loop over an array or a hash answers what it answers element by element, whether its numbers are Ints, Nums or Bools, sit in words or in boxes, and wherever in the loop the kernel gives up.
+# From NUMERIC-KERNELS-PLAN N3: an array of Nums filled by .push, or a sieve storing False, kept its loops interpreted.
+=== pushed-nums-read
+my @a; @a.push($_ * 0.5e0) for ^20; my $s = 0e0; for ^20 -> $i { $s += @a[$i] * @a[19 - $i] }; say $s;
+=== pushed-nums-stored-and-stepped
+my @a; @a.push($_ * 1e0) for ^6; for ^6 -> $i { @a[$i] = $i * 2e0 if $i %% 2; @a[$i] += 0.5e0; @a[$i] -= 1; @a[$i] *= 3e0; @a[$i] /= 2e0; @a[$i]++; --@a[$i] }; say @a.raku;
+=== assigned-nums-stepped
+my @a = (^12).map(* * 1e0); for ^12 -> $i { @a[$i]++; @a[$i] += @a[($i + 1) % 12]; @a[$i] /= 2 }; say @a.raku;
+=== step-answers
+my @a = 1e0, 2e0; my @r; for ^2 -> $i { my $x = @a[$i]++; my $y = ++@a[$i]; my $z = (@a[$i] += 1e0); my $w = @a[$i]--; @r.push($x + 10 * $y + 100 * $z + 1000 * $w) }; say @r.raku;
+=== holes-under-each-operator
+my @p; @p[3] = 1e0; for ^4 -> $i { @p[$i] += 2e0 }; say @p; my @q; @q[3] = 1e0; for ^4 -> $i { @q[$i] += 2 }; say @q.raku; my @r; @r[3] = 2e0; for ^4 -> $i { @r[$i] *= 3e0 }; say @r.raku; my @s; @s[3] = 1e0; for ^4 -> $i { @s[$i]++ }; say @s.raku; my @m; @m[2] = 1e0; for ^3 -> $i { @m[$i] -= 1e0 }; say @m.raku;
+=== first-num-of-an-empty-array
+my @a; for ^5 -> $i { @a[$i] = $i * 0.25e0 }; say @a.raku; my @b; for ^5 -> $i { @b[$i] += 1e0 }; say @b.raku;
+=== int-op-on-a-num-among-ints
+my @a = 1, 2, 3e0, 4; for ^4 -> $i { @a[$i] += 1 }; say @a.raku; my @b = 1, 2e0, True, "4"; for ^4 -> $i { @b[$i] *= 2 }; say @b.raku;
+=== num-op-on-an-int-among-nums
+my @a = 1e0, 2, 3e0; for ^3 -> $i { @a[$i] += 1e0 }; say @a.raku; my @b = 1e0, 2, 3e0; my $t = 0e0; for ^3 -> $i { $t += @b[$i] }; say $t.raku;
+=== an-int-stored-among-nums
+my @a = 1e0, 2e0, 3e0; for ^3 -> $i { @a[$i] = $i }; say @a.raku; my @b = 1, 2, 3; for ^3 -> $i { @b[$i] = $i * 1e0 }; say @b.raku;
+=== hash-of-nums
+my %h; for ^30 -> $i { %h{$i % 4} += $i * 0.5e0 }; say %h.sort.raku; my %g = a => 1e0, b => 2e0; my @k = <a b>; for ^10 -> $i { %g{@k[$i % 2]} *= 1.5e0; %g{@k[$i % 2]}++ }; say %g.sort.raku;
+=== hash-key-made-by-a-num-store
+my %h; for ^3 -> $i { %h{"k$i"} = $i / 2e0 }; say %h.sort.raku; my %z = a => 1e0; for ^3 -> $i { %z{$i} -= 1e0 }; say %z.sort.raku;
+=== push-and-pop-nums
+my @a; for ^10 -> $i { @a.push($i * 1e0) }; my $s = 0e0; while @a.elems > 3 { $s += @a.pop }; say $s, ' ', @a.raku; my @b = (^12).map(* * 1e0); for ^3 { @b.push(9e0) }; my $t = 0e0; for ^14 { $t += @b.pop }; say $t, ' ', @b.raku;
+=== pop-past-the-end
+my @a = 1e0, 2e0; my $n = 0; my $r = try { for ^3 { my $x = @a.pop; $n++ if $x.defined }; $n }; say $r, @a.elems;
+=== bools-stored
+my @s = True xx 30; my $n = 0; for 2 ..^ 30 -> $i { next unless @s[$i]; $n++; loop (my $j = $i * $i; $j < 30; $j += $i) { @s[$j] = False } }; say $n, ' ', @s.raku;
+=== bools-from-tests
+my @b; for ^6 -> $i { @b[$i] = $i > 2 }; say @b.raku; my @c; for ^6 -> $i { @c.push($i %% 2) }; say @c.raku; my @d = [False xx 4]; for ^4 -> $i { @d[$i] = !@d[$i] if $i == 1 | 3 }; say @d.raku;
+=== an-int-stored-among-bools
+my @b = False xx 3; for ^3 -> $i { @b[$i] = $i }; say @b.raku; my @c = 1, 2; for ^2 -> $i { @c[$i] = $i > 0 }; say @c.raku; my @d = False xx 3; for ^3 -> $i { @d[$i] += 1 }; say @d.raku;
+=== bool-pop
+my @b = True, False, True; my $n = 0; for ^3 { $n = $n * 2 + (@b.pop ?? 1 !! 0) }; say $n, @b.elems;
+=== gives-up-late-words
+my @p = (^50).map(* * 1e0); my $k = 0; for ^50 -> $i { @p[$i] += 1e0; @p[$i] /= 2e0; @p[$i]++; $k = 9223372036854775807 + $i - 40 }; say $k, ' ', @p.sum;
+=== gives-up-late-boxed-and-pushed
+my @p; for ^50 { @p.push($_ * 1e0) }; my $k = 0; for ^50 -> $i { @p[$i] += 1e0; @p[$i] *= 2e0; @p[$i]--; @p.push($i * 1e0); $k = 9223372036854775807 + $i - 40 }; say $k, ' ', @p.sum, ' ', @p.elems;
+=== gives-up-late-bools
+my @b = True xx 50; my $k = 0; for ^50 -> $i { @b[$i] = $i %% 3; @b.push($i > 3); $k = 9223372036854775807 + $i - 40 }; say $k, ' ', @b.sum, ' ', @b.elems, @b[3].raku, @b[4].raku;
+=== gives-up-late-hash
+my %h; my $k = 0; for ^50 -> $i { %h{$i % 7} += 0.5e0; %h{$i} = 1e0 if $i > 20; $k = 9223372036854775807 + $i - 40 }; say $k, ' ', %h.values.sum, ' ', %h.elems;
+=== divided-by-zero
+my @a = 1e0, 2e0, 3e0; my $r = try { for ^3 -> $i { @a[$i] /= (1 - $i).Num }; 'done' }; say $r // 'died', ' ', @a[0];
+=== matrix-of-num-rows
+my @a = (^4).map(-> $i { [ (^4).map(-> $j { $i * 1e0 + $j }) ] }); my $s = 0e0; for ^4 -> $i { for ^4 -> $j { for ^4 -> $k { $s += @a[$i][$k] * @a[$k][$j] } } }; say $s;
+=== grid-read-while-another-is-stored
+my @g = [1e0, 2e0], [3e0, 4e0]; my @c = 0e0, 0e0; for ^2 -> $i { for ^2 -> $j { @c[$i] += @g[$i][$j] } }; say @c.raku;
+=== the-row-stored-is-a-row-read
+my @g = [1e0, 2e0], [3e0, 4e0]; my @row := @g[0]; my $t = 0e0; for ^4 -> $i { @row[$i % 2] += 1e0; $t += @g[0][$i % 2] }; say $t, @g.raku;
+=== the-row-stored-is-a-row-read-ints
+my @g = [1, 2], [3, 4]; my @row := @g[1]; my $t = 0; for ^6 -> $i { $t += @g[$i % 2][$i % 2]; @row[$i % 2] = $t }; say $t, @g.raku;
+=== mixed-and-ragged-rows
+my @g = [1e0, 2e0], [3, 4e0]; my $t = 0e0; for ^2 -> $i { for ^2 -> $j { $t += @g[$i][$j] } }; say $t.raku; my @h = [True, False], [1e0, 0e0]; my $n = 0; for ^2 -> $i { for ^2 -> $j { $n++ if @h[$i][$j] } }; say $n;
+=== two-names-one-array
+my @p = 5e0, 6e0; my @q := @p; for ^2 -> $i { @p[$i] = @q[1 - $i] + 1e0 }; say @p.raku; my $al := @p[0]; for ^2 -> $i { @p[$i] += 1e0 }; say $al, @p.raku;
+=== typed-and-native-arrays
+my Num @t = 1e0, 2e0; for ^2 -> $i { @t[$i] += 1e0 }; say @t[0], @t[1]; my num @n = 1e0, 2e0; for ^2 -> $i { @n[$i] += 1; @n[$i] *= 2e0; @n[$i]++ }; say @n[0], @n[1];
+=== nan-inf-and-signed-zero
+my @a; @a.push($_) for NaN, Inf, -0e0, 0e0; my $s = ''; for ^4 -> $i { $s ~= @a[$i] ~ ' '; $s ~= 'T' if @a[$i]; $s ~= '=' if @a[$i] == @a[$i] }; say $s; for ^4 -> $i { @a[$i] = -@a[$i] }; say @a.raku;
+=== insertion-sort-of-nums
+my @x; @x.push($_) for 3e0, 1e0, 2e0, -1e0; for 1..3 -> $i { my $v = @x[$i]; my $j = $i - 1; while $j >= 0 && @x[$j] > $v { @x[$j + 1] = @x[$j]; $j-- }; @x[$j + 1] = $v }; say @x.raku;

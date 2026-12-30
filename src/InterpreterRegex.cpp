@@ -4436,20 +4436,49 @@ bool hyperFill(ValueList& dst, size_t n, size_t& ways, F&& one) {
     return !bail.load();
 }
 
-enum class HMeth : unsigned char { Sqrt, Abs, Exp, Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh, None };
+enum class HMeth : unsigned char { Sqrt, Abs, Exp, Sin, Cos, Tan, Asin, Acos, Atan, Sinh, Cosh, Tanh,
+                                   Log, Log2, Log10, Floor, Ceiling, Round, Truncate, Sign, None };
 
 HMeth hyperMethCode(const std::string& m) {
     static const std::unordered_map<std::string, HMeth> kMeth = {
         {"sqrt", HMeth::Sqrt}, {"abs", HMeth::Abs}, {"exp", HMeth::Exp},
         {"sin", HMeth::Sin}, {"cos", HMeth::Cos}, {"tan", HMeth::Tan},
         {"asin", HMeth::Asin}, {"acos", HMeth::Acos}, {"atan", HMeth::Atan},
-        {"sinh", HMeth::Sinh}, {"cosh", HMeth::Cosh}, {"tanh", HMeth::Tanh}};
+        {"sinh", HMeth::Sinh}, {"cosh", HMeth::Cosh}, {"tanh", HMeth::Tanh},
+        {"log", HMeth::Log}, {"log2", HMeth::Log2}, {"log10", HMeth::Log10},
+        {"floor", HMeth::Floor}, {"ceiling", HMeth::Ceiling}, {"round", HMeth::Round},
+        {"truncate", HMeth::Truncate}, {"sign", HMeth::Sign}};
     auto it = kMeth.find(m);
     return it == kMeth.end() ? HMeth::None : it->second;
 }
 
+// The logarithms, the roundings and `.sign`. (Apart from the others, whose
+// loop a longer switch slowed by a quarter.)
+RAKUPP_NOINLINE bool hyperMethApply2(HMeth m, const KNum& a, Value* dst) {
+    auto put = [dst](Value v) { ::new (static_cast<void*>(dst)) Value(std::move(v)); return true; };
+    const double x = a.isInt ? (double)a.i : a.d;
+    // an Int is whole already, and Inf and NaN round to themselves
+    if (m >= HMeth::Floor && m <= HMeth::Truncate && (a.isInt || !std::isfinite(x)))
+        return put(a.isInt ? Value::integer(a.i) : Value::number(x));
+    // (past a machine word the answer is a BigInt, which no kernel makes)
+    const auto whole = [&](double r) { return std::fabs(r) < 9.2e18 && put(Value::integer((long long)r)); };
+    switch (m) {
+        case HMeth::Floor:    return whole(std::floor(x));
+        case HMeth::Ceiling:  return whole(std::ceil(x));
+        case HMeth::Round:    return whole(std::floor(x + 0.5));
+        case HMeth::Truncate: return whole(std::trunc(x));
+        case HMeth::Sign:     return put(std::isnan(x) ? Value::number(NAN) : Value::integer((x > 0) - (x < 0)));
+        // (a negative's logarithm is NaN or, under 6.e, a Complex; as rtLogReal)
+        case HMeth::Log:   return !(x < 0) && put(Value::number(std::log(x)));
+        case HMeth::Log2:  return !(x < 0) && put(Value::number(std::log(x) / std::log(2.0)));
+        case HMeth::Log10: return !(x < 0) && put(Value::number(std::log(x) / std::log(10.0)));
+        default: return false;
+    }
+}
+
 inline bool hyperMethApply(HMeth m, const KNum& a, Value* dst) {
     auto put = [dst](Value v) { ::new (static_cast<void*>(dst)) Value(std::move(v)); return true; };
+    if (m >= HMeth::Log) return hyperMethApply2(m, a, dst);
     if (m == HMeth::Abs && a.isInt)   // (|LLONG_MIN| is a BigInt)
         return a.i != std::numeric_limits<long long>::min() && put(Value::integer(std::llabs(a.i)));
     const double x = a.isInt ? (double)a.i : a.d;
@@ -4467,7 +4496,7 @@ inline bool hyperMethApply(HMeth m, const KNum& a, Value* dst) {
         case HMeth::Sinh: return put(Value::number(std::sinh(x)));
         case HMeth::Cosh: return put(Value::number(std::cosh(x)));
         case HMeth::Tanh: return put(Value::number(std::tanh(x)));
-        case HMeth::None: return false;
+        default: return false;
     }
     return false;
 }

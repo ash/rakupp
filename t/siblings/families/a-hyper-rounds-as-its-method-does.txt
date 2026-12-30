@@ -1,0 +1,23 @@
+# src/InterpreterRegex.cpp (hyperMethApply2): `.log`, `.log2`, `.log10`, `.floor`, `.ceiling`, `.round`, `.truncate` and `.sign` under a hyper, as a kernel over a list of plain numbers.
+# The class: `@a».METHOD` is each element's own answer, value and type, for every number an element may be.
+# From NUMERIC-KERNELS-PLAN N3.
+=== every-method-on-every-number
+my @v = -1e0, 0e0, -0e0, 2.5e0, -2.5e0, -0.5e0, 0.5e0, 1e30, -1e30, 0.49999999999999994e0, 4503599627370497e0, Inf, -Inf, NaN, 5, -3, 0, 9223372036854775807, 3e-310; my @bad; for <floor ceiling round truncate sign log log2 log10> -> $m { for @v -> $x { my @one = $x, $x; @bad.push("$m $x") unless @one»."$m"().raku eq [$x."$m"(), $x."$m"()].raku } }; say @bad.elems;
+=== floors
+say (-1e0, 0e0, -0e0, 2.5e0, -2.5e0, Inf, NaN, 7)».floor.raku, (2.5e0, -2.5e0, 1e30)».ceiling.raku;
+=== rounds
+say (-0.5e0, 0.5e0, 1.5e0, -1.5e0, 0.49999999999999994e0)».round.raku, (2.7e0, -2.7e0)».truncate.raku;
+=== signs
+say (-3e0, 0e0, -0e0, 2e0, NaN, -5, 0)».sign.raku;
+=== logs
+say (1e0, 0e0, -0e0, Inf, NaN, 1)».log.raku, (100e0, 1e0)».log10.raku, (8e0, 1e0, 8)».log2.raku;
+=== logs-of-a-negative
+say (1e0, -1e0)».log.raku, (-4e0, 4e0)».log2.raku;
+=== an-argument
+say (2.34e0, 5.67e0)».round(0.1).raku, (8e0, 16e0)».log(2).raku;
+=== spellings
+my @a = 1.5e0, -1.5e0; say @a>>.floor.raku, @a».round.raku, (@a».floor).^name, (1.5e0, 2.5e0)».floor.^name;
+=== nested-and-other-kinds
+say ((1.5e0, 2.5e0), 3.7e0)».floor.gist; say (1.5, 2.5e0, 3)».floor.raku; say (True, 2)».sign.raku; say ('1.5', 2e0)».floor.raku; say (1..3)».floor.raku;
+=== a-method-of-the-program-s-own
+use MONKEY-TYPING; augment class Num { method twice { self * 2 } }; say (1.5e0, 2e0)».twice.raku, (1.5e0, 2e0)».floor.raku;

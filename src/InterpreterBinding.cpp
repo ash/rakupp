@@ -6505,7 +6505,7 @@ Value rtReduce(Interpreter& I, const std::string& op, const Value& list, bool op
     if (!op.empty() && op[0] != '\\' && !operands && !reduceKeepsOperands(op)) {
         Value r;
         if (endlessReduce(op, list, r) || I.longRangeReduce(op, list, r)) return r;
-        if ((op == "+" || op == "*" || op == "×" || op == "min" || op == "max") && I.intRangeReduce(op, list, r)) return r;
+        if ((op == "+" || op == "*" || op == "×" || op == "min" || op == "max") && (I.intRangeReduce(op, list, r) || I.numericReduce(op, list, r))) return r;
         if (list.t == VT::Array && list.arr() && !list.itemized)
             for (auto& v : *list.arr()) if (endlessReduce(op, v, r)) return r;
     }

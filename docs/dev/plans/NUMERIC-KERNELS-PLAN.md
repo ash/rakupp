@@ -7,9 +7,10 @@ possible? The answers come from about 80 small programs, timed the same day,
 and from C++ prototypes of the main candidates. Both are kept in
 [findings/numeric-kernels-2026-12/](../findings/numeric-kernels-2026-12/).*
 
-**Status: N0, N1 and N2 are done (2026-12-29); N3 to N6 are not started.** What
-they measured is under each phase: [N1](#n1-as-built), [N2](#n2-as-built). The
-tables and "now" columns elsewhere are from before them.
+**Status: N0 to N2 are done (2026-12-29), and N3 (2026-12-30); N4 to N6 are not
+started.** What they measured is under each phase: [N1](#n1-as-built),
+[N2](#n2-as-built), [N3](#n3-as-built). The tables and "now" columns elsewhere
+are from before them.
 
 ---
 
@@ -21,8 +22,8 @@ tables and "now" columns elsewhere are from before them.
   Multiplication, factorials and gcd are fast already. Division, `.base`,
   `expmod` and `is-prime` were still schoolbook; N1 and N2 replaced them.
 - **The widest losses are common shapes that miss a fast path that exists.**
-  An array of Nums filled by `.push` loops 26 times slower than the same array
-  assigned at once.
+  An array of Nums filled by `.push` looped 26 times slower than the same array
+  assigned at once; since N3 it is within 1.5 times.
 - **The first two phases are small** and remove the worst of it.
 
 ### What this plan does not own
@@ -87,7 +88,7 @@ on nested lists (87 against 467).
 | **N0** ✓ | benchmarks, an oracle and scaling rows | S | — |
 | **N1** ✓ | `.base` for powers of two, Montgomery `expmod`, `is-prime` | S–M | N0 |
 | **N2** ✓ | division, addition, and every base | M | N0 |
-| **N3** | shapes that miss a kernel | S–M each | — |
+| **N3** ✓ | shapes that miss a kernel | S–M each | — |
 | **N4** | sorting Nums, and `Complex` | M | — |
 | **N5** | fused hypers and packed results | M–L | owned by NUMERIC-PARALLEL P0–P2 |
 | **N6** | binary big integers: a decision | L–XL | N1, N2 |
@@ -329,6 +330,68 @@ algorithm.
 *Done when* each shape is within 2× of its fast form, C rows excepted, and
 `RAKUPP_NO_KERNELS=1` gives the same output on every test.
 
+#### N3 as built
+
+All eight, in `src/IntKernel.cpp`, `src/CoreLanes.cpp` and
+`src/InterpreterRegex.cpp`. Milliseconds, 300,000 elements unless the row says
+otherwise, best of 15 (3 turns of 5), interleaved, load 2 to 4. "Fast form" is
+the same work in the shape that was fast already. "Before" is the build after
+N2:
+
+| shape | before | now | fast form | Rakudo |
+|---|--:|--:|--:|--:|
+| `$s += @p[$i] * @p[$i]`, `@p` filled by `.push` | 39 | 2.0 | 1.4 | 66 |
+| `@p[$i] = …`, the same array | 34 | 5.0 | | 73 |
+| `@p[$i] += …`, the same array | 32 | 4.7 | | 159 |
+| `@p[$i] += …`, the array assigned at once | 17.6 | 1.1 | | 162 |
+| `%h{$k} += …`, Nums | 36 | 6.6 | 6.9, Ints | 241 |
+| matrix product, `@a[$i][$k]` | 132 | 5.5 | 4.2 | 376 |
+| sieve storing `False` | 69 | 24 | 18, Ints | 185 |
+| `$s += rand` | 40 | 0.74 | | 28 |
+| `[+] @a`, Nums | 6.7 | 0.16 | 0.16 | 21 |
+| `[max] @a`, Nums | 20 | 0.09 | 0.09 | 43 |
+| `@a.max`, Nums | 5.7 | 0.09 | | 25 |
+| `@a».log` | 34 | 0.50 | 0.54, `».sin` | 62 |
+| `@a».round` | 6.8 | 0.47 | 0.54, `».sin` | 109 |
+| `@m[$i;$j]`, a `my num @m[R;C]` | 0.40 | 0.03 | | 2.8 |
+| `my Num $x = …` in the body | 70 | 3.0 | | 107 |
+
+Every shape is within 2× of its fast form. The 22 other kernels of
+`kernels.raku` retire the same number of instructions as before, to 0.4%. The
+shapes are in `tools/bench/numeric/shapes.raku`.
+
+**What differs from the design above:**
+
+- **A grid may be read in a loop that stores.** It was refused outright, which
+  is what kept a matrix product on rows interpreted. Each read now asks whether
+  its row has been written.
+- **`rand` keeps its order.** A subscript that draws is worked out before the
+  value stored there, as the statements do it. Where the ordinary path works
+  out the value first (`%h{9.rand.Int ~ "k"} = rand`), the kernel declines.
+- **The rounding methods** (`.Int`, `.floor` and the others) run in a kernel
+  too: `6.rand.Int` needs one.
+- **A sub with typed variables** can be a kernel whole, where only its loop
+  was: accepting `my int $k` in a body did that too.
+- **The new hypers have a function of their own.** In the same switch as
+  `».sin` they made the old ones 25% slower.
+
+**Wrong answers found on the way, fixed:** which of several equal numbers
+`min`, `max` and their reductions answer (`[max] 0, 0e0, 0.0` was `0.0`);
+`[+] (-0e0,)`, which was `0e0`; `.max` of a `my num @a` holding a NaN, which was
+NaN.
+
+**Kernels on against kernels off** was also checked on 15,000 generated loops
+over mixed containers, of which about a third gave up part of the way. One
+differed, and the kernel was right: with kernels off, `@a[5] += die` leaves the
+array longer after a `.pop` (below).
+
+**Not fixed, each different from Rakudo before N3 as well:** a chain of three
+(`0 max 0e0 max -0e0`) answers the last of equals; so does `Zmax` on a tie;
+`[+]` of a `my int @a` past 64 bits is a big Int, where Rakudo wraps; a hyper
+over a native array answers an Array; `@a[$i] op= EXPR` on a packed array makes
+the element before it works out EXPR, so one that dies leaves holes behind;
+compiled code spreads the one item of `[max] $[1, 2]`.
+
 ### N4: sorting Nums, and Complex
 
 **Sorting.** Ints have a native path (`sortByNativeInt`, 88 ms a million).
@@ -420,7 +483,7 @@ shift-heavy programs, and its price is still the printing of every number.
 1. **N6:** not worth starting on what N2 measured (recommended), or a prototype
    for shifts and powers of two.
 2. **N3 item 1:** kernels that read boxed Nums (recommended), or arrays that
-   pack as they grow.
+   pack as they grow. Built as recommended.
 3. **Baillie–PSW for big `is-prime`:** built as recommended.
 4. **Where N1 lives:** built as `src/NumTheory.cpp`, as recommended.
 
@@ -453,4 +516,4 @@ shift-heavy programs, and its price is still the printing of every number.
 - **N2:** mid-size division cannot reach Rakudo in base 10⁹. That would have
   been the case for N6. It did reach it.
 - **N3:** the extra element types slow the Int kernels. `loopsum` and `hash` in
-  `perf-guard` would show it.
+  `perf-guard` would show it. They did not slow.

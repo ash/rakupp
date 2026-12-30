@@ -5,6 +5,7 @@
 #
 #   rakupp tools/bench/numeric/run.raku ENGINE [ENGINE …]
 #       --only=base16,expmod2048   these kernels
+#       --script=shapes.raku       another file of kernels, beside this one
 #       --rounds=3                 turns each engine takes; the best is kept
 #       --reps=3                   runs inside one turn's process; the best is kept,
 #                                  so an engine that warms up is not timed cold
@@ -21,8 +22,10 @@ my $rounds  = 3;
 my $reps    = 3;
 my $timeout = 60;
 my $tsv     = False;
+my $file    = 'kernels.raku';
 for @*ARGS -> $a {
     if    $a.starts-with('--only=')    { @only = $a.substr(7).split(',') }
+    elsif $a.starts-with('--script=')  { $file = $a.substr(9) }
     elsif $a.starts-with('--rounds=')  { $rounds = $a.substr(9).Int }
     elsif $a.starts-with('--reps=')    { $reps = $a.substr(7).Int }
     elsif $a.starts-with('--timeout=') { $timeout = $a.substr(10).Int }
@@ -33,7 +36,7 @@ for @*ARGS -> $a {
 }
 unless @engines { note "usage: run.raku ENGINE [ENGINE …]"; exit 2 }
 
-my $script = $*PROGRAM.parent.add('kernels.raku');
+my $script = $*PROGRAM.parent.add($file);
 my @cases  = $script.lines.map({ $_ ~~ /^ \s* "when '" (<-[']>+) "'"/ ?? ~$0 !! Empty });
 if @only {
     my @unknown = @only.grep({ $_ ne any(@cases) });

@@ -105,3 +105,4 @@ a-sealed-name-finds-what-the-scopes-hold/type-before-declaration
 a-write-to-a-typed-rw-name-reaches-the-variable/in-a-loop
 a-write-to-a-typed-rw-name-reaches-the-variable/is-raw
 a-module-s-code-names-its-file-and-its-module/const
+the-first-of-equal-numbers-is-the-least/lists-of-other-shapes

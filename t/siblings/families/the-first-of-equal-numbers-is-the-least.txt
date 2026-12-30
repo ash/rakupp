@@ -1,0 +1,45 @@
+# src/CoreLanes.cpp (numericFold, numericReduce), src/InterpreterCore.cpp (infix min and max), src/InterpreterOperators.cpp (applyReduce).
+# The class: which of several EQUAL numbers `min` and `max` answer, and what a sum or a product of one number starts from. A list's (`.max`, `[max]` of three or more) is the first; of two it is the infix's: the left one for two Ints or two Nums, the right one for a mixed pair.
+# From NUMERIC-KERNELS-PLAN N3: `[+]`, `[min]` and `[max]` of a list run as `.sum`, `.min` and `.max` do.
+=== infix-pairs
+my @v = 0, 0e0, -0e0, 0.0; for @v X @v -> ($a, $b) { say ($a max $b, $a min $b, max($a, $b), min($a, $b), infix:<max>($a, $b)).raku }
+=== reduce-of-two
+my @v = 0, 0e0, -0e0, 0.0; for @v X @v -> ($a, $b) { my @p = $a, $b; say (([max] @p), ([min] @p), @p.max, @p.min).raku }
+=== reduce-of-three
+my @v = 0, 0e0, -0e0, 0.0; for @v X @v -> ($a, $b) { my @h = -5, $a, $b; my @l = 5, $a, $b; say (([max] @h), ([min] @l), @h.max, @l.min).raku }
+=== written-operands
+say ([max] 0, 0e0).raku, ([max] 0, 0e0, 0.0).raku, ([min] 0e0, 0).raku, ([min] 0.0, 0e0, 0).raku, infix:<max>(0, 0e0, 0.0).raku;
+=== reduce-method
+say (0, 0e0, 0.0).reduce(&[max]).raku, (0, 0e0, -0e0).reduce(&[min]).raku, (0, 0e0, 0.0).reduce({ $^a max $^b }).raku;
+=== triangle
+say ([\max] 0, 0e0, 0.0).raku, ([\min] 0, 0e0, 0.0).raku, ([\max] 1, 3, 2, 3e0, 4).raku;
+=== bools
+say (True max 1).raku, (1 max True).raku, ([max] True, 1).raku, ([max] 1, True, 1).raku, (True min 1).raku, (False max 0).raku;
+=== nan
+for [NaN, 1e0, 2e0], [1e0, NaN, 2e0], [1e0, 2e0, NaN], [NaN, NaN], [Inf, -Inf, NaN] -> @a { say (@a.min, @a.max, ([min] @a), ([max] @a), @a.sum, ([+] @a), ([*] @a)).raku }
+=== native-nan-and-zeros
+{ my num @p = 3e0, 1e0, NaN, 2e0; say (@p.min, @p.max, ([min] @p), ([max] @p)).raku }; { my num @p = NaN, 1e0, 2e0; say (@p.min, @p.max, ([min] @p), ([max] @p)).raku }; { my num @p = 0e0, -0e0; say (@p.min, @p.max).raku }
+=== native-sums
+{ my num @p = -0e0, -0e0; say (@p.sum, ([+] @p)).raku }; { my num @p = -0e0,; say (@p.sum, ([+] @p)).raku }; { my num @p; say (@p.sum, ([+] @p), @p.min, @p.max).raku }; { my int @p = 3, 1, 2; say (@p.sum, ([+] @p), @p.min, ([max] @p), ([*] @p)).raku }
+=== negative-zero-sums
+say (-0e0, -0e0).sum.raku, ([+] -0e0, -0e0).raku, ([+] (-0e0,)).raku, ([+] [-0e0,]).raku, (-0e0,).sum.raku, ([*] -0e0,).raku, ([-] -0e0,).raku, infix:<+>(-0e0).raku;
+=== one-operand-numifies
+say ([+] '2').raku, ([+] 1/2).raku, ([+] True).raku, ([*] '3').raku, ([+] 5).raku;
+=== sums-past-a-word
+my @a = 9223372036854775807, 1; say [+] @a; my @b = 2 ** 40, 2 ** 40, 3; say [*] @b; my @c = 1 .. 25; say [*] @c; say ([+] @a, 5).raku;
+=== mixed-lists
+my @a = 1, 2e0, 3; say ([+] @a).raku, ([max] @a).raku; my @b = 1, 2.5, 3; say ([+] @b).raku; my @c = 1, '2', 3; say ([+] @c).raku;
+=== empty-and-undefined
+my @e; say ([+] @e).raku, ([*] @e).raku, ([min] @e).raku, ([max] @e).raku; my @h; @h[2] = 1e0; say ([max] @h).raku, ([min] @h).raku; say ([max] Int, 3, Any).raku;
+=== the-program-s-own-operator
+my sub infix:<max>($a, $b) { "$a^$b" }; my @u = 1e0, 2e0; say [max] @u; { my sub infix:<+>($a, $b) { "$a&$b" }; my @i = 1, 2; say [+] @i }; my @j = 1, 2; say [+] @j;
+=== a-user-multi-for-other-types
+class P { has $.n }; multi sub infix:<+>(P $a, P $b) { P.new(n => $a.n + $b.n) }; say ([+] P.new(n => 1), P.new(n => 2)).n; my @i = 1, 2, 3; say [+] @i; my @n = 1e0, 2e0; say ([+] @n).raku;
+=== lists-of-other-shapes
+say [+] (1, 2, 3).Seq; say [+] (^10).map(* * 0.5e0); say [max] 1..5; say ([max] $[1e0, 2e0]).raku; say ([+] [1e0, 2e0], [3e0]).raku; say [+] gather { take 1e0; take 2e0 }; my @l = lazy (1e0, 2e0); say [+] @l[^2];
+=== items-and-allomorphs
+say ([+] <1 2 3>).raku; say ([max] <1 10 9>).raku; my @s = 'a', 'c', 'b'; say [max] @s; enum E <x y z>; say ([max] x, z, y).raku;
+=== chain-of-infixes
+say (0 max 0e0 max -0e0).raku, ((0 max 0e0) max 0.0).raku, (1 max 0 max 1e0).raku;
+=== operator-as-a-function
+say (&infix:<max>)(0, 0e0, 0.0).raku, &[max](0, 0e0, 0.0).raku, &[min](0.0, 0e0, 0).raku, &[max](0, 0e0).raku; my &m = &[max]; say m(0, 0e0, 0.0).raku, m(1, 3, 2, 3e0).raku;

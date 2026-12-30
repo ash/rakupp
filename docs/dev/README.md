@@ -211,10 +211,10 @@ Next up:
 
 - **[plans/NUMERIC-KERNELS-PLAN.md](plans/NUMERIC-KERNELS-PLAN.md)** — the
   numeric algorithms and shapes still missing (planned 2026-12-29; N0 to
-  N2 done, which put `.base`, `expmod`, `is-prime` and big division ahead of
-  Rakudo): where Raku++ is still behind (`Complex`, `rand`), the common shapes
-  that miss an existing kernel, C++ prototypes of the fixes, and whether big
-  integers should become binary.
+  N3 done, which put `.base`, `expmod`, `is-prime`, big division and `rand`
+  ahead of Rakudo, and took the common shapes that missed a loop kernel): where
+  Raku++ is still behind (`Complex`), sorting Nums, C++ prototypes of the
+  fixes, and whether big integers should become binary.
 
 - **[plans/TYPES-PLAN.md](plans/TYPES-PLAN.md)** — `--types` and
   `RAKUPP_TYPES` (planned 2026-09-29): a contract that a variable keeps the

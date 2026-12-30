@@ -6,6 +6,7 @@ The benchmarks of
 | file | what it times |
 |---|---|
 | `kernels.raku` | one kernel a process, each with a checksum of its answer |
+| `shapes.raku` | one numeric loop or list in each shape a program may write it |
 | `run.raku` | the kernels on several engines, taking turns, answers compared |
 | `bigint-and-lists.raku` | division, multiplication and gcd by size; bases; list forms |
 | `scalars.raku` | Complex, `rand` and small `is-prime` in loops |
@@ -14,6 +15,10 @@ The benchmarks of
 
 ```bash
 rakupp tools/bench/numeric/run.raku rakupp rakudo
+```
+
+```bash
+rakupp tools/bench/numeric/run.raku --script=shapes.raku rakupp rakudo
 ```
 
 A column can be named, and an engine can have options:

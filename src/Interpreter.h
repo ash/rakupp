@@ -87,6 +87,17 @@ std::string elemTypeOfSpec(const std::string& ofType);
 std::string containerNameOf(const Expr* e, char sigil);
 
 double randDouble(); // uniform random in [0,1)
+// The thread's generator (erand48's 48 bits) for a loop kernel to draw from on
+// its own: `next()` is what randDouble() would have answered
+struct RandState {
+    uint64_t x = 0;
+    double next() {
+        x = (x * 0x5DEECE66DULL + 0xB) & ((1ULL << 48) - 1);
+        return (double)x * (1.0 / 281474976710656.0);
+    }
+};
+RandState randTake();   // (seeds it first, as randDouble does)
+void randGive(const RandState& s);
 // Bareword value constants (pi/e/i/tau/now/time/rand) — true when `n` is one,
 // with the freshly computed value in `out`. Shared by the interpreter's
 // NameTerm eval and the codegen's rtNameTerm so the two cannot drift.
@@ -4421,6 +4432,7 @@ public:
     bool routineFromElsewhere(const Value& code);                         // an imported routine, not ours
     Value evalAttrDefaultIn(const Expr* dflt, ClassInfo* cls);             // `is default(T)` with role params bound
     bool intRangeReduce(const std::string& op, const Value& v, Value& out);   // `[+] 1..10**12` by its ends
+    bool numericReduce(const std::string& op, const Value& v, Value& out);    // `[+] @nums` as `.sum` folds them (CoreLanes.cpp)
     bool longRangeReduce(const std::string& op, const Value& v, Value& out);  // `[+] 1..10**30`: by its ends, or refused
     bool typeObjectUserAccepts(const Value& l, const Value& r, Value& out);   // `42 ~~ C` with a user ACCEPTS                          // `has T $.x = Nil`
     // does a bare type-like name resolve to a type, package, constant or term
@@ -7860,6 +7872,14 @@ struct RtWordUndo {
         if (whole) return;
         log.emplace_back(w, *w);
         if (log.size() * 16 <= cap) return;
+        if (arrs.size() > 8) {   // (a shaped array's rows, a loop kernel's: taken back, copied and done again, as a search of them all for each entry would not end)
+            for (auto it = log.rbegin(); it != log.rend(); ++it) std::swap(*it->first, it->second);
+            for (auto& a : arrs) a.saved.assign(a.p, a.p + a.n);
+            for (auto& e : log) *e.first = e.second;
+            log.clear();
+            whole = true;
+            return;
+        }
         for (auto& a : arrs) a.saved.assign(a.p, a.p + a.n);
         for (auto it = log.rbegin(); it != log.rend(); ++it)
             for (auto& a : arrs) if (it->first >= a.p && it->first < a.p + a.n) a.saved[it->first - a.p] = it->second;

@@ -241,7 +241,10 @@ variables holding a plain Int, Num, Str or Bool is offered to `tryLoopKernel`
 values: copies of those variables, written back when the whole loop is done.
 A kernel that meets anything it cannot answer exactly, such as a result that
 needs a BigInt or a variable whose type changed, bails, and the loop runs the
-ordinary way from the start, through `runLoopBody`. Kernels are on by default;
+ordinary way from the start, through `runLoopBody`. Arrays and hashes are used
+in place instead, with a log of what was overwritten, and a bail puts it all
+back. The random numbers a kernel drew are given back too, so the second run
+draws the same ones. Kernels are on by default;
 `RAKUPP_NO_KERNELS=1` turns them off. They are not the tier-up of Chapter 44,
 which emits machine code and is off by default.
 

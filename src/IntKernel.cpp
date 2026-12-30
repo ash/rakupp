@@ -125,6 +125,8 @@ enum class KOp : uint8_t {
     NAddTo, NSubTo, NMulTo, NDivTo,
     NPreInc, NPreDec, NPostInc, NPostDec,
     NOfInt,   // an Int as a Num, as the generic path converts one
+    NRand,    // the term `rand`, or `a.rand` (KConts::rnd)
+    NWhole,   // a Num's `.Int`/`.truncate`, `.floor`, `.ceiling`, `.round` (`lit`), past int64 a bail
     NTruth,   // a Num as a condition: true when not zero
     NSqrt, NAbs,   // `.sqrt`, `.abs` of a Num (a negative's square root bails)
     SNum,     // a Num's text
@@ -149,14 +151,18 @@ enum class KOp : uint8_t {
     // first, so a bail can put the container back (KRun::undo).
     CGet, SCGet,          // @a[i] / %h{k} as an Int / a Str (`slot`: a string temporary)
     GGet,                 // @g[a][b] as an Int: row a of grid `lit`, its element b
-    CBGet, GBGet,         // the same two reads of a container of Bools, as 0 or 1 (read only)
-    PNGet, PNSet,         // @a[i] of a packed Num array, its word; … = b (plainPackedWords)
+    CBGet, GBGet,         // the same two reads of a container of Bools, as 0 or 1
+    CNGet, GNGet,         // …and of a container of Nums, boxed or words (plainPackedWords), as a Num's bits
     CElems,               // @a.elems / %h.elems
     CSet, SCSet,          // … = b
     CAddTo, CSubTo, CMulTo, CSApp,
     CPreInc, CPreDec, CPostInc, CPostDec,
     CPush, SCPush,        // @a.push(a)
     CPop, SCPop,          // @a.pop as an Int / a Str (`slot`: a string temporary)
+    CNSet, CNAddTo, CNSubTo, CNMulTo, CNDivTo,   // the stores, steps, push and pop of a container of Nums
+    CNPreInc, CNPreDec, CNPostInc, CNPostDec, CNPush, CNPop,
+    CBSet, CBPush, CBPop, // …and of one of Bools
+    MGet, MSet, MAddTo, MSubTo, MMulTo, MDivTo,   // @m[a;b] of a `my num @m[R;C]`, and its stores of c (shapedNums)
     Bail, SBail,          // give up: a multi call no candidate takes (the walk says so)
     OMake,                // object slot `slot` = a new object of mk's class, from the frame (OBJECT-KERNEL-PLAN 5b)
     OCopy,                // object slot `slot` = object slot `lit`
@@ -165,6 +171,8 @@ enum class KOp : uint8_t {
 // KNode::nargs on a container node
 constexpr uint8_t kCHash = 1;     // %h, not @a
 constexpr uint8_t kCStrKey = 2;   // the key is a Str node (an Int key is its decimal text)
+constexpr uint8_t kCNotNum = 4;   // `op=` on a Num whose right side was written as an Int or a Rat: a hole takes that, not a Num
+constexpr uint8_t kGWrote = 1;    // on a grid read: the loop also stores into a container, which may be one of the rows
 
 struct IKernel;
 struct KNode;
@@ -244,6 +252,8 @@ enum class KT { Int, Bool, Str, Void, Num, Exact };
 // (obj: an object held as slots, LoopCx::vobjs; src: an `@` or `%` parameter,
 // the container of that name in srcScope — null: the loop's own scope)
 struct LSym { std::string name; KT t; int slot; bool ro; int obj = -1; std::string src{}; Env* srcScope = nullptr; };
+// (a `my Int $x` or `my num $x` of the loop's is a slot like any other: no
+// assignment a kernel makes changes the type of what a slot holds)
 // An object the loop makes and never lets out (objNew): no ObjectData, only
 // its attributes, each a slot of the frame with the type of what it was given
 // (Void: never given, which reads as Any and so is not read here).
@@ -306,7 +316,7 @@ struct BodyCall { Env* scope; std::string key; Callable* c; };
 // A container of the program the loop reads or writes in place: `@a` or `%h`,
 // and the kind of element it holds (Int or Str, from its contents or from the
 // first value the loop stores; Void while neither has said).
-struct LCont { std::string name; bool hash; KT elem; bool written; bool packed = false; bool pushed = false; bool objs = false; bool grid = false; int oobj = -1; std::string attr{}; Env* scope = nullptr; unsigned stores = 0; bool alone = false; };   // (stores: written to so far, as compiled; alone: written where the order of a read and the write is told by the container's index here, so no two may be one container)   // (oobj, attr: the `@!attr` / `%!attr` of an object of the program, only read)   // (grid: an Array of Arrays of Ints, read as `@g[i][j]` only)   // (objs: holds or is pushed objects; no element of it is read)   // (packed: a Num array's words; pushed: `.push`ed onto)
+struct LCont { std::string name; bool hash; KT elem; bool written; bool native = false; bool pushed = false; bool objs = false; bool grid = false; bool shaped = false; int oobj = -1; std::string attr{}; Env* scope = nullptr; unsigned stores = 0; bool alone = false; };   // (stores: written to so far, as compiled; alone: written where the order of a read and the write is told by the container's index here, so no two may be one container)   // (oobj, attr: the `@!attr` / `%!attr` of an object of the program, only read)   // (grid: an Array of Arrays of Ints, read as `@g[i][j]` only; shaped: a `my num @m[R;C]`, `@m[i;j]`)   // (objs: holds or is pushed objects; no element of it is read)   // (native: a `my num @a`, which no push or pop of a kernel takes; pushed: `.push`ed onto)
 struct LoopCx {
     Env* env = nullptr;                      // where the loop's free names resolve (this entry)
     // other threads are live (PARALLEL-SCALING-PLAN P5): a variable another
@@ -317,6 +327,8 @@ struct LoopCx {
     std::vector<std::vector<LSym>> scopes;   // the kernel's own: loop variables and `my`s
     std::vector<LOuter> outer;               // variables of the program, copied in and out
     std::vector<LCont> conts;                // containers of the program, used in place
+    unsigned draws = 0;                      // the `rand`s compiled so far
+    std::vector<KNode*> gridReads;           // every `@g[i][j]` compiled (kGWrote is set once the loop is known whole)
     std::vector<LAlias> aliases;
     std::vector<BodyCall> bodyCalls;
     // per body in `bodies`: nobody takes its value, nor any enclosing one's, so
@@ -581,6 +593,7 @@ struct Compiler {
     int cont(std::string name, bool hash, std::string& why, bool grid = false);
     KNode* contRef(IKernel& k, const Callable* c, Index* ix, KOp op, KT& elem);
     KNode* gridRef(IKernel& k, const Callable* c, Index* ix, KT& t);
+    KNode* shapedRef(IKernel& k, const Callable* c, Index* ix, KOp op);
     // An Int or a Str as a string (an Int's text is what `~` and interpolation
     // make of it); null for anything else.
     KNode* asStr(IKernel& k, KNode* n, KT t) {
@@ -837,11 +850,11 @@ inline bool plainContainer(const Value& v, bool hash, bool rowRead = false) {
     return true;
 }
 // …or a packed Num array (a self-packed one, JSC-VALUES-2026-11-07, or a
-// `my num @a`), whose words a kernel reads and stores in place as Nums
-// (PNGet, PNSet): nothing in a kernel can unpack, grow or replace it. An
-// untyped Array that packed itself as Ints is an Int container like a plain
-// Array of Ints, and the same kernel takes either: CGet, CSet and the op= and
-// step nodes look, on each access, whether the container is words (it may
+// `my num @a`), whose words a kernel reads and stores in place as Nums:
+// nothing in a kernel can unpack, grow or replace it. An untyped Array that
+// packed itself is a container of its Ints or Nums like a plain Array of
+// them, and the same kernel takes either: CGet, CNGet, the stores and the op=
+// and step nodes look, on each access, whether the container is words (it may
 // pack, or unpack, between two entries of one compiled loop). A `my int @a`
 // is no such container: its stores wrap, and a kernel's Ints do not.
 inline bool plainPackedWords(const Value& v, bool isNum) {
@@ -849,6 +862,20 @@ inline bool plainPackedWords(const Value& v, bool isNum) {
            (isNum || v.packed()->selfPacked) && !v.isList && !v.itemized && !v.objKeyed &&
            v.hashKind.empty() && v.s.empty() && v.enumName().empty() && v.enumType().empty() && !v.elemDefault() &&
            !v.shape();
+}
+// …or a `my num @m[R;C]`, every row of which is still its words: `@m[i;j]` is
+// then the word i*C + j would name in one block, and a store of a Num is a
+// store of its bits, as shapedLeafRow's lanes do it
+inline bool shapedNums(const Value& v) {
+    if (v.t != VT::Array || v.pk_ != PK::List || !v.arr() || v.isList || v.itemized || v.objKeyed || v.readonly || !v.hashKind.empty() ||
+        !v.s.empty() || !v.enumName().empty() || !v.enumType().empty() || v.elemDefault() || v.ext() || v.holdsContainers() ||
+        !v.shape() || v.shape()->size() != 2 || (*v.shape())[0] != (long long)v.arr()->size() || v.arr()->empty())
+        return false;
+    for (const Value& r : *v.arr())
+        if (r.t != VT::Array || !r.packedLive() || !r.packed()->isNum || r.packed()->selfPacked || r.readonly || r.elemDefault() ||
+            (long long)r.packed()->w.size() != (*v.shape())[1])
+            return false;
+    return true;
 }
 // …and an element a container store may simply replace: a plain Int or Str,
 // or the Any of a hole
@@ -907,6 +934,12 @@ bool sideEffect(const Expr* e, const std::string* name = nullptr) {
             return false;
         default: return false;
     }
+}
+
+// The slot a variable declared with a core type has, Void for any other type.
+KT declaredKind(const std::string& type) {
+    return type == "Int" || type == "int" || type == "int64" ? KT::Int : type == "Num" || type == "num" || type == "num64" ? KT::Num
+         : type == "Str" ? KT::Str : type == "Bool" ? KT::Bool : KT::Void;
 }
 
 // `f($i, $i++)`, `$i * $i++`: an operand that is a variable is read once those
@@ -2237,8 +2270,8 @@ int Compiler::objCont(const std::string& name, const std::string& attr, bool has
 }
 int Compiler::contOf(const std::string& name, Value& cv, bool hash, std::string& why) {
     cv.packedSettle();   // (an Array that packed itself and unpacked since is a plain one again)
-    if (!hash && plainPackedWords(cv, true)) {   // its words, Nums (PNGet, PNSet)
-        L->conts.push_back({name, false, KT::Num, false, true});
+    if (!hash && plainPackedWords(cv, true)) {   // its words, Nums
+        L->conts.push_back({name, false, KT::Num, false, !cv.packed()->selfPacked});
         return (int)L->conts.size() - 1;
     }
     if (!hash && plainPackedWords(cv, false)) {   // Int words: an Int container
@@ -2254,9 +2287,10 @@ int Compiler::contOf(const std::string& name, Value& cv, bool hash, std::string&
     if (first) {
         if (plainIntValue(*first)) elem = KT::Int;
         else if (plainStrValue(*first)) elem = KT::Str;
-        else if (plainBoolValue(*first)) elem = KT::Bool;   // (read only: every store refuses)
+        else if (plainNumValue(*first)) elem = KT::Num;
+        else if (plainBoolValue(*first)) elem = KT::Bool;
         else if (!hash && first->t == VT::Object) objs = true;   // (pushed onto; an element read refuses)
-        else { why = "container " + name + " holds neither a plain Int nor a plain Str"; return -1; }
+        else { why = "container " + name + " holds neither a plain Int, Num or Bool nor a plain Str"; return -1; }
     }
     L->conts.push_back({name, hash, elem, false});
     L->conts.back().objs = objs;
@@ -2264,27 +2298,32 @@ int Compiler::contOf(const std::string& name, Value& cv, bool hash, std::string&
 }
 
 // The program's `@g` read as a grid, `@g[i][j]`: a plain Array whose first
-// element is a row — a plain Array, or one that packed itself into Int words —
-// whose first element is a plain Int. Every read checks its own row and
+// element is a row — a plain Array, or one that is Int or Num words — whose
+// first element is a plain Int, Num or Bool. Every read checks its own row and
 // element again (GGet), as CGet checks an element, so a ragged or mixed grid
 // only bails where it is. A container is a grid or a list in one loop, not
 // both.
 int Compiler::gridOf(const std::string& name, Value& cv, std::string& why) {
     cv.packedSettle();
+    if (cv.shape() && shapedNums(cv)) {
+        L->conts.push_back({name, false, KT::Num, false, true});
+        L->conts.back().grid = L->conts.back().shaped = true;
+        return (int)L->conts.size() - 1;
+    }
     if (cv.pk_ == PK::Packed || !plainContainer(cv, false)) {
         why = "container " + name + " of a kind a plain store would not honour";
         return -1;
     }
     const Value* row = cv.arr()->empty() ? nullptr : (*cv.arr())[0].deref();
     if (!row || row->t != VT::Array) { why = "container " + name + " holds neither a plain Int nor a plain Str yet"; return -1; }
-    const bool words = plainPackedWords(*row, false);
-    const Value* first = !words && plainContainer(*row, false, true) && !row->arr()->empty() ? &(*row->arr())[0] : nullptr;
-    const bool bools = first && plainBoolValue(*first);
-    if (!words && !bools && !(first && plainIntValue(*first))) {
-        why = "container " + name + " holds neither a plain Int nor a plain Str (rows of Ints)";
+    const bool words = plainPackedWords(*row, false), nwords = !words && plainPackedWords(*row, true);
+    const Value* first = !words && !nwords && plainContainer(*row, false, true) && !row->arr()->empty() ? &(*row->arr())[0] : nullptr;
+    const bool bools = first && plainBoolValue(*first), nums = nwords || (first && plainNumValue(*first));
+    if (!words && !bools && !nums && !(first && plainIntValue(*first))) {
+        why = "container " + name + " holds neither a plain Int nor a plain Str (rows of Ints, Nums or Bools)";
         return -1;
     }
-    L->conts.push_back({name, false, bools ? KT::Bool : KT::Int, false});
+    L->conts.push_back({name, false, bools ? KT::Bool : nums ? KT::Num : KT::Int, false});
     L->conts.back().grid = true;
     return (int)L->conts.size() - 1;
 }
@@ -2310,9 +2349,38 @@ KNode* Compiler::gridRef(IKernel& k, const Callable* c, Index* ix, KT& t) {
     KNode* cj = expr(k, c, ix->index.get(), false, ct);
     if (!cj) return nullptr;
     if (rt != KT::Int || ct != KT::Int) return refuse("a grid subscript that is not an Int");
-    const bool bools = L->conts[ci].elem == KT::Bool;
-    KNode* n = k.node(bools ? KOp::GBGet : KOp::GGet); n->lit = ci; n->a = ri; n->b = cj;
-    t = bools ? KT::Bool : KT::Int;
+    if (L->conts[ci].shaped) return refuse("a row of a shaped array");
+    t = L->conts[ci].elem;
+    KNode* n = k.node(t == KT::Bool ? KOp::GBGet : t == KT::Num ? KOp::GNGet : KOp::GGet);
+    n->lit = ci; n->a = ri; n->b = cj;
+    L->gridReads.push_back(n);
+    return n;
+}
+
+// `@m[ROW; COL]` of a `my num @m[R;C]`, both Ints with no side effect
+KNode* Compiler::shapedRef(IKernel& k, const Callable* c, Index* ix, KOp op) {
+    if (!L || L->sub) return refuse("a container in a sub");
+    if (ix->isHash || !ix->multiDim || ix->zen || ix->semicolonSub || !ix->adverb.empty() || !ix->index || !ix->base ||
+        ix->base->kind != NK::VarExpr || ix->index->kind != NK::ListExpr)
+        return refuse("a subscript of this form");
+    auto* bv = static_cast<VarExpr*>(ix->base.get());
+    const auto& dims = static_cast<ListExpr*>(ix->index.get())->items;
+    if (bv->declare || bv->name.empty() || bv->name[0] != '@' || !bv->attrBare.empty() || dims.size() != 2) return refuse("a subscript of this form");
+    std::string why;
+    const int ci = cont(bv->name, false, why, true);
+    if (ci < 0) return refuse(why);
+    if (!L->conts[ci].shaped) return refuse("a subscript with a semicolon of an array that is no `my num @m[R;C]`");
+    KNode* n = k.node(op); n->lit = ci;
+    for (int d = 0; d < 2; d++) {
+        if (sideEffect(dims[d].get())) return refuse("a subscript with a side effect");
+        if (objCallIn(dims[d].get())) return refuse("a grid subscript that calls a method");
+        KT kt;
+        KNode* x = expr(k, c, dims[d].get(), false, kt);
+        if (!x) return nullptr;
+        if (kt != KT::Int) return refuse("a grid subscript that is not an Int");
+        (d ? n->b : n->a) = x;
+    }
+    if (op == KOp::MGet) readCont(ci);
     return n;
 }
 
@@ -2374,6 +2442,14 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             // kernel for every later one. Its slot must hold the value itself,
             // not a container another name shares.
             auto* nt = static_cast<NameTerm*>(e);
+            if (nt->name == "rand" && L && !L->sub && nt->ofType.empty() && !nt->defConstraint) {
+                Env* const from = L->bodies.empty() ? L->env : bodyEnv();
+                Env* owner = nullptr;
+                if (!from || from->findRaw("rand", &owner) || from->findRaw("&rand", &owner)) return refuse("a `rand` of the program's own");
+                t = KT::Num;
+                L->draws++;
+                return k.node(KOp::NRand);
+            }
             if (!constants) {   // a verdict for now, not for the body (resolveFailed; the loop's retry)
                 resolveFailed = true;
                 return refuse("the term " + nt->name + " while other threads are live");
@@ -2550,6 +2626,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             // anything but the kind the loop was compiled for bails
             if (!L) return nullptr;
             if (auto* gx = static_cast<Index*>(e); gx->base && gx->base->kind == NK::Index) return gridRef(k, c, gx, t);
+                else if (gx->multiDim) { t = KT::Num; return shapedRef(k, c, gx, KOp::MGet); }
             KT et;
             KNode* n = contRef(k, c, static_cast<Index*>(e), KOp::CGet, et);
             if (!n) return nullptr;
@@ -2557,7 +2634,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 return refuse("container " + L->conts[n->lit].name + " holds neither a plain Int nor a plain Str yet");
             if (et == KT::Str) { n->op = KOp::SCGet; n->slot = L->nstr++; }
             if (et == KT::Bool) n->op = KOp::CBGet;
-            if (L->conts[n->lit].packed) n->op = KOp::PNGet;
+            if (et == KT::Num) n->op = KOp::CNGet;
             t = et;
             return n;
         }
@@ -2572,13 +2649,16 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 KNode* n = contRef(k, c, static_cast<Index*>(u->operand.get()), KOp::CPreInc, et);
                 if (!n) return nullptr;
                 LCont& ct = L->conts[n->lit];
-                if (et == KT::Str || et == KT::Bool || ct.packed) return refuse("++/-- on a Str, a Bool or a packed element");
-                ct.elem = KT::Int; wroteCont(ct);
-                n->op = u->postfix ? (u->op == "++" ? KOp::CPostInc : KOp::CPostDec)
-                                   : (u->op == "++" ? KOp::CPreInc : KOp::CPreDec);
+                if (et == KT::Str || et == KT::Bool) return refuse("++/-- on a Str or a Bool element");
+                const bool num = et == KT::Num;
+                if (!num) ct.elem = KT::Int;
+                wroteCont(ct);
+                n->op = u->postfix ? (u->op == "++" ? (num ? KOp::CNPostInc : KOp::CPostInc) : num ? KOp::CNPostDec : KOp::CPostDec)
+                                   : (u->op == "++" ? (num ? KOp::CNPreInc : KOp::CPreInc) : num ? KOp::CNPreDec : KOp::CPreDec);
+                if (num) n->nargs |= kCNotNum;
                 if (!u->postfix) prefix = true;
                 L->usesInc = true;
-                t = KT::Int;
+                t = ct.elem;
                 return n;
             }
             if (u->op == "++" || u->op == "--") {
@@ -2641,9 +2721,31 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (!L) return nullptr;
             auto* a = static_cast<Assign*>(e);
             if (!a->userOp && !a->containerSigil && a->target && a->target->kind == NK::Index) {
+                if (static_cast<Index*>(a->target.get())->multiDim) {   // `@m[i;j] = NUM` and `op=`
+                    const KOp op = a->op == "=" ? KOp::MSet : a->op == "+=" ? KOp::MAddTo : a->op == "-=" ? KOp::MSubTo
+                                 : a->op == "*=" ? KOp::MMulTo : a->op == "/=" ? KOp::MDivTo : KOp::MGet;
+                    if (op == KOp::MGet) return refuse("element assignment " + a->op + " on a shaped array");
+                    const unsigned d0 = L->draws;
+                    KNode* n = shapedRef(k, c, static_cast<Index*>(a->target.get()), op);
+                    if (!n) return nullptr;
+                    const unsigned d1 = L->draws, stores = L->conts[(size_t)n->lit].stores;
+                    KT vt;
+                    KNode* v = expr(k, c, a->value.get(), false, vt);
+                    if (!v) return nullptr;
+                    if (stores != L->conts[(size_t)n->lit].stores) return refuse("an element store whose value stores into the same container");
+                    if (d1 != d0 && L->draws != d1) return refuse("a `rand` in both a subscript and what is stored there");
+                    if (vt != KT::Num && (op == KOp::MSet || !(vt == KT::Int || ratLitBesideNum(v, vt, KT::Num)))) return refuse("a store into a shaped array of this type");
+                    if (op != KOp::MSet) noteOp(a->written().substr(0, a->written().size() - 1));   // `×=` notes `×`
+                    wroteCont(L->conts[(size_t)n->lit]);
+                    n->c = asNum(k, v, vt);
+                    t = KT::Num;
+                    return n;
+                }
                 // an element store, in place (logged first: see contSlot)
                 KT et, vt;
+                const unsigned d0 = L->draws;
                 KNode* n = contRef(k, c, static_cast<Index*>(a->target.get()), KOp::CSet, et);
+                const unsigned d1 = L->draws;
                 const unsigned stores = n ? L->conts[(size_t)n->lit].stores : 0;
                 if (!n) return nullptr;
                 const int ci = (int)n->lit;
@@ -2652,27 +2754,32 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 // (the walk works out the subscript, the element and the value in an order of its own)
                 if (stores != L->conts[ci].stores) return refuse("an element store whose value stores into the same container");
                 LCont& ct = L->conts[ci];
-                if (ct.elem == KT::Bool) return refuse("a store into a container of Bools");
                 KOp op;
-                if (ct.packed) {   // a packed Num array takes a Num as its word, and nothing else
-                    if (a->op != "=" || vt != KT::Num) return refuse("a store into a packed array of this form");
-                    wroteCont(ct);
-                    n->op = KOp::PNSet; n->b = v;
-                    t = KT::Num;
-                    return n;
-                }
                 if (a->op == "=") {
-                    if (vt != KT::Int && vt != KT::Str) return refuse("an element store of this type");
+                    if (vt != KT::Int && vt != KT::Str && vt != KT::Num && vt != KT::Bool) return refuse("an element store of this type");
                     if (ct.objs || (ct.elem != KT::Void && ct.elem != vt)) return refuse("a store that would change a container's element type");
                     ct.elem = vt;
-                    op = vt == KT::Str ? KOp::SCSet : KOp::CSet;
+                    op = vt == KT::Str ? KOp::SCSet : vt == KT::Num ? KOp::CNSet : vt == KT::Bool ? KOp::CBSet : KOp::CSet;
                 }
-                else if ((a->op == "+=" || a->op == "-=" || a->op == "*=") && vt == KT::Int && ct.elem != KT::Str) {
+                else if (ct.elem == KT::Bool) return refuse("element assignment " + a->op + " on a Bool");
+                // a Num takes a Num, or an Int or a Rat literal read as one; an
+                // element nothing has said the type of is a Num by a Num alone
+                else if ((a->op == "+=" || a->op == "-=" || a->op == "*=" || a->op == "/=") && !ct.objs &&
+                         ((ct.elem == KT::Num && (vt == KT::Num || vt == KT::Int || ratLitBesideNum(v, vt, KT::Num))) ||
+                          (ct.elem == KT::Void && vt == KT::Num))) {
+                    ct.elem = KT::Num;
+                    op = a->op[0] == '+' ? KOp::CNAddTo : a->op[0] == '-' ? KOp::CNSubTo
+                       : a->op[0] == '*' ? KOp::CNMulTo : KOp::CNDivTo;
+                    if (vt != KT::Num) n->nargs |= kCNotNum;
+                    v = asNum(k, v, vt);
+                    noteOp(a->written().substr(0, a->written().size() - 1));   // `×=` notes `×`
+                }
+                else if ((a->op == "+=" || a->op == "-=" || a->op == "*=") && vt == KT::Int && ct.elem != KT::Str && ct.elem != KT::Num) {
                     ct.elem = KT::Int;
                     op = a->op[0] == '+' ? KOp::CAddTo : a->op[0] == '-' ? KOp::CSubTo : KOp::CMulTo;
                     noteOp(a->written().substr(0, a->written().size() - 1));   // `×=` notes `×`
                 }
-                else if (a->op == "~=" && (vt == KT::Str || vt == KT::Int) && ct.elem != KT::Int) {
+                else if (a->op == "~=" && (vt == KT::Str || vt == KT::Int) && ct.elem != KT::Int && ct.elem != KT::Num) {
                     ct.elem = KT::Str;
                     v = asStr(k, v, vt);
                     op = KOp::CSApp;
@@ -2681,7 +2788,17 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 else return refuse("element assignment " + a->op + " on these types");
                 wroteCont(ct);
                 n->op = op; n->b = v;
-                t = ct.elem == KT::Str ? KT::Void : KT::Int;
+                t = ct.elem == KT::Str ? KT::Void : ct.elem;
+                if (d1 != d0 && L->draws != d1) {   // `@a[6.rand.Int] = rand`: the subscript draws first, so it is worked out first
+                    // (the walk stores `@a[6.rand.Int + 1] = rand` value first)
+                    const NK sk = static_cast<Index*>(a->target.get())->index->kind;
+                    if (a->op == "=" && sk != NK::MethodCall && sk != NK::Call) return refuse("a `rand` in both a subscript and what is stored there");
+                    const KT kt = n->nargs & kCStrKey ? KT::Str : KT::Int;
+                    int slot;
+                    std::vector<KNode*> seq{keep(k, n->a, kt, slot)};
+                    n->a = slotRead(k, kt, slot);
+                    return seqVal(k, seq, n, t);
+                }
                 return n;
             }
             if (!a->userOp && !a->containerSigil && a->target && a->target->kind == NK::MethodCall && !L->sub) {
@@ -2713,7 +2830,11 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 // Anything beyond a bare `my $x` changes what an assignment
                 // means (a type check, a coercion, a container trait, `our` /
                 // `state` storage).
-                if (a->op != "=" || L->inModifier || tv->d().declScope != "my" || !tv->d().declType.empty() ||
+                // A core type its value has already is no more than that:
+                // `my Num $x`, `my Int $n`, and the full-width `num` and `int`.
+                const std::string& dty = tv->d().declType;
+                const KT want = dty.empty() ? KT::Void : declaredKind(dty);
+                if (a->op != "=" || L->inModifier || tv->d().declScope != "my" || (!dty.empty() && want == KT::Void) ||
                     !tv->d().declCoerce.empty() || tv->d().declDefault || tv->d().declDynamic || tv->d().declExport ||
                     !tv->d().containerIs.empty() || tv->d().declShape || tv->d().declTypeExpr || tv->d().declSmiley ||
                     tv->d().declWhereExpr || tv->d().declHasWhere || !tv->d().declStubType.empty() || tv->pkgSymbol ||
@@ -2753,6 +2874,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 KNode* v = expr(k, c, a->value.get(), false, vt);
                 if (!v) return nullptr;
                 if (vt == KT::Void) return refuse("a declaration of an expression with no value");
+                if (want != KT::Void && (vt != want || L->promoted(tv->name))) return refuse("a value not of its variable's declared type");
                 for (auto& s : L->scopes.back()) if (s.name == tv->name) return refuse("a redeclaration");
                 if (vt == KT::Int && L->promoted(tv->name)) { v = asExact(k, v, vt); vt = KT::Exact; }
                 const int slot = vt == KT::Str ? L->nstr++ : vt == KT::Exact ? exactSlot() : L->nint++;
@@ -2946,7 +3068,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                             const int bx = objBox(k, m->args[0].get(), o, -1, seq);
                             if (bx < 0) return nullptr;
                             LCont& oc = L->conts[ci];
-                            if (oc.packed || oc.elem != KT::Void) return refuse(".push of an object onto a container of Ints or Strs");
+                            if (oc.elem != KT::Void) return refuse(".push of an object onto a container of Ints or Strs");
                             oc.objs = oc.written = oc.pushed = true;
                             KNode* pn = k.node(KOp::OPush); pn->lit = ci; pn->slot = bx;
                             seq.push_back(pn);
@@ -2958,22 +3080,23 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                         if (!v) return nullptr;
                         LCont& ct = L->conts[ci];
                         if (ct.objs) return refuse(".push of an Int or a Str onto a container of objects");
-                        if (ct.elem == KT::Bool) return refuse(".push onto a container of Bools");
-                        if (ct.packed) return refuse(".push onto a packed Num array");
-                        if (vt != KT::Int && vt != KT::Str) return refuse(".push of this type");
+                        if (ct.native) return refuse(".push onto a native array");
+                        if (vt != KT::Int && vt != KT::Str && vt != KT::Num && vt != KT::Bool) return refuse(".push of this type");
                         if (ct.elem != KT::Void && ct.elem != vt) return refuse("a push that would change a container's element type");
                         ct.elem = vt; wroteCont(ct); ct.pushed = true;
-                        KNode* n = k.node(vt == KT::Str ? KOp::SCPush : KOp::CPush); n->lit = ci; n->a = v;
+                        KNode* n = k.node(vt == KT::Str ? KOp::SCPush : vt == KT::Num ? KOp::CNPush : vt == KT::Bool ? KOp::CBPush : KOp::CPush);
+                        n->lit = ci; n->a = v;
                         t = KT::Void;
                         return n;
                     }
                     if (mn == "pop" && !hash && !na) {
                         LCont& ct = L->conts[ci];
                         if (ct.elem == KT::Void && !ct.objs) return refuse("container " + ct.name + " holds neither a plain Int nor a plain Str yet");
-                        if (ct.packed || (ct.elem != KT::Int && ct.elem != KT::Str)) return refuse(".pop of a container of this kind");
+                        if (ct.native || ct.elem == KT::Void || ct.objs) return refuse(".pop of a container of this kind");
                         wroteCont(ct); ct.pushed = ct.alone = true;   // (it takes the Array as a list, as a push does)
                         t = ct.elem;
-                        KNode* n = k.node(t == KT::Str ? KOp::SCPop : KOp::CPop); n->lit = ci;
+                        KNode* n = k.node(t == KT::Str ? KOp::SCPop : t == KT::Num ? KOp::CNPop : t == KT::Bool ? KOp::CBPop : KOp::CPop);
+                        n->lit = ci;
                         if (t == KT::Str) n->slot = L->nstr++;
                         return n;
                     }
@@ -3007,6 +3130,15 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 n = asNum(k, inv, it); t = KT::Num;
             }
             else if (mn == "Int" && !na && it == KT::Int) { n = inv; t = KT::Int; }
+            else if (!na && it == KT::Num && (mn == "Int" || mn == "floor" || mn == "ceiling" || mn == "round" || mn == "truncate")) {
+                n = k.node(KOp::NWhole); n->a = inv; t = KT::Int;
+                n->lit = mn == "floor" ? 'f' : mn == "ceiling" ? 'c' : mn == "round" ? 'r' : 't';
+            }
+            else if (!na && it == KT::Int && (mn == "floor" || mn == "ceiling" || mn == "round" || mn == "truncate")) { n = inv; t = KT::Int; }
+            else if (mn == "rand" && !na && (it == KT::Num || it == KT::Int)) {
+                n = k.node(KOp::NRand); n->a = asNum(k, inv, it); t = KT::Num;
+                L->draws++;
+            }
             else if ((mn == "numerator" || mn == "denominator") && !na && (it == KT::Exact || it == KT::Int)) {
                 n = k.node(mn == "numerator" ? KOp::XNumer : KOp::XDenom); n->a = asExact(k, inv, it); t = KT::Int;
             }
@@ -4056,6 +4188,7 @@ struct KRun {
 // the loop (a copy with its log taken back on the copy) and logs no more.
 struct KConts {
     Value* const* conts = nullptr;
+    const LCont* info = nullptr;  // …as they were compiled
     size_t n = 0;
     std::vector<CUndo> undo;
     size_t check = 1024;          // the log length at which compacting is next considered
@@ -4066,6 +4199,22 @@ struct KConts {
     // a kernel (an inner loop, entered once per outer iteration) allocates
     // nothing for them
     static constexpr size_t kInline = 8;
+    // The thread's generator, taken at the loop's first `rand` and given back
+    // when the loop has run to its end: a bail leaves the thread's own where
+    // it was, and the ordinary loop draws the same numbers from there.
+    RandState rnd;
+    bool drew = false;
+    // Per container, the words of a packed array, found once at entry: nothing
+    // in a kernel moves, grows or unpacks one. A boxed container has none, so
+    // the one test an access makes, its index against `n`, sends it to the
+    // boxed road, and an index out of range too.
+    struct Words { int64_t* p = nullptr; size_t n = 0; };
+    // (of a `my num @m[R;C]`: its R rows of C words, `n` being R)
+    struct Shaped { std::unique_ptr<int64_t*[]> rows; size_t cols = 0; };
+    std::unique_ptr<Shaped[]> shaped;
+    Words* kw = nullptr;
+    Words kwIn[kInline];
+    std::unique_ptr<Words[]> kwHeap;
     uint8_t loggedIn[kInline] = {};
     std::unique_ptr<ValueList> savedListIn[kInline];
     std::unique_ptr<ValueHash> savedHashIn[kInline];
@@ -4073,13 +4222,21 @@ struct KConts {
     std::unique_ptr<std::unique_ptr<ValueList>[]> savedListHeap;
     std::unique_ptr<std::unique_ptr<ValueHash>[]> savedHashHeap;
     void size(size_t nc) {
-        if (nc <= kInline) { logged = loggedIn; savedList = savedListIn; savedHash = savedHashIn; return; }
+        if (nc <= kInline) { logged = loggedIn; savedList = savedListIn; savedHash = savedHashIn; kw = kwIn; return; }
+        kwHeap.reset(new Words[nc]);
+        kw = kwHeap.get();
         loggedHeap.reset(new uint8_t[nc]());
         savedListHeap.reset(new std::unique_ptr<ValueList>[nc]);
         savedHashHeap.reset(new std::unique_ptr<ValueHash>[nc]);
         logged = loggedHeap.get(); savedList = savedListHeap.get(); savedHash = savedHashHeap.get();
     }
-    RtWordUndo words;             // what PNSet overwrote in packed arrays' words
+    // The rows of the grids read so far, checked once and then known by where
+    // they are in the grid: the loop stores into no grid and into no row of
+    // one (tryLoopKernel, rowWritten), so a row stays what it was found to be.
+    struct Row { const Value* at = nullptr; const int64_t* p = nullptr; const Value* el = nullptr; size_t n = 0; };
+    std::unique_ptr<Row[]> rows;
+    size_t rowMask = 0;
+    RtWordUndo words;             // what the stores overwrote in packed arrays' words
     std::string key;              // a hash key being built
     size_t copied = 0;            // bytes of long strings copied since `copyFrom` (copiesTooMuch)
     std::chrono::steady_clock::time_point copyFrom{};
@@ -4604,6 +4761,18 @@ int64_t nstepFn(const KNode* n, int64_t* fr, KRun&) {
 }
 int64_t nnegFn(const KNode* n, int64_t* fr, KRun& R) { return dbits(-bitsd(krun(n->a, fr, R))); }
 int64_t nofintFn(const KNode* n, int64_t* fr, KRun& R) { return dbits((double)krun(n->a, fr, R)); }
+int64_t nrandFn(const KNode* n, int64_t* fr, KRun& R) {
+    double x = 1.0;
+    if (n->a) { x = bitsd(krun(n->a, fr, R)); if (R.bail) return 0; }
+    if (!R.cc->drew) { R.cc->rnd = randTake(); R.cc->drew = true; }
+    return dbits(n->a ? x * R.cc->rnd.next() : R.cc->rnd.next());
+}
+int64_t nwholeFn(const KNode* n, int64_t* fr, KRun& R) {
+    double x = bitsd(krun(n->a, fr, R));
+    x = n->lit == 'f' ? std::floor(x) : n->lit == 'c' ? std::ceil(x) : n->lit == 'r' ? std::floor(x + 0.5) : std::trunc(x);
+    if (!(x < 9223372036854775807.0 && x > -9223372036854775808.0)) { R.bail = true; return 0; }   // (a BigInt, Inf or NaN)
+    return (int64_t)x;
+}
 int64_t ntruthFn(const KNode* n, int64_t* fr, KRun& R) { return bitsd(krun(n->a, fr, R)) != 0.0; }
 // (a negative, -0e0 among them, is the generic path's to answer: NaN, or a
 // Complex under 6.e)
@@ -4931,33 +5100,51 @@ void undoContainers(KConts& cc) {
     if (write && logging(*R.cc, (int)n->lit)) logWrite(*R.cc, (int)n->lit, {CUndo::Elem, 0, &a, (size_t)i, nullptr, a[(size_t)i]});
     return &a[(size_t)i];
 }
-// …and the element a store may replace: a plain Int, a plain Str or a hole.
+// …and the element a store may replace: a plain Int, Str, Num or Bool, or a hole.
 // Anything else (a bound container, a typed value) bails — logged already,
 // so the undo puts it back unchanged.
 inline Value* contStore(const KNode* n, int64_t* fr, KRun& R) {
     Value* el = contSlot(n, fr, R, true);
-    if (el && !plainIntValue(*el) && !plainStrValue(*el) && !plainAnyValue(*el)) { R.bail = true; return nullptr; }
+    if (el && !plainIntValue(*el) && !plainStrValue(*el) && !plainNumValue(*el) && !plainBoolValue(*el) && !plainAnyValue(*el)) {
+        R.bail = true;
+        return nullptr;
+    }
     return el;
 }
-// An Int container that is words (an untyped Array that packed itself): the
+// A container that is words (an array that packed itself, or a `num` one): the
 // word the node names, null out of range, which bails as a read of a hole or
 // a store the generic path must make does
-inline int64_t* contWord(const Value& c, const KNode* n, int64_t* fr, KRun& R) {
+inline int64_t* contWord(const KNode* n, int64_t* fr, KRun& R) {
     const int64_t i = krun(n->a, fr, R);
     if (R.bail) return nullptr;
-    std::vector<int64_t>& w = c.packed()->w;
-    if ((uint64_t)i >= w.size()) { R.bail = true; return nullptr; }
-    return &w[(size_t)i];
+    const KConts::Words& w = R.cc->kw[n->lit];
+    if ((uint64_t)i >= w.n) { R.bail = true; return nullptr; }
+    return w.p + i;
 }
+// An element read by its index: the words' road first, then the boxed one,
+// which is a function of its own (beside the other, its frame was paid for on
+// every read of words) and checks the element. A hash is always boxed.
+template <bool NUM>
+int64_t boxedIn(const Value* el, KRun& R) {
+    if (!el || !(NUM ? plainNumValue(*el) : plainIntValue(*el))) { R.bail = true; return 0; }
+    return NUM ? dbits(el->n) : el->i;
+}
+template <bool NUM>
+[[gnu::noinline]] int64_t cgetBoxed(const Value& c, int64_t i, KRun& R) {
+    if (c.pk_ == PK::Packed) { R.bail = true; return 0; }   // (words, and past their end)
+    const ValueList& a = *c.arr();
+    return boxedIn<NUM>((uint64_t)i < a.size() ? &a[(size_t)i] : nullptr, R);
+}
+template <bool NUM>
 int64_t cgetFn(const KNode* n, int64_t* fr, KRun& R) {
-    if (const Value& c = *R.cc->conts[n->lit]; c.pk_ == PK::Packed) {
-        const int64_t* w = contWord(c, n, fr, R);
-        return w ? *w : 0;
-    }
-    const Value* el = contSlot(n, fr, R, false);
-    if (!el || !plainIntValue(*el)) { R.bail = true; return 0; }
-    return el->i;
+    const int64_t i = krun(n->a, fr, R);
+    if (R.bail) return 0;
+    const KConts::Words& w = R.cc->kw[n->lit];
+    if ((uint64_t)i < w.n) return w.p[i];
+    return cgetBoxed<NUM>(*R.cc->conts[n->lit], i, R);
 }
+template <bool NUM>
+int64_t chgetFn(const KNode* n, int64_t* fr, KRun& R) { return boxedIn<NUM>(contSlot(n, fr, R, false), R); }
 // an element of a container of Bools: a plain Bool, as 0 or 1 (a hole, an
 // Int or anything else bails, as CGet bails on what is not an Int)
 int64_t cbgetFn(const KNode* n, int64_t* fr, KRun& R) {
@@ -4966,26 +5153,33 @@ int64_t cbgetFn(const KNode* n, int64_t* fr, KRun& R) {
     if (!el || !plainBoolValue(*el)) { R.bail = true; return 0; }
     return el->b ? 1 : 0;
 }
-// a grid's element, Bool rows' kind: the row checked as GGet checks it, the
-// element a plain Bool
-int64_t gbgetFn(const KNode* n, int64_t* fr, KRun& R) {
-    const ValueList& g = *R.cc->conts[n->lit]->arr();
-    const int64_t i = krun(n->a, fr, R);
-    if (R.bail) return 0;
-    const int64_t j = krun(n->b, fr, R);
-    if (R.bail) return 0;
-    if ((uint64_t)i >= g.size()) { R.bail = true; return 0; }
-    const Value* row = g[(size_t)i].deref();
-    if (!row || row->t != VT::Array || row->pk_ == PK::Packed || !plainContainer(*row, false, true)) {
-        R.bail = true;
-        return 0;
-    }
-    const ValueList& a = *row->arr();
-    if ((uint64_t)j >= a.size() || !plainBoolValue(a[(size_t)j])) { R.bail = true; return 0; }
-    return a[(size_t)j].b ? 1 : 0;
+// Whether a grid's row is a container the loop stores into (`my @r := @g[0]`,
+// or a row pushed elsewhere): the walk's read of it may be of the element
+// itself, not of what it held, so the kernel leaves such a loop to it.
+bool rowWritten(const Value& row, KRun& R) {
+    const void* const body = contBody(row);
+    for (size_t i = 0; i < R.cc->n; i++)
+        if (R.cc->info[i].written && contBody(*R.cc->conts[i]) == body) return true;
+    return false;
 }
-// a grid's element: its row checked at every read (a plain Array, or Int
-// words), the element a plain Int; a row or an element that is not there bails
+// `at` is where the grid holds a row: a plain Array, or words, with the first
+// of its elements in the row cache. False (and a bail) when it is no such row.
+template <KT T>
+[[gnu::noinline]] bool findRow(const KNode* n, const Value* at, KRun& R, KConts::Row& out) {
+    const Value* row = at->deref();
+    if (!row || row->t != VT::Array || (n->nargs && rowWritten(*row, R))) return !(R.bail = true);
+    if (row->pk_ == PK::Packed) {
+        if (T == KT::Bool || !plainPackedWords(*row, T == KT::Num)) return !(R.bail = true);
+        out = {at, row->packed()->w.data(), nullptr, row->packed()->w.size()};
+        return true;
+    }
+    if (!plainContainer(*row, false, true)) return !(R.bail = true);
+    out = {at, nullptr, row->arr()->data(), row->arr()->size()};
+    return true;
+}
+// a grid's element: a plain Int, Num or Bool, looked at on every read when it
+// is boxed; a row or an element that is not there bails
+template <KT T>
 int64_t ggetFn(const KNode* n, int64_t* fr, KRun& R) {
     const ValueList& g = *R.cc->conts[n->lit]->arr();
     const int64_t i = krun(n->a, fr, R);
@@ -4993,18 +5187,21 @@ int64_t ggetFn(const KNode* n, int64_t* fr, KRun& R) {
     const int64_t j = krun(n->b, fr, R);
     if (R.bail) return 0;
     if ((uint64_t)i >= g.size()) { R.bail = true; return 0; }
-    const Value* row = g[(size_t)i].deref();
-    if (!row || row->t != VT::Array) { R.bail = true; return 0; }
-    if (row->pk_ == PK::Packed) {
-        if (!plainPackedWords(*row, false)) { R.bail = true; return 0; }
-        const std::vector<int64_t>& w = row->packed()->w;
-        if ((uint64_t)j >= w.size()) { R.bail = true; return 0; }
-        return w[(size_t)j];
+    KConts& cc = *R.cc;
+    if (!cc.rows) {   // (few enough that a short loop over a big grid does not pay for its size)
+        size_t want = 16;
+        while (want < g.size() && want < 256) want *= 2;
+        cc.rows.reset(new KConts::Row[want]);
+        cc.rowMask = want - 1;
     }
-    if (!plainContainer(*row, false, true)) { R.bail = true; return 0; }
-    const ValueList& a = *row->arr();
-    if ((uint64_t)j >= a.size() || !plainIntValue(a[(size_t)j])) { R.bail = true; return 0; }
-    return a[(size_t)j].i;
+    const Value* const at = &g[(size_t)i];
+    KConts::Row& row = cc.rows[((size_t)i + (size_t)n->lit * 61) & cc.rowMask];
+    if (row.at != at && !findRow<T>(n, at, R, row)) return 0;
+    if ((uint64_t)j >= row.n) { R.bail = true; return 0; }
+    if (T != KT::Bool && row.p) return row.p[j];
+    const Value& el = row.el[j];
+    if (!(T == KT::Num ? plainNumValue(el) : T == KT::Bool ? plainBoolValue(el) : plainIntValue(el))) { R.bail = true; return 0; }
+    return T == KT::Num ? dbits(el.n) : T == KT::Bool ? (int64_t)el.b : el.i;
 }
 const std::string& scgetFn(const KNode* n, int64_t* fr, KRun& R) {
     std::string& out = R.sfr[n->slot];
@@ -5014,25 +5211,96 @@ const std::string& scgetFn(const KNode* n, int64_t* fr, KRun& R) {
     R.cc->scow[n->slot] = el->s;
     return out;
 }
-// a packed Num array's word, as a Num travels in a kernel (its bits), and a
-// store of one, logged for a bail (KConts::words); out of range bails
-int64_t pngetFn(const KNode* n, int64_t* fr, KRun& R) {
-    const int64_t i = krun(n->a, fr, R);
-    if (R.bail) return 0;
-    const std::vector<int64_t>& w = R.cc->conts[n->lit]->packed()->w;
-    if ((uint64_t)i >= w.size()) { R.bail = true; return 0; }
-    return w[(size_t)i];
+// Stores into a container of Nums.
+inline void putNum(Value* el, int64_t bits) {
+    if (el->t == VT::Num) el->n = bitsd(bits);   // (a plain one: contStore)
+    else *el = Value::number(bitsd(bits));
 }
-int64_t pnsetFn(const KNode* n, int64_t* fr, KRun& R) {
+[[gnu::noinline]] int64_t cnsetBoxed(const KNode* n, int64_t* fr, KRun& R, int64_t v) {
+    Value* el = contStore(n, fr, R);
+    if (!el) return 0;
+    putNum(el, v);
+    return v;
+}
+int64_t cnsetFn(const KNode* n, int64_t* fr, KRun& R) {
     const int64_t v = krun(n->b, fr, R);
     if (R.bail) return 0;
-    const int64_t i = krun(n->a, fr, R);
-    if (R.bail) return 0;
-    std::vector<int64_t>& w = R.cc->conts[n->lit]->packed()->w;
-    if ((uint64_t)i >= w.size()) { R.bail = true; return 0; }
-    R.cc->words.note(&w[(size_t)i]);
-    w[(size_t)i] = v;
+    if (R.cc->conts[n->lit]->pk_ != PK::Packed) return cnsetBoxed(n, fr, R, v);
+    int64_t* w = contWord(n, fr, R);
+    if (!w) return 0;
+    R.cc->words.note(w);
+    *w = v;
     return v;
+}
+// `op=` and ++/-- on one. A hole starts from the operator's identity, an Int,
+// so it holds a Num after a Num is added to it; after an Int or a Rat (and
+// after a step) it would not, and `/=` has no identity: those bail (kCNotNum).
+template <KOp OP>
+int64_t cnmodFn(const KNode* n, int64_t* fr, KRun& R) {
+    constexpr bool STEP = OP == KOp::CNPreInc || OP == KOp::CNPreDec || OP == KOp::CNPostInc || OP == KOp::CNPostDec;
+    double v = OP == KOp::CNPreDec || OP == KOp::CNPostDec ? -1.0 : 1.0;
+    if constexpr (!STEP) {
+        v = bitsd(krun(n->b, fr, R));
+        if (R.bail) return 0;
+    }
+    int64_t* word = nullptr;
+    Value* el = nullptr;
+    double old;
+    if (const Value& c = *R.cc->conts[n->lit]; c.pk_ == PK::Packed) {
+        word = contWord(n, fr, R);
+        if (!word) return 0;
+        old = bitsd(*word);
+    }
+    else {
+        el = contStore(n, fr, R);
+        if (!el) return 0;
+        if (el->t == VT::Num) old = el->n;
+        else if (el->t != VT::Any || (n->nargs & kCNotNum) || OP == KOp::CNDivTo) { R.bail = true; return 0; }
+        else old = OP == KOp::CNMulTo ? 1.0 : 0.0;
+    }
+    constexpr KOp B = OP == KOp::CNSubTo ? KOp::NSub : OP == KOp::CNMulTo ? KOp::NMul : OP == KOp::CNDivTo ? KOp::NDiv : KOp::NAdd;
+    const int64_t z = napply<B>(old, v, R);
+    if (R.bail) return 0;
+    if (word) { R.cc->words.note(word); *word = z; }
+    else putNum(el, z);
+    return OP == KOp::CNPostInc || OP == KOp::CNPostDec ? dbits(old) : z;
+}
+// A `my num @m[R;C]`'s element: its word, out of range a bail
+inline int64_t* shapedWord(const KNode* n, int64_t* fr, KRun& R) {
+    const int64_t i = krun(n->a, fr, R);
+    if (R.bail) return nullptr;
+    const int64_t j = krun(n->b, fr, R);
+    if (R.bail) return nullptr;
+    const KConts::Shaped& m = R.cc->shaped[n->lit];
+    if ((uint64_t)i >= R.cc->kw[n->lit].n || (uint64_t)j >= m.cols) { R.bail = true; return nullptr; }
+    return m.rows[i] + j;
+}
+int64_t mgetFn(const KNode* n, int64_t* fr, KRun& R) {
+    const int64_t* w = shapedWord(n, fr, R);
+    return w ? *w : 0;
+}
+template <KOp OP>
+int64_t mstoreFn(const KNode* n, int64_t* fr, KRun& R) {
+    int64_t v = krun(n->c, fr, R);
+    if (R.bail) return 0;
+    int64_t* w = shapedWord(n, fr, R);
+    if (!w) return 0;
+    if constexpr (OP != KOp::MSet) {
+        constexpr KOp B = OP == KOp::MSubTo ? KOp::NSub : OP == KOp::MMulTo ? KOp::NMul : OP == KOp::MDivTo ? KOp::NDiv : KOp::NAdd;
+        v = napply<B>(bitsd(*w), bitsd(v), R);
+        if (R.bail) return 0;
+    }
+    R.cc->words.note(w);
+    return *w = v;
+}
+int64_t cbsetFn(const KNode* n, int64_t* fr, KRun& R) {
+    const int64_t v = krun(n->b, fr, R);
+    if (R.bail) return 0;
+    Value* el = contStore(n, fr, R);
+    if (!el) return 0;
+    if (el->t == VT::Bool) el->b = v != 0;
+    else *el = Value::boolean(v != 0);
+    return v != 0;
 }
 int64_t celemsFn(const KNode* n, int64_t*, KRun& R) {
     const Value& c = *R.cc->conts[n->lit];
@@ -5043,7 +5311,7 @@ int64_t csetFn(const KNode* n, int64_t* fr, KRun& R) {
     const int64_t v = krun(n->b, fr, R);
     if (R.bail) return 0;
     if (const Value& c = *R.cc->conts[n->lit]; c.pk_ == PK::Packed) {
-        int64_t* w = contWord(c, n, fr, R);
+        int64_t* w = contWord(n, fr, R);
         if (!w) return 0;
         R.cc->words.note(w);
         *w = v;
@@ -5075,7 +5343,7 @@ int64_t cmodFn(const KNode* n, int64_t* fr, KRun& R) {
     int64_t* word = nullptr;
     Value* el = nullptr;
     if (const Value& c = *R.cc->conts[n->lit]; c.pk_ == PK::Packed) {
-        word = contWord(c, n, fr, R);
+        word = contWord(n, fr, R);
         if (!word) return 0;
     }
     else {
@@ -5084,6 +5352,7 @@ int64_t cmodFn(const KNode* n, int64_t* fr, KRun& R) {
     }
     // (a postfix one answers that identity too: `my $x; $x++` is 0)
     const bool hole = el && el->t == VT::Any;
+    if (el && !hole && el->t != VT::Int) { R.bail = true; return 0; }   // (contStore lets any plain element be replaced; this one is read)
     const int64_t old = word ? *word : hole ? (OP == KOp::CMulTo ? 1 : 0) : el->i;
     long long z = 0;
     bool ovf;
@@ -5111,12 +5380,13 @@ int64_t csappFn(const KNode* n, int64_t* fr, KRun& R) {
     else nfcAppendCow(el->s, v);   // (renormalized where the two meet, the element's NFC flag kept)
     return 0;
 }
+template <KT T>
 int64_t cpushFn(const KNode* n, int64_t* fr, KRun& R) {
     const int64_t v = krun(n->a, fr, R);
     if (R.bail) return 0;
     ValueList& a = *R.cc->conts[n->lit]->arr();
     logWrite(*R.cc, (int)n->lit, {CUndo::Size, 0, &a, a.size(), nullptr, Value()});
-    a.push_back(Value::integer(v));
+    a.push_back(T == KT::Num ? Value::number(bitsd(v)) : T == KT::Bool ? Value::boolean(v != 0) : Value::integer(v));
     return 0;
 }
 // `.pop`: one from an empty Array is a Failure, which the walk makes
@@ -5137,6 +5407,14 @@ inline bool popped(const KNode* n, KRun& R, bool (*plain)(const Value&), Value& 
 int64_t cpopFn(const KNode* n, int64_t*, KRun& R) {
     Value v;
     return popped(n, R, [](const Value& x) { return plainIntValue(x); }, v) ? v.i : 0;
+}
+int64_t cnpopFn(const KNode* n, int64_t*, KRun& R) {
+    Value v;
+    return popped(n, R, [](const Value& x) { return plainNumValue(x); }, v) ? dbits(v.n) : 0;
+}
+int64_t cbpopFn(const KNode* n, int64_t*, KRun& R) {
+    Value v;
+    return popped(n, R, [](const Value& x) { return plainBoolValue(x); }, v) && v.b;
 }
 const std::string& scpopFn(const KNode* n, int64_t*, KRun& R) {
     std::string& out = R.sfr[n->slot];
@@ -5293,6 +5571,8 @@ void link(KNode* n) {
         case KOp::NPostInc: n->fn = nstepFn<1, true>; break;
         case KOp::NPostDec: n->fn = nstepFn<-1, true>; break;
         case KOp::NOfInt: n->fn = nofintFn; break;
+        case KOp::NRand: n->fn = nrandFn; break;
+        case KOp::NWhole: n->fn = nwholeFn; break;
         case KOp::NTruth: n->fn = ntruthFn; break;
         case KOp::SNum: n->sfn = snumFn; break;
         case KOp::Pow: n->fn = binFn<KOp::Pow, kX, kX>; break;
@@ -5313,12 +5593,32 @@ void link(KNode* n) {
         case KOp::Uc: n->sfn = caseFn<true>; break;
         case KOp::Lc: n->sfn = caseFn<false>; break;
         case KOp::Substr: n->sfn = substrFn; break;
-        case KOp::CGet: n->fn = cgetFn; break;
-        case KOp::GGet: n->fn = ggetFn; break;
+        case KOp::CGet: n->fn = n->nargs & kCHash ? chgetFn<false> : cgetFn<false>; break;
+        case KOp::GGet: n->fn = ggetFn<KT::Int>; break;
+        case KOp::GNGet: n->fn = ggetFn<KT::Num>; break;
         case KOp::CBGet: n->fn = cbgetFn; break;
-        case KOp::GBGet: n->fn = gbgetFn; break;
-        case KOp::PNGet: n->fn = pngetFn; break;
-        case KOp::PNSet: n->fn = pnsetFn; break;
+        case KOp::GBGet: n->fn = ggetFn<KT::Bool>; break;
+        case KOp::CNGet: n->fn = n->nargs & kCHash ? chgetFn<true> : cgetFn<true>; break;
+        case KOp::CNSet: n->fn = cnsetFn; break;
+        case KOp::CNAddTo: n->fn = cnmodFn<KOp::CNAddTo>; break;
+        case KOp::CNSubTo: n->fn = cnmodFn<KOp::CNSubTo>; break;
+        case KOp::CNMulTo: n->fn = cnmodFn<KOp::CNMulTo>; break;
+        case KOp::CNDivTo: n->fn = cnmodFn<KOp::CNDivTo>; break;
+        case KOp::CNPreInc: n->fn = cnmodFn<KOp::CNPreInc>; break;
+        case KOp::CNPreDec: n->fn = cnmodFn<KOp::CNPreDec>; break;
+        case KOp::CNPostInc: n->fn = cnmodFn<KOp::CNPostInc>; break;
+        case KOp::CNPostDec: n->fn = cnmodFn<KOp::CNPostDec>; break;
+        case KOp::CNPush: n->fn = cpushFn<KT::Num>; break;
+        case KOp::CNPop: n->fn = cnpopFn; break;
+        case KOp::CBSet: n->fn = cbsetFn; break;
+        case KOp::MGet: n->fn = mgetFn; break;
+        case KOp::MSet: n->fn = mstoreFn<KOp::MSet>; break;
+        case KOp::MAddTo: n->fn = mstoreFn<KOp::MAddTo>; break;
+        case KOp::MSubTo: n->fn = mstoreFn<KOp::MSubTo>; break;
+        case KOp::MMulTo: n->fn = mstoreFn<KOp::MMulTo>; break;
+        case KOp::MDivTo: n->fn = mstoreFn<KOp::MDivTo>; break;
+        case KOp::CBPush: n->fn = cpushFn<KT::Bool>; break;
+        case KOp::CBPop: n->fn = cbpopFn; break;
         case KOp::SCGet: n->sfn = scgetFn; break;
         case KOp::CElems: n->fn = celemsFn; break;
         case KOp::CSet: n->fn = csetFn; break;
@@ -5331,7 +5631,7 @@ void link(KNode* n) {
         case KOp::CPostInc: n->fn = cmodFn<KOp::CPostInc>; break;
         case KOp::CPostDec: n->fn = cmodFn<KOp::CPostDec>; break;
         case KOp::CSApp: n->fn = csappFn; break;
-        case KOp::CPush: n->fn = cpushFn; break;
+        case KOp::CPush: n->fn = cpushFn<KT::Int>; break;
         case KOp::SCPush: n->fn = scpushFn; break;
         case KOp::CPop: n->fn = cpopFn; break;
         case KOp::SCPop: n->sfn = scpopFn; break;
@@ -5827,15 +6127,15 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
                 finishSession(cc, false, nullptr);
                 delete lk2;
             }
-            // A grid's rows are Arrays a store could reach by another name (`my
-            // @r := @g[0]`, or a row pushed elsewhere): a loop that reads a grid
-            // stores into no element at all.
+            // A grid's rows are Arrays a store could reach by another name: in a
+            // loop that also stores into a container, each read of one asks
+            // whether its row is such an Array (rowWritten).
             if (root) {
                 bool grid = false, wrote = false;
                 for (auto& ct : cx.conts) { grid = grid || ct.grid; wrote = wrote || ct.written; }
                 for (auto& ct : cx.conts)   // (`$p = …` in the loop: another object's container from then on)
                     if (ct.oobj >= 0 && cx.oobjs[ct.oobj].dirty >= 0) { root = body = nullptr; cx.why = "a container of an object the loop replaces"; }
-                if (root && grid && wrote) { root = body = nullptr; cx.why = "a grid read in a loop that stores into a container"; }
+                if (root && grid && wrote) for (KNode* n : cx.gridReads) n->nargs = kGWrote;
             }
             // the sub kernels the body calls were compiled with it
             finishSession(cc, body != nullptr, nullptr);
@@ -6022,10 +6322,10 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
         const LCont& lc = L->conts[i];
         // (a loop that pushes takes the Array as a list: a push may move the
         // words a store's undo log and a read point into)
-        if (lc.pushed && cell->packedLive() && plainPackedWords(*cell, false)) { (void)cell->arr(); cell->packedSettle(); }
-        if (lc.packed ? !plainPackedWords(*cell, true)
-                      : !plainContainer(*cell, lc.hash) &&
-                            !(!lc.hash && lc.elem == KT::Int && plainPackedWords(*cell, false)))
+        const auto words = [&] { return !lc.hash && ((lc.elem == KT::Int && plainPackedWords(*cell, false)) ||
+                                                     (lc.elem == KT::Num && plainPackedWords(*cell, true))); };
+        if (lc.pushed && words() && cell->packed()->selfPacked) { (void)cell->arr(); cell->packedSettle(); }
+        if (lc.shaped ? !shapedNums(*cell) : !plainContainer(*cell, lc.hash) && (lc.pushed || !words()))
             return notEntered("a container of another kind:", lc.name);
         conts[i] = cell;
     }
@@ -6033,9 +6333,9 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     // pop; and one a push takes as a list may have been packed under another name too, asked above)
     for (size_t i = 0; i < nc; i++) {
         conts[i]->packedSettle();
-        if (L->conts[i].packed && conts[i]->pk_ != PK::Packed) return notEntered("a container of another kind:", L->conts[i].name);
-        for (size_t j = 0; L->alone && j < i; j++)
-            if (conts[j]->t == conts[i]->t && contBody(*conts[j]) == contBody(*conts[i]))
+        for (size_t j = 0; j < i; j++)   // (a grid the loop stores into by another name, too: KConts::rows)
+            if ((L->alone || (L->conts[i].grid && L->conts[j].written) || (L->conts[j].grid && L->conts[i].written)) &&
+                conts[j]->t == conts[i]->t && contBody(*conts[j]) == contBody(*conts[i]))
                 return notEntered("two names for one container:", L->conts[i].name);
     }
     for (auto& al : L->aliases) {
@@ -6145,6 +6445,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     R.sfr = strs;
     KConts kc;
     kc.conts = conts;
+    kc.info = L->conts.data();
     kc.n = nc;
     kc.sinfo = sinfo;
     kc.snfc = snfc;
@@ -6152,9 +6453,22 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
     kc.ofr = ofr;
     if (nc) kc.size(nc);
     for (size_t i = 0; i < nc; i++)
-        if (L->conts[i].written && conts[i]->pk_ == PK::Packed) {   // (a Num array's words, or an Int container's)
+        if (conts[i]->pk_ == PK::Packed) {   // (a Num array's words, or an Int container's)
             std::vector<int64_t>& w = conts[i]->packed()->w;
-            kc.words.add(w.data(), w.size());
+            kc.kw[i].p = w.data(); kc.kw[i].n = w.size();
+            if (L->conts[i].written) kc.words.add(w.data(), w.size());
+        }
+        else if (L->conts[i].shaped) {
+            const ValueList& rows = *conts[i]->arr();
+            if (!kc.shaped) kc.shaped.reset(new KConts::Shaped[nc]);
+            KConts::Shaped& m = kc.shaped[i];
+            m.rows.reset(new int64_t*[rows.size()]);
+            m.cols = rows[0].packed()->w.size();
+            kc.kw[i].n = rows.size();
+            for (size_t r = 0; r < rows.size(); r++) {
+                m.rows[r] = rows[r].packed()->w.data();
+                if (L->conts[i].written) kc.words.add(m.rows[r], m.cols);
+            }
         }
     R.cc = &kc;
     if (L->exitSlot >= 0) fr[L->exitSlot] = 0;
@@ -6170,6 +6484,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
         if (g_kernelTrace) std::fprintf(stderr, "kernel: loop at line %d bailed\n", loop->line);
         return false;
     }
+    if (kc.drew) randGive(kc.rnd);   // (first: what follows may run the program's code)
     // an object whose attributes the loop wrote: its own, from the slots
     for (size_t i = 0; i < nobj; i++) {
         const LOuterObj& oo = L->oobjs[i];

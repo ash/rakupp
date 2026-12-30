@@ -3862,7 +3862,12 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
         }
         Value acc = items[0];
         out.arr()->push_back(acc);
-        for (size_t k = 1; k < items.size(); k++) { acc = metaInfixStep(uf, op, acc, items[k]); out.arr()->push_back(acc); }
+        for (size_t k = 1; k < items.size(); k++) {
+            // (the prefix of two is the two-operand form, a longer one the list's)
+            const Value step = metaInfixStep(uf, op, acc, items[k]);
+            if (uf || !extremeTie(op, acc, items[k])) acc = step;
+            out.arr()->push_back(k == 1 ? step : acc);
+        }
         return out;
     }
     if (op == "minmax" && items.size() == 1)   // one operand still spans its extremes
@@ -3872,7 +3877,9 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
         for (auto& it : items) if (isDefined(it)) def.push_back(it);
         if (def.empty()) return Value::number(op == "min" ? INFINITY : -INFINITY);
         Value acc = def[0];
-        for (size_t k = 1; k < def.size(); k++) acc = metaInfixStep(uf, op, acc, def[k]);
+        const bool two = items.size() == 2;
+        for (size_t k = 1; k < def.size(); k++)
+            if (uf || two || !extremeTie(op, acc, def[k])) acc = metaInfixStep(uf, op, acc, def[k]);
         return acc;
     }
     if (items.empty()) {
@@ -3922,6 +3929,7 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
     // is `$obj.Numeric`, and `[-] 'hello'` throws X::Str::Numeric
     if (items.size() == 1 && (op == "+" || op == "-" || op == "*" || op == "/")) {
         if (items[0].t == VT::Object) { ValueList none; return methodCall(items[0], "Numeric", none); }
+        if (items[0].t == VT::Num) return Value::number(items[0].n);   // (-0e0 plus 0 would be 0e0)
         return applyBinOp("+", items[0], Value::integer(0));
     }
     // …and the boolean ones BOOLIFY it: `[?|] 0` and `infix:<?^>("")` are False

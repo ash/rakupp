@@ -1,0 +1,11 @@
+# src/IntKernel.cpp (NRand, NWhole): `rand` and `.rand` in a loop kernel, and `.Int`, `.floor`, `.ceiling`, `.round`, `.truncate` of a Num there.
+# The class: a loop rounds a Num as the method does, past a machine word and for Inf and NaN too, and draws from the range `rand` has. (That a loop draws the same numbers however it runs is each engine's own affair: t/regression/kernels-over-nums.raku.)
+# From NUMERIC-KERNELS-PLAN N3.
+=== the-range-it-draws-from
+my $bad = 0; for ^500 { my $x = rand; $bad++ unless 0 <= $x < 1; my $y = 6.rand.Int; $bad++ unless 0 <= $y <= 5; my $z = 2.5e0.rand; $bad++ unless 0 <= $z < 2.5e0 }; say $bad;
+=== wholes-in-a-loop
+my @v = 1.5e0, -1.5e0, 2.5e0, -0.5e0, 0e0; my $s = ''; for ^5 -> $i { my $x = @v[$i]; $s ~= $x.Int ~ ',' ~ $x.floor ~ ',' ~ $x.ceiling ~ ',' ~ $x.round ~ ',' ~ $x.truncate ~ ' ' }; say $s;
+=== a-whole-past-a-word
+my @v = 1e0, 1e30, -1e30; my $s = ''; for ^3 -> $i { $s ~= @v[$i].Int ~ ' ' ~ @v[$i].floor ~ ' ' }; say $s; my @w = 1e0, Inf, NaN; my $t = ''; for ^3 -> $i { $t ~= @w[$i].floor ~ ' ' }; say $t; my $r = try { my $k = 0; for ^3 -> $i { $k += @w[$i].Int }; $k }; say $r // 'died';
+=== wholes-of-an-int
+my $s = 0; for ^10 -> $i { $s += $i.floor + $i.round + $i.ceiling + $i.truncate + $i.Int }; say $s;

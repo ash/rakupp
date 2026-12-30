@@ -218,6 +218,12 @@ inline bool userClassTypeObj(const Interpreter& I, const Value& v) {
 }
 bool isSetOpStr(const std::string& o);
 bool reduceKeepsOperands(const std::string& op);   // [Z]/[X]/minmax/set-op reduce: operands stay whole
+// `min`/`max` of three or more keeps the first of equal numbers, as `.min` and
+// `.max` do (`[max] 0, 0e0, 0.0` is 0); of two it is the infix, whose own rule
+// applyArith has
+inline bool extremeTie(const std::string& op, const Value& a, const Value& b) {
+    return (op == "min" || op == "max") && a.isNumeric() && b.isNumeric() && valueCmp(a, b) == 0;
+}
 void reduceArrayElems(const std::string& op, const Value& arr, ValueList& items);   // ONE Array operand's elements (InterpreterOperators.cpp)
 std::vector<std::string> opPropsFromTraits(Interpreter& I, const std::string& name, const std::vector<std::string>& traits);   // an operator's `.prec`, as its traits set it (OperatorProps.cpp)
 std::vector<std::string> opPropsOfHash(const Value& h);   // …as `is prec(%p)` sets it

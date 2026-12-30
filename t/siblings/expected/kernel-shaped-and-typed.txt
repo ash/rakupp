@@ -1,0 +1,61 @@
+=== fill-and-sum
+| 138 23
+[exit 0]
+=== each-operator
+| (7e0, 6.5e0, 16e0, 2.25e0).Seq
+[exit 0]
+=== past-an-edge
+| died77
+| died
+[exit 0]
+=== gives-up-late
+| 9223372036854775838 2720
+[exit 0]
+=== matrix-product
+| (14e0, 10e0, -2e0, -22e0).Seq
+[exit 0]
+=== other-shapes
+| 4
+| 212
+| 1
+[exit 0]
+=== semicolons-on-plain-arrays
+| 10
+| [[9e0, 2e0], [9e0, 4e0]]
+[exit 0]
+=== two-names
+| 23
+[exit 0]
+=== typed-my
+| 0 0 1 0 v0 False;1 0.5 1.5 3 v1 False;2 1 2 6 v2 True;
+[exit 0]
+=== typed-my-assigned-again
+| 40
+| 7.5
+[exit 0]
+=== a-value-of-another-type
+| died
+| died
+| died
+| died
+[exit 0]
+=== a-bool-in-an-int
+| 5
+| [Bool::False, Bool::True]
+[exit 0]
+=== past-a-word
+| 9223372036854775816
+| -9223372036854775808
+[exit 0]
+=== kept-in-an-array
+| [0e0, 1e0, 2e0]Num
+| [0, 1, 2]
+[exit 0]
+=== undefined-and-sized
+| 3
+| 44
+| 6
+[exit 0]
+=== a-class-of-that-name
+| died
+[exit 0]

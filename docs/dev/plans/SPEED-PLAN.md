@@ -453,11 +453,11 @@ Correctness first: a crash is worse than a slow core.
    in workers; P8 wider kernels. P7, pure user code in `hyper`, is a decision.
    Sealing and the facts pass are what would let P7 be automatic.
 4. **PARALLEL-PLAN P6:** built-ins use spare cores. Not started.
-5. **[NUMERIC-KERNELS-PLAN.md](NUMERIC-KERNELS-PLAN.md),** N0 to N2
-   done (`.base`, `expmod`, `is-prime` and big division are ahead of Rakudo
-   now). Mostly not about threads: the numeric rows where Rakudo is still ahead
-   (`Complex`, `rand`) and the shapes that miss a loop kernel. Its N3 is
-   small and depends on nothing above.
+5. **[NUMERIC-KERNELS-PLAN.md](NUMERIC-KERNELS-PLAN.md),** N0 to N3
+   done (`.base`, `expmod`, `is-prime`, big division and `rand` are ahead of
+   Rakudo now, and the common shapes that missed a loop kernel run in one).
+   Mostly not about threads: `Complex`, where Rakudo is still ahead, and sorting
+   Nums. Its N4 depends on nothing above.
 
 ---
 
