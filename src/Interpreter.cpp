@@ -6856,6 +6856,12 @@ void Interpreter::toSchedulerUncaught(const RakuError& e) {
 // worker can run, and handing over the live execution registers to it.
 void Interpreter::awaitPromise(const std::shared_ptr<PromiseState>& ps) {
     if (!ps) return;
+    // Broken without an error while the program ends: the worker behind it was
+    // stopped, so the worker that waited for it stops too, with nothing to report
+    // (`start { await Proc::Async.new(…).start }`).
+    const auto stopWithIt = [&] {
+        if (workerShouldUnwind() && ps->broken && ps->cause.t == VT::Any && ps->causeMsg.empty()) throw WorkerAbortEx{};
+    };
     std::unique_lock<std::mutex> plk(ps->m);
     if (ps->done) return;                  // already settled — no need to yield
     if (!gilHeld_) return;                 // no async workers exist; nothing could
@@ -6871,9 +6877,11 @@ void Interpreter::awaitPromise(const std::shared_ptr<PromiseState>& ps) {
             ps->cv.wait(plk, [&] { return bool(ps->done); });
             plk.unlock();                  // drop ps->m BEFORE reacquiring the GIL (as below)
             gilLock();
+            stopWithIt();
             return;
         }
         ps->cv.wait(plk, [&] { return bool(ps->done); });
+        stopWithIt();
         return;
     }
     static thread_local ExecContext parked; // per-thread stash (supports nested await)
@@ -6883,6 +6891,7 @@ void Interpreter::awaitPromise(const std::shared_ptr<PromiseState>& ps) {
     plk.unlock();          // drop ps->m BEFORE reacquiring the GIL (avoids ABBA with keep/break/second-awaiter)
     gil_.lock();
     loadCtx(parked);
+    stopWithIt();
 }
 
 extern bool (*g_promiseSettled)(const Value&);   // Value.cpp: a Promise's truth

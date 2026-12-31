@@ -306,6 +306,12 @@ here.*
   `%(a => * + 1)` is a Hash there.
 
 ### Fixed: crashes
+- **A program may end while a worker waits for a child process.** The worker
+  went on with an exit code of -1 that nobody had returned, so
+  `start { run 'sleep', '9' }; sleep 1` ended with "The spawned command
+  'sleep' exited unsuccessfully (exit code: -1, signal: 0)" and, now and then,
+  exit status 1. `shell`, `qx` and an awaited `Proc::Async` did the same. The
+  program now just ends, as in Rakudo.
 
 ### Behaves like Rakudo
 

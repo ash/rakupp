@@ -832,6 +832,11 @@ static void spawnChildFinish(SpawnedChild& sc, double timeoutSec,
     if (efd >= 0) close(efd);
 #endif
     if (parked) gil->gilUnpark(true);    // reacquire the GIL before touching interpreter state
+#if !defined(_WIN32)
+    // The program ended under this worker: there is no exit code to go on with,
+    // and the -1 made `start { run … }` an unhandled failure at every such end.
+    if (abandoned) throw WorkerAbortEx{};
+#endif
 }
 // Spawn a child process, capture its stdout, with an optional wall-clock timeout —
 // the two halves back-to-back, which is what run()/shell()/qx need.
