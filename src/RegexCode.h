@@ -13,12 +13,14 @@ struct RxCodeRun {
     const std::string& subject;
     std::shared_ptr<std::string>& orig;   // the subject, as its Matches share it (made here when still null)
     long selfFrom = -1;                   // where `self` began, when that is not where the match began
-    PRef<Value> made;                     // what the last `make` gave: the Match's when it is accepted
     Interpreter::RxStates states;
-
-    // the match it led to has that value, and the next one starts without
-    void give(Value& m) { if (made && m.t == VT::Match) m.setPairVal(made); made = PRef<Value>(); }
 };
+
+// What a `make` gave, as the engine carries it (MState::made), and the Match's
+inline std::shared_ptr<const void> rxMade(PRef<Value> v) { return std::make_shared<PRef<Value>>(std::move(v)); }
+inline void giveMade(Value& m, const std::shared_ptr<const void>& made) {
+    if (made) m.setPairVal(*static_cast<const PRef<Value>*>(made.get()));
+}
 
 // Where the engine stood when it came to the code.
 struct RxCodeAt {

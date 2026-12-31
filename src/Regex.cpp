@@ -1425,6 +1425,12 @@ bool Regex::subtreeCaptures(const Node* n) {
     for (auto& kd : n->kids) if (subtreeCaptures(kd.get())) return true;
     return subtreeCaptures(n->sep.get());
 }
+bool Regex::subtreeMakes(const Node* n) {
+    if (!n) return false;
+    if (n->k == K::Code && n->runOnly && n->lit.find("make") != std::string::npos) return true;
+    for (auto& kd : n->kids) if (subtreeMakes(kd.get())) return true;
+    return subtreeMakes(n->sep.get());
+}
 
 void Regex::collectListNames(const Node* n) {
     if (!n || n->k == K::Look) return;
@@ -1831,10 +1837,12 @@ Regex::NodePtr Regex::parseAtom() {
             if (!listCap && !hashCap) {
                 Node* sub = child.get();
                 if (sub->k == K::Rep && sub->kids.size() == 1) sub = sub->kids[0].get();
-                if (sub->k == K::Subrule && sub->ruleAlias.empty() && !sub->ruleName.empty() &&
-                    !sub->inlineRx && sub->dynCode.empty()) {
-                    sub->ruleAlias = name;
-                    if (!sub->ruleCapture) { sub->ruleCapture = true; sub->aliasDotted = true; }
+                // (`$<k>=<$rx>`, and a `$rx` that is called, record under their one name)
+                const bool called = sub->k == K::Subrule && sub->inlineRx && sub->ruleName.empty();
+                if (called || (sub->k == K::Subrule && sub->ruleAlias.empty() && !sub->ruleName.empty() &&
+                               !sub->inlineRx && sub->dynCode.empty())) {
+                    (called ? sub->ruleName : sub->ruleAlias) = name;
+                    if (!sub->ruleCapture) { sub->ruleCapture = true; sub->aliasDotted = !called; }
                     if (sub != child.get() && child->max != 1) {
                         if (!listNames_) listNames_ = std::make_shared<std::set<std::string>>();
                         listNames_->insert(name);
@@ -1957,7 +1965,7 @@ Regex::NodePtr Regex::parseAtom() {
         g->kids.push_back(std::move(child));
         // Only a capture with something captured inside it pays for the scope
         // bookkeeping; a leaf capture is just its span, as it always was.
-        g->nestNames = !g->scopeCaps.empty() || subtreeCaptures(g->kids[0].get());
+        g->nestNames = !g->scopeCaps.empty() || subtreeCaptures(g->kids[0].get()) || subtreeMakes(g->kids[0].get());
         if (g->nestNames) g->scopeKey = "\x01" + std::to_string(idx);
         return g;
     }
@@ -2798,7 +2806,7 @@ Regex::NodePtr Regex::parseAtom() {
                 if ((int)scopeCaps_.size() == idx) scopeCaps_.push_back(idx);
                 else scopeCaps_[idx] = idx;
                 g->kids.push_back(std::move(child));
-                g->nestNames = !g->scopeCaps.empty() || subtreeCaptures(g->kids[0].get());
+                g->nestNames = !g->scopeCaps.empty() || subtreeCaptures(g->kids[0].get()) || subtreeMakes(g->kids[0].get());
                 if (g->nestNames) g->scopeKey = "\x01" + std::to_string(idx);
                 if (idx + 1 > ncaps_) ncaps_ = idx + 1; // auto-numbering resumes after N
                 return g;
@@ -3987,6 +3995,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 st.named[capKey] = {sub.from, sub.to};
                 ParseNode leaf; leaf.name = rn; leaf.from = sub.from; leaf.to = sub.to;
                 for (auto& kv : sub.named) leaf.named[kv.first] = kv.second;
+                leaf.made = sub.made;
                 leaf.caps = sub.caps;   // the resolver already reported the callee's own `$0 $1 …`
                 // …and the sub-match TREE. A `my regex` whose body captures through
                 // subrules records children, not just named spans; dropping them left
@@ -4381,6 +4390,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     cc.listCaps = listCapsPtr();
                     cc.listNames = listNamesPtr();
                     cc.block = n->ltmStop;
+                    cc.made = &st.made;
                     st.hooks->runCursor(n->lit, st.startPos, pos, st.named, st.caps, cc, params);
                 }
                 else if (st.hooks && st.hooks->runCaps) st.hooks->runCaps(n->lit, st.startPos, pos, st.named, st.caps, params);
@@ -4406,6 +4416,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 cc.capReps = &st.capReps;
                 cc.listCaps = listCapsPtr();
                 cc.listNames = listNamesPtr();
+                cc.made = &st.made;
                 ok = st.hooks->assertPassCursor(n->lit, st.startPos, pos, st.named, st.caps, cc, params);
             }
             else ok = (st.hooks && st.hooks->assertPassCaps)
@@ -4867,7 +4878,11 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 pre.reserve(st.children.size());
                 for (auto& ce : st.children) pre.emplace_back(ce.first, ce.second.size());
             }
-            return matchNode(child, st, pos, [&](long np) -> bool {
+            // (a `make` in it is its own: `$0.made`, not `$/.made`)
+            std::shared_ptr<const void> around;
+            if (n->nestNames) around.swap(st.made);
+            const bool matched = matchNode(child, st, pos, [&](long np) -> bool {
+                const std::shared_ptr<const void> own = n->nestNames ? std::exchange(st.made, around) : nullptr;
                 std::pair<long,long> savedC{-1,-1}, savedN{-1,-1}; bool hadN = false;
                 // what this group took out of the enclosing scope, kept so a
                 // backtrack over it puts everything back exactly as it was
@@ -4887,7 +4902,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     // also collate the occurrence (empty name = plain capture, not a rule),
                     // so a capture repeated under a quantifier yields a list like Rakudo's
                     ParseNode leaf; leaf.from = pos; leaf.to = np;
-                    leaf.capLocal = n->capLocal;
+                    leaf.capLocal = n->capLocal; leaf.made = own;
                     // This capture's OWN positional children, in its own numbering:
                     // the spans are already in the flat slots, which stay as they
                     // are — nothing reads them for presentation but this.
@@ -4963,9 +4978,9 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                         if (ce.first == cn || ce.second.empty()) continue;
                         const ParseNode& sub = ce.second.back();
                         if (sub.from != pos || sub.to != np) continue;
-                        if (!sub.kids && sub.named.empty() && sub.caps.empty()) continue;
+                        if (!sub.kids && sub.named.empty() && sub.caps.empty() && !sub.made) continue;
                         leaf.name = cn;   // it stands for a rule now, not a bare span
-                        leaf.kids = sub.kids;
+                        leaf.kids = sub.kids; leaf.made = sub.made;
                         leaf.named = sub.named;
                         leaf.caps = sub.caps;
                         leaf.listNames = sub.listNames;
@@ -4988,8 +5003,11 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                         for (auto& one : t.second) st.children[t.first].push_back(one);
                     for (auto& t : takenNamed) st.named[t.first] = t.second;
                 }
+                if (n->nestNames) st.made = own;
                 return false;
             });
+            if (!matched && n->nestNames) st.made = std::move(around);
+            return matched;
         }
     }
     return false;
@@ -5232,7 +5250,7 @@ bool Regex::matchInlineSub(const Node* n, const Regex* re, MState& st, long pos,
         // a `<( … )>` inside the callee trims what the SUB-MATCH reports
         long cf = sub.capFrom >= 0 ? sub.capFrom : pos, ct = sub.capTo >= 0 ? sub.capTo : end;
         ParseNode pn; pn.name = capKeyOverride ? n->ruleName : capKey; pn.from = cf; pn.to = ct;
-        pn.named = sub.named;
+        pn.named = sub.named; pn.made = sub.made;
         if (!sub.children.empty()) pn.kids = std::make_shared<const ChildMap>(sub.children);
         pn.listNames = re->listNamesPtr();
         localizeNode(re, pn, sub.caps, sub.capReps);
@@ -5287,7 +5305,7 @@ bool Regex::search(const std::string& subject, long startPos, RxMatch& out, cons
     if (!searchIn(st, startPos, out.from, out.to)) return false;
     out.matched = true;
     out.caps = std::move(st.caps); out.named = std::move(st.named);
-    out.children = std::move(st.children); out.capReps = std::move(st.capReps);
+    out.children = std::move(st.children); out.capReps = std::move(st.capReps); out.made = std::move(st.made);
     out.listCaps = listCaps_; out.listNames = listNames_; out.hashNames = hashNames_;
     localizeCaps(out.caps, out.listCaps, out.capReps);
     return true;
@@ -5392,7 +5410,7 @@ std::vector<RxMatch> Regex::searchExhaustive(const std::string& subject, const S
                 RxMatch out;
                 out.matched = true; out.from = st.capFrom >= 0 ? st.capFrom : start; out.to = st.capTo >= 0 ? st.capTo : e;
                 out.caps = st.caps; out.named = st.named;
-                out.children = st.children; out.capReps = st.capReps;
+                out.children = st.children; out.capReps = st.capReps; out.made = st.made;
                 out.listCaps = listCaps_; out.listNames = listNames_; out.hashNames = hashNames_;
                 localizeCaps(out.caps, out.listCaps, out.capReps);
                 results.push_back(std::move(out));
@@ -5416,7 +5434,7 @@ bool Regex::matchAt(const std::string& subject, long pos, RxMatch& out, const Su
         if (matchNode(root_.get(), st, pos, [&](long e) { endPos = e; return true; })) {
             out.matched = true; out.from = st.capFrom >= 0 ? st.capFrom : pos; out.to = st.capTo >= 0 ? st.capTo : endPos;
             out.caps = st.caps; out.named = st.named;
-            out.children = st.children; out.capReps = st.capReps; out.listCaps = listCaps_; out.listNames = listNames_; out.hashNames = hashNames_;
+            out.children = st.children; out.capReps = st.capReps; out.made = st.made; out.listCaps = listCaps_; out.listNames = listNames_; out.hashNames = hashNames_;
             localizeCaps(out.caps, out.listCaps, out.capReps);
             return true;
         }

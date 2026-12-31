@@ -756,6 +756,10 @@ static std::string spliceRegexValue(const std::string& src) {   // …into a RAK
     if (src.find("<~~>") != std::string::npos || src.find("<(") != std::string::npos ||
         src.find(")>") != std::string::npos)
         return Regex::spliceOf(src, false);
+    // One whose block may `make` is CALLED, as `<$re>` is: the value is the
+    // inner match's, not the host's
+    if (src.find('{') != std::string::npos && src.find("make") != std::string::npos)
+        return Regex::subSpliceOf("", src, false);
     return "[ " + src + " ]";
 }
 static std::string spliceRegexValueFwd(const std::string& src) { return spliceRegexValue(src); }
@@ -1457,7 +1461,7 @@ void Interpreter::lexSubResolver(SubResolver& resolver, std::set<std::string>& l
                     // them every mutated path had one empty segment.
                     ParseNode root;
                     matchValueToNode(m, pos, root);
-                    out.named = root.named;
+                    out.named = root.named; out.made = root.made;
                     if (root.kids) out.children = *root.kids;
                     if (root.listNames) out.listNames = root.listNames;
                     return true;
@@ -1797,6 +1801,7 @@ Value Interpreter::substApply(Value* target, const std::string& pattern, const s
 // `$<header><lang>`. Shared by every Match builder so they cannot disagree.
 void Interpreter::matchValueToNode(const Value& mv, long offset, ParseNode& node) {
     node.from = offset + mv.rFrom();
+    if (mv.pairVal()) node.made = rxMade(mv.pairValS());
     node.to   = offset + mv.rTo();
     // positional captures: one span each, and every occurrence of a list-valued one
     if (mv.arr()) {
@@ -1855,6 +1860,7 @@ Value Interpreter::matchFromNode(const ParseNode& c, const std::string& subject,
     // `.orig`/.prematch/.postmatch read the WHOLE subject when the builder has
     // it to share; the callers that never did keep not doing it.
     if (orig) cv.extM() = orig;
+    giveMade(cv, c.made);
     auto span = [&](long f, long t) {
         Value m = Value::matchVal(subject.substr(f, t - f), f, t);
         if (orig) m.extM() = orig;
@@ -2233,17 +2239,13 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     std::shared_ptr<std::string> origStr;
     if (subjCow) origStr = sharedSubject(*subjCow);
     GrammarHooks ssHooks;
-    RxCodeRun codeRun{subj, origStr, -1, {}, {}};
+    RxCodeRun codeRun{subj, origStr, -1, {}};
     unsigned codeWants = literal ? 0 : rxCodeWants(realPat);
     if (!literal) for (auto& nr : namedRegex_) codeWants |= rxCodeWants(nr.second);
     if (codeWants) rxCodeHooks(ssHooks, codeWants, codeRun);
     const bool wantSsHooks = codeWants != 0;
     std::vector<RxMatch> matches;
-    std::vector<PRef<Value>> mades;   // …and what the code of each `make`d, when there is code
-    auto found = [&](const RxMatch& m) {
-        matches.push_back(m);
-        if (wantSsHooks) { mades.push_back(codeRun.made); codeRun.made = PRef<Value>(); }
-    };
+    auto found = [&](const RxMatch& m) { matches.push_back(m); };
     // Only `:g`, `:x`, `:nth` (and `:ov`, which sets :g) select past the
     // first match. Without them the search stops there: collecting every
     // later match first made `.match(/…/, :pos($p))` cost the rest of the
@@ -2317,7 +2319,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
             pos = idx < foldStart.size() ? foldStart[idx] : (long)folded.size() + 1;
         }
         while (pos >= 0 && pos <= (long)folded.size() && re.search(folded, pos, mm, nullptr, nullptr, useHooks)) {
-            RxMatch om; om.matched = true; om.from = toOrig(mm.from); om.to = toOrig(mm.to);
+            RxMatch om; om.matched = true; om.from = toOrig(mm.from); om.to = toOrig(mm.to); om.made = mm.made;
             found(om);
             if (firstOnly) break;
             pos = advanceAfter(mm.from, mm.to);
@@ -2426,9 +2428,7 @@ std::string Interpreter::substSelect(const std::string& subj, const std::string&
     if (!origStr) origStr = std::make_shared<std::string>(subj);
     // (the one builder: a Match of `.match(:g)` has what a Match of `~~` has)
     auto build = [&](const RxMatch& mm) {
-        Value v = matchFromSearch(mm, subj, origStr);
-        if (const size_t k = (size_t)(&mm - matches.data()); k < mades.size() && mades[k]) v.setPairVal(mades[k]);
-        return v;
+        return matchFromSearch(mm, subj, origStr);
     };
     auto interp = [&](const std::string& s, const Value& mv) -> std::string {
         std::string r;

@@ -268,7 +268,7 @@ Value Interpreter::runRxCodePlan(const RxPlan& p, const std::string& subject, co
     std::shared_ptr<std::string> orig;
     if (held) orig = sharedSubject(*held);
     GrammarHooks hooks;
-    RxCodeRun run{subject, orig, routine || !declKind.empty() ? 0 : -1, {}, {}};
+    RxCodeRun run{subject, orig, routine || !declKind.empty() ? 0 : -1, {}};
     rxCodeHooks(hooks, p.wants, run);
     Value res;
     if (all) { res = Value::array(); res.isList = true; }
@@ -285,11 +285,9 @@ Value Interpreter::runRxCodePlan(const RxPlan& p, const std::string& subject, co
         }
         for (long pos = 0; pos <= (long)subject.size();) {
             RxMatch m;
-            run.made = PRef<Value>();
             if (!re->search(subject, pos, m, SubResolver(), nullptr, &hooks)) break;
             if (!orig) orig = std::make_shared<std::string>(subject);
             Value one = matchFromSearch(m, subject, orig);
-            run.give(one);
             if (!all) { res = std::move(one); break; }
             res.arr()->push_back(std::move(one));
             pos = m.to > m.from ? m.to : m.to + 1;
@@ -333,6 +331,7 @@ Value Interpreter::matchFromSearch(const RxMatch& m, const std::string& subject,
     auto mk = [&](long from, long to) { return spanMatch(origStr, from, to); };
     Value v = Value::matchVal(subject.substr(m.from, m.to - m.from), m.from, m.to);
     v.extM() = origStr;
+    giveMade(v, m.made);
     // A capture that captured something ITSELF was recorded as a child, and
     // that record — not the bare span — is what `$n` answers, so `$0[0]` of
     // `( (a) (b) )` reaches the inner captures.

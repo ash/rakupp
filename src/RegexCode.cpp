@@ -56,6 +56,7 @@ Value Interpreter::runRxCode(RxCodeRun& run, const std::string& code, const RxCo
         if (at.cc->capReps) cur.capReps = *at.cc->capReps;
         if (at.cc->listCaps) cur.listCaps = *at.cc->listCaps;
         cur.listNames = at.cc->listNames;
+        if (at.cc->made) cur.made = *at.cc->made;
     }
     const Value cursor = built(cur);
     static const std::string kSlash = "$/", kCursor = "$\xC2\xA2", kSelf = "self";
@@ -84,12 +85,12 @@ Value Interpreter::runRxCode(RxCodeRun& run, const std::string& code, const RxCo
         RxMatch sm; sm.matched = true; sm.from = sm.to = run.selfFrom >= 0 ? run.selfFrom : at.from;
         hold.env->define(kSelf, built(sm)); hold.selfVar = true;
     }
-    Value made;
+    Value made = cursor;   // (a copy of it, by which `$/.make(…)` knows its target)
     if (!assertion) { tctx().makeTargets.push_back(&made); hold.made = true; }
     Value out = Value::nil();
     try { out = evalRxCode(code, block, &run.states); }
     catch (RakuError& e) { if (!regexBlockErrorStaysQuiet(e)) throw; }
-    if (made.pairVal()) run.made = made.pairValS();
+    if (made.pairVal() && at.cc && at.cc->made) *at.cc->made = rxMade(made.pairValS());
     return out;
 }
 
@@ -152,7 +153,7 @@ bool Interpreter::rxCallsDeclared(const std::string& p) {
 }
 
 CallRegex::CallRegex(Interpreter& in, const std::string& subject, const std::string& pattern)
-    : I(in), subj(subject), re(compileRegexCached(pattern, "")), run{subj, orig, -1, {}, {}} {
+    : I(in), subj(subject), re(compileRegexCached(pattern, "")), run{subj, orig, -1, {}} {
     unsigned wants = Interpreter::rxCodeWants(pattern);
     if (I.rxCallsDeclared(pattern) || ((wants & RxWants::Pattern) && !I.namedRegex_.empty())) {
         I.lexSubResolver(resolver, lexNames, use);
@@ -162,7 +163,6 @@ CallRegex::CallRegex(Interpreter& in, const std::string& subject, const std::str
     if (wants) { I.rxCodeHooks(hooks, wants, run); use = &hooks; }
 }
 bool CallRegex::search(long pos, RxMatch& m) {
-    run.made = PRef<Value>();
     LexRegexScope scope(lexNames.empty() ? nullptr : &lookup);   // (for this search: a `.split` has several of these)
     return re->ok() && pos <= (long)subj.size() && re->search(subj, pos, m, resolver, lexNames.empty() ? nullptr : &lexNames, use);
 }
@@ -175,9 +175,7 @@ bool CallRegex::span(long pos, long& from, long& to) {
 }
 Value CallRegex::match(const RxMatch& m) {
     if (!orig) orig = std::make_shared<std::string>(subj);
-    Value v = I.matchFromSearch(m, subj, orig);
-    run.give(v);
-    return v;
+    return I.matchFromSearch(m, subj, orig);
 }
 
 }

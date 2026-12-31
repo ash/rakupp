@@ -210,6 +210,7 @@ struct RxCursorCaps {
     std::shared_ptr<const std::set<int>> listCaps;
     std::shared_ptr<const std::set<std::string>> listNames;
     bool block = true;   // the code is a `{ … }` or an assertion, not a `:my …;`
+    std::shared_ptr<const void>* made = nullptr;   // where a `make` in the code goes, the frame's (MState::made)
 };
 struct ParseNode {
     std::string name;
@@ -247,6 +248,7 @@ struct ParseNode {
     // Null whenever the parse declared no dynamics, which is the usual case and
     // reduces the cost for most grammars to one null pointer per node.
     std::shared_ptr<const void> dynScope;
+    std::shared_ptr<const void> made;   // what the callee's own code `make`d (outside a grammar), opaque too: RegexCode.h
 };
 
 // Result of a regex match against a subject string (byte offsets).
@@ -260,6 +262,7 @@ struct RxMatch {
     ChildMap children;                                  // per-name occurrence list; repeated captures collate here
     std::shared_ptr<const std::set<std::string>> listNames; // subrule keys under a quantifier → always list-valued
     std::shared_ptr<const std::set<std::string>> hashNames; // `%<name>=…` keys → built as a Hash of matched strings
+    std::shared_ptr<const void> made;                   // what its own code `make`d (ParseNode::made)
 };
 
 // A capture that captured something of its own is recorded as a child under this
@@ -506,6 +509,7 @@ private:
     std::shared_ptr<std::set<std::string>> listNames_; // subrule capture keys under a repetition quantifier
     std::shared_ptr<std::set<std::string>> hashNames_; // `%<name>=…` hash-valued capture keys
     static bool subtreeCaptures(const Node* n); // does anything under here capture?
+    static bool subtreeMakes(const Node* n);    // …or run a block that may `make`?
     bool singleEnd(const Node* n) const;  // can a match of it from one position end in one place only?
     void collectListNames(const Node* n); // walk a quantified atom, gathering capturing subrule keys
     void markRepeatedNames();             // …and the names a single path can reach twice
@@ -629,6 +633,9 @@ public:
         // bits at 134 MB, and every match on such a subject failed at once.
         int64_t steps = 0;
         int64_t stepLimit = 8000000 + 16 * (int64_t)s.size();
+        // The last `make` of THIS frame's code. Every regex called has its own, and
+        // so has a `( … )`: `$<r>.made` is what `r` made, and `$/.made` is not.
+        std::shared_ptr<const void> made;
         const void* aliasMoreDone = nullptr;               // the <a=b=rule> node whose extra names are being filed
         // Bare `{…}` blocks QUEUED rather than run where they appear: the matcher
         // is CPS + backtracking, so a block sitting on a branch that is later

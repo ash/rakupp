@@ -1,0 +1,35 @@
+# src/Regex.h MState::made and ParseNode::made, src/Regex.cpp matchNode (Group, Subrule) and matchInlineSub, src/RegexCode.cpp runRxCode, src/InterpreterRegex.cpp matchFromNode, src/RegexPlan.cpp matchFromSearch.
+# The class: outside a grammar, `make` in a block sets the .made of the regex or the `( … )` the block stands in: the Match under `$<name>` or `$0`, and the whole Match only for a block of the pattern itself.
+# Found while probing operators in a grammar's code: `my regex r { \d+ { make 5 } }; ('7' ~~ /<r>/)<r>.made` was Nil.
+=== named
+my regex r { \d+ { make 5 } }; my token t { \d { make 6 } }; my rule u { \d+ { make 7 } }; say ('7' ~~ /<r>/)<r>.made; 'a7' ~~ /<t>/; say $<t>.made; '12' ~~ /<u>/; say $<u>.made, $<u>.ast, $/.made;
+=== alias
+my regex r { \d+ { make 5 } }; '7' ~~ /<x=r>/; say $<x>.made, $<r>.made; '7' ~~ /$<x>=<r>/; say $<x>.made; '7' ~~ /<x=&r>/; say $<x>.made; my $rx = token { \d { make 3 } }; '7' ~~ /<x=$rx>/; say $<x>.made; '7' ~~ $rx; say $/.made; say ('7' ~~ &r).made;
+=== repeated
+my token t { \d { make +$/ * 2 } }; '123' ~~ /<t>+/; say $<t>.map(*.made); '1,2' ~~ /<t>+ % ','/; say $<t>».made; say ('1 2' ~~ m:g/<t>/).map(*<t>.made); say '1 2'.match(/<t>/, :g).map(*<t>.made); say '1 2 3'.match(/<t>/, :x(2)).map(*<t>.made); say '1 2'.comb(/<t>/, :match).map(*<t>.made); say '1a2b'.split(/<t>/, :v).grep(Match).map(*<t>.made);
+=== substituted
+my token t { \d { make +$/ * 2 } }; say '1 2'.subst(/<t>/, { $<t>.made }, :g); given 'a1' { say S/<t>/{ $<t>.made ~ '!' }/ };
+=== nested
+my token t { \d { make 6 } }; my token n { <t> { make $<t>.made + 1 } }; my token nn { <n> '!' { make $<n>.made * 10 } }; '7!' ~~ /<nn>/; say $<nn>.made, ' ', $<nn><n>.made, ' ', $<nn><n><t>.made; my token k { <t> }; '7' ~~ /<k>/; say $<k>.made, $<k><t>.made; '7' ~~ /<t> { make $<t>.made + 1 }/; say $/.made, $<t>.made;
+=== recursive
+my token rec { '(' <rec>? ')' { make ($<rec> ?? $<rec>.made !! 0) + 1 } }; '((()))' ~~ /<rec>/; say $<rec>.made, $<rec><rec>.made;
+=== group
+'7' ~~ / (\d { make 3 }) /; say $0.made, $/.made; '7' ~~ / $<g>=(\d { make 3 }) /; say $<g>.made, $/.made; '7' ~~ / [\d { make 3 }] /; say $/.made; '7' ~~ / $<g>=[\d { make 3 }] /; say $<g>.made, $/.made; '78' ~~ / (\d { make 4 }) (\d { make 5 }) { make 6 } /; say $0.made, $1.made, $/.made; my token t { \d { make 6 } }; '7' ~~ / (<t>) /; say $0<t>.made, $0.made;
+=== group-repeated
+my $n = 0; '78' ~~ / (\d { make ++$n })+ /; say $0.map(*.made), $/.made; '78' ~~ / (\d { make 1 } | \D)+ /; say $0.elems, $0[1].made;
+=== backtracked
+my regex b { \d+ { make ~$/ } }; '123' ~~ / <b> 3 /; say $<b>.made; '12' ~~ / <b> 'x' | <b> /; say $<b>.made; my regex c { [ \d { make 1 } 'x' || \d ] }; '7' ~~ /<c>/; say $<c>.made; my regex d { \d { make 1 } \d { make 2 } }; '78' ~~ /<d>/; say $<d>.made; '1a2b' ~~ / \d { make +$/ } b /; say $/.made; say ('12' ~~ m:ex/<b>/).map(*<b>.made); say ('12' ~~ m:ov/<b>/).map(*<b>.made);
+=== not-the-caller-s
+my token t { \d { make 6 } }; '7' ~~ / <?t> \d /; say $/.made; '7' ~~ / <?before <t>> \d /; say $/.made; '7' ~~ / <?before \d { make 3 }> \d /; say $/.made; 'a7b' ~~ / <?after <t>> b /; say $/.made; '7' ~~ / <t> /; say $/.made; '7' ~~ / <!before <t> x> <t> /; say $<t>.made;
+=== read-in-the-pattern
+my $s; '7' ~~ / \d { make 3 } { $s = $/.made } /; say $s; my token t { \d { make +$/ } }; say so '1x' ~~ / <t> <?{ $<t>.made == 1 }> x /; say so '1x' ~~ / <t> <?{ $<t>.made == 2 }> x /; my @m; '12' ~~ / [<t> { @m.push: $<t>.tail.made }]+ /; say @m;
+=== what-is-made
+my token z { \d { make 0 } }; '7' ~~ /<z>/; say $<z>.made; my token a { \d { make [1, 2] } }; '7' ~~ /<a>/; say $<a>.made.raku; my token o { (\d) { make $0 * 2 } }; '7' ~~ /<o>/; say $<o>.made; my token m { \d { $/.make(4) } }; '7' ~~ /<m>/; say $<m>.made; my token arg($n) { \d { make $n } }; '7' ~~ /<arg(9)>/; say $<arg>.made; my token q { \d }; '7' ~~ /<q>/; say $<q>.made;
+=== matched-elsewhere
+my token t { \d { make +$/ } }; given '9' { when /<t>/ { say $<t>.made } }; if '8' ~~ /<t>/ { say $<t>.made }; say '77'.match(/<t>/, :pos(1))<t>.made; for <1 2> { $_ ~~ /<t>/; print $<t>.made }; say ''; say <1 b 3>.first(/<t>/); say <1 b 3>.map({ $_ ~~ /<t>/ ?? $<t>.made !! '-' });
+=== interpolated
+my $rx = / \d { make 6 } /; my @rx = $rx, /x/; '7' ~~ / $rx /; say $/.made; '7' ~~ / <$rx> /; say $/.made; '7' ~~ / @rx /; say $/.made; '7' ~~ / { make 1 } $rx /; say $/.made; '7' ~~ / $rx { make 1 } /; say $/.made; '77' ~~ / $rx+ /; say $/.made; '7' ~~ / $<k>=$rx /; say $<k>.made, $/.made; say '7'.match($rx).made; say '7' ~~ $rx, $/.made;
+=== interpolated-named
+my $rx = / (\d) { make 6 } /; '7' ~~ / $<k>=$rx /; say $<k>.made, $<k>[0], $/.made, $/.keys; '78' ~~ / $<k>=$rx+ /; say $<k>.map(*.made); '78' ~~ / $<k>=[$rx+] /; say $<k>.made; '7' ~~ / $<k>=<$rx> /; say $<k>.made, $<k>[0]; '7' ~~ / $<k>=($rx) /; say $<k>.made, $<k>[0]; my $p = / (\d) x /; '7x' ~~ / $<k>=<$p> /; say $<k>, $<k>[0]; '7x' ~~ / $<k>=<$p>? /; say $<k>[0];
+=== next-start
+'1a2b' ~~ / \d { make 5 if $/ eq '1' } b /; say $/.made; my regex r { \d { make 5 if $/ eq '1' } b }; '1a2b' ~~ /<r>/; say $<r>.made; say '1a2b3b'.match(/ \d { make 5 if $/ eq '2' } b /, :g).map(*.made);

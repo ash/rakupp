@@ -258,6 +258,23 @@ here.*
   an error of the same operator in the next.
   A program compiled with `--exe` gave the wrong answer in a grammar's code too,
   and died where a program's `multi infix:<gcd>` left two Ints to the built-in.
+- **`make` in a `my regex` or a `my token` is that regex's.** Outside a grammar
+  one value served the whole match, so the regex called had none and the match
+  around it could get what was not its own:
+
+      my regex r { \d+ { make 5 } }
+      '7' ~~ /<r>/;
+      say $<r>.made;                   # 5, was Nil
+      say $/.made;                     # Nil, was 5
+      my token t { \d { make $/ * 2 } }
+      say '1 2'.subst(/<t>/, { $<t>.made }, :g);   # 2 4, was two empty strings
+      '7' ~~ / (\d { make 3 }) /;
+      say $0.made;                     # 3, was Nil
+
+  It holds under an alias (`<x=r>`), for each `<t>` of `<t>+`, in a regex that
+  calls another, and with `$/.make(…)`. What a lookahead or an interpolated
+  `$rx` makes no longer reaches the match, and `$<k>=$rx` and `$<k>=<$rx>` keep
+  the captures and the `.made` of `$rx`.
 - **`+$k`, `-$k`, `^$k` and `+^$k` of a stored WhateverCode** die, as in Rakudo:
   `my $k = * - 1; say ^$k` was `^0`. `^` and `+^` of a routine die too.
 - **`.squish(:with)` of a Supply** compares each value with the one just before

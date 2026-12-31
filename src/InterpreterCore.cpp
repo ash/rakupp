@@ -21027,18 +21027,13 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
     bool wantHooks = false;
     // `self` in a token's code is where the scan began, for a routine matched directly
     RxCodeRun codeRun{subject, origStr,
-                      !declKind.empty() || (rxVal && rxVal->t == VT::Regex && !rxVal->hashKind.empty()) ? contStart : -1, {}, {}};
+                      !declKind.empty() || (rxVal && rxVal->t == VT::Regex && !rxVal->hashKind.empty()) ? contStart : -1, {}};
     // (a `my regex` body referenced as a subrule carries its own `{…}`, so the visible bodies count too)
     unsigned codeWants = rxCodeWants(pat);
     for (auto& nr : namedRegex_) codeWants |= rxCodeWants(nr.second);
     if (wired) codeWants |= RxWants::Code | RxWants::Test | RxWants::Count;
     if (codeWants) { rxCodeHooks(rmHooks, codeWants, codeRun); wantHooks = true; }
-    // the Match of a search just done, with what its code `make`d
-    auto built = [&](const RxMatch& m) { Value v = build(m); codeRun.give(v); return v; };
-    auto search = [&](long pos, RxMatch& m) {
-        codeRun.made = PRef<Value>();
-        return re.search(subject, pos, m, resolver, &lexNames, useHooks);
-    };
+    auto search = [&](long pos, RxMatch& m) { return re.search(subject, pos, m, resolver, &lexNames, useHooks); };
     // LTM phase 3 (subrule expansion): the NFA builder may inline a named
     // rule's declarative prefix. Mirrors the match path's precedence exactly:
     // any name in namedRegex_ resolves lexically (it shadows builtins, which
@@ -21082,7 +21077,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
         while (re.ok() && pos <= (long)subject.size()) {
             RxMatch m;
             if (!search(pos, m)) break;
-            all.push_back(built(m));
+            all.push_back(build(m));
             pos = (m.to > m.from) ? m.to : m.to + 1;
         }
         long long total = (long long)all.size();
@@ -21128,7 +21123,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
             RxMatch m;
             if (!search(pos, m)) break;
             if (posAdv && m.from != pos) break;      // :p — each match where the last one ended
-            list.arr()->push_back(built(m));
+            list.arr()->push_back(build(m));
             if (overlap) pos = m.from + 1;           // :ov — overlapping matches
             else pos = (m.to > m.from) ? m.to : m.to + 1; // advance past zero-width matches
         }
@@ -21141,7 +21136,7 @@ Value Interpreter::regexMatch(const std::string& subject, std::string_view patte
     const long from0 = (contAdv || posAdv) ? contStart : 0;
     if (re.ok() && from0 <= (long)subject.size() &&
         search(from0, m) && (!posAdv || m.from == from0))
-        mv = built(m);
+        mv = build(m);
     else mv = Value::nil();
     unwire();
     setMatchVar(mv);   // (`$0`, `$<name>` read through it: see evalVarExpr)
