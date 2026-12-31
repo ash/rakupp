@@ -312,6 +312,16 @@ here.*
   'sleep' exited unsuccessfully (exit code: -1, signal: 0)" and, now and then,
   exit status 1. `shell`, `qx` and an awaited `Proc::Async` did the same. The
   program now just ends, as in Rakudo.
+- **A native array as an argument of a native sub** crashed: C got the number
+  of its elements as the address. An `array[T]` parameter takes it now, and
+  what C writes there is in the array. `array[int]`, `array[num]` and the
+  64-bit ones are not copied while they are packed. A list given for a
+  `CArray`, `Blob` or `Pointer` crashed the same way, and is refused:
+
+      sub memcpy(array[num64], array[num64], size_t) is native {*}
+      my num64 @from = 1.5e0, 2.5e0;
+      my num64 @to   = 0e0, 0e0;
+      memcpy(@to, @from, 16);      # @to is [1.5 2.5]
 
 ### Behaves like Rakudo
 

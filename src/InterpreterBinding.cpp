@@ -6655,14 +6655,7 @@ void Interpreter::throwNativeUnbox(const Value& v, NatKind k) {
         throw RakuError{Value::typeObj("X::AdHoc"),
             "Cannot unbox a type object (" + v.typeName() + ") to " +
             (isU ? "an unsigned int" : isNum ? "a num" : isStr ? "a str" : "int") + "."};
-    std::string repr = "P6opaque", name = "Junction";
-    if (!isJunction(v)) {
-        if (v.t == VT::Object && v.obj() && v.obj()->cls && !v.obj()->cls->repr.empty()) repr = v.obj()->cls->repr;
-        else if (v.hashKind == "Buf" || v.hashKind == "Blob") repr = "VMArray";
-        else if (v.hashKind == "CArray") repr = "CArray";
-        else if (v.hashKind == "Pointer") repr = "CPointer";
-        try { name = methodCall(v, "^name", {}).toStr(); } catch (...) { name = v.typeName(); }
-    }
+    const auto [repr, name] = nativeReprOf(*this, v);
     if (repr == "P6opaque")
         throw RakuError{Value::typeObj("X::AdHoc"),
             std::string("This type cannot unbox to a native ") +
@@ -8329,6 +8322,8 @@ Value Interpreter::callNative(Callable& c, ValueList& args, const std::vector<Ex
         return b && !b->view && !v.s.empty() ? v.s.mutInPlace() : nullptr;
     };
 
+    NcArrayArgs arrays(*this, args);   // the native arrays among them (NativeCallArrays.cpp)
+
     // ONE marshalling pass feeds both call tails. Every argument becomes a slot
     // holding the raw bytes at its DECLARED width (what libffi reads) plus the
     // value the fixed-prototype fallback would push (always widened to
@@ -8407,6 +8402,7 @@ Value Interpreter::callNative(Callable& c, ValueList& args, const std::vector<Ex
         NcSlot& s = slots[i];
         const Param* p = (prm && i >= pOff && i - pOff < prm->size()) ? &(*prm)[i - pOff] : nullptr;
         std::string pt = p ? p->type : "";
+        std::string base = pt.substr(0, pt.find('['));   // `array` of `array[num64]`
         // …through any `constant` alias standing for a native type. Without this
         // `FT_Int is rw` was not a native scalar at all, so the out-parameter was
         // never written back and Font::FreeType read an empty version string.
@@ -8417,11 +8413,13 @@ Value Interpreter::callNative(Callable& c, ValueList& args, const std::vector<Ex
                 if (av && av->t == VT::Type && av->s != pt) {
                     bool bsgn, bflt;
                     if (ncScalarWidth(av->s.copyText(), bsgn, bflt)) pt = av->s.str();
+                    else base = av->s.copyText().substr(0, av->s.find('['));   // `my constant Doubles = array[num64]`
                 }
             }
         }
         bool sgn, isFlt; int w = ncScalarWidth(pt, sgn, isFlt);
         bool fp = isFlt || (pt.empty() && (v.t == VT::Num || v.t == VT::Rat));
+        if (void* at = nullptr; arrays.take(i, base, p && p->sigil == '@' && !p->slurpy, at)) { putPtr(s, at); continue; }
         bool rwPtr = p && p->isRw && (pt == "Pointer" || pt.rfind("Pointer[", 0) == 0);
         // A CPointer-repr CLASS declared `is rw` is the same sqlite3** shape,
         // only spelled with a name: `sqlite3_open(Str, SQLite $handle is rw)`,
@@ -8746,6 +8744,8 @@ Value Interpreter::callNative(Callable& c, ValueList& args, const std::vector<Ex
         line += "\n";
         std::fputs(line.c_str(), stderr);
     }
+
+    arrays.back();
 
     // is-rw copy-back: write each out-param's slot to the caller's lvalue —
     // past a `|` slip (`$native(|@args)`) the container it was flattened from

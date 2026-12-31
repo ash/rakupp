@@ -2107,4 +2107,29 @@ struct Interpreter::CatchFence {
     ~CatchFence() { if (on) t.catchFrames.pop_back(); }
 };
 
+// What a value is to C (NativeCallArrays.cpp): its representation, and its type's name
+std::pair<std::string, std::string> nativeReprOf(Interpreter& I, const Value& v);
+// The native arrays among the arguments of one NativeCall (NativeCallArrays.cpp)
+class NcArrayArgs {
+public:
+    NcArrayArgs(Interpreter& interp, ValueList& a) : I(interp), args(a) {}
+    bool take(size_t i, const std::string& base, bool sigil, void*& at);
+    void back();
+private:
+    struct Given {
+        const void* body;             // whose elements: an array given twice is one address
+        size_t arg;
+        std::string et;               // the element type, as ncReadElem knows it
+        int width;
+        bool words;                   // C has the array's own words, and there is no copy
+        std::vector<int64_t> buf;     // the copy
+        std::vector<int64_t> sent;    // …as C got it, so that only a change is stored
+    };
+    void* address(size_t i, std::string et);
+    [[noreturn]] void refuse(size_t i, const std::string& base);
+    Interpreter& I;
+    ValueList& args;
+    std::deque<Given> given;
+};
+
 } // namespace rakupp

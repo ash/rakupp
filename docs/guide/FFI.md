@@ -248,6 +248,7 @@ path rather than a fast one and a general one.
 | `Str` | `char*` | pointer |
 | `Buf` / `Blob` | the bytes, copied back after the call | pointer |
 | `Pointer` `Pointer[T]` `CArray[T]` | the pointer | pointer |
+| `array[T]`, given a native array such as `my num64 @a` | its elements; what C writes there is in the array | pointer |
 | `Pointer[void]` | C's `void *` — a pointer at nothing in particular | pointer |
 | a `repr('CStruct')` / `CPointer` / `CUnion` class | a pointer to it | pointer |
 | `&callback (…)` | a C function pointer | pointer |
@@ -366,6 +367,23 @@ Also available: `CArray[T]` (element read/write, with in-place mutation copied
 back), `Pointer[T]` with `.deref`, `nativecast`, `cglobal`, and `is rw`
 out-parameters marshalled as `T*` — including the `sqlite3**` shape where C
 wants somewhere to *write* a pointer.
+
+A native array goes to C without a `CArray` in between, when the parameter is
+an `array[T]`:
+
+```raku
+use NativeCall;
+sub memcpy(array[num64], array[num64], size_t) is native {*}
+
+my num64 @from = 1.5e0, 2.5e0;
+my num64 @to   = 0e0, 0e0;
+memcpy(@to, @from, 16);
+say @to;                    # [1.5 2.5]
+```
+
+An array of `int`, `int64`, `num` or `num64` is not copied as long as Raku++
+keeps it packed, however long it is. One of another type is copied there and
+back.
 
 A struct passed to C is passed **as a pointer**, which is what Rakudo does too.
 
