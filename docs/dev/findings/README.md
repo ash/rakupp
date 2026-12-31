@@ -382,6 +382,13 @@ logs and the reviews. This page is the complete list.
   - gfortran's `matmul` intrinsic is 18× Raku's loop.
   - The store undo log now copies the arrays at 1/16 of their size: compiled
     axpy 26.4 → 13.8 ms.
+- **[NUMERIC-PARALLEL-BASELINE-2026-12-30.md](NUMERIC-PARALLEL-BASELINE-2026-12-30.md)**
+  *(2026-12-30, on 5.13.0-97)* — 53 whole-array forms over ten million numbers,
+  against C and Rakudo, with the memory and the unpacked arrays of each: the
+  baseline of NUMERIC-PARALLEL-PLAN.
+  - A native array that was unpacked once never gets a kernel again: `.sum` 6
+    ms, 147 after a `.head`.
+  - The same loop is 13 to 23 times slower on workers than on one thread.
 - **[VALUE-POOL-INDEX-2026-11-10.md](VALUE-POOL-INDEX-2026-11-10.md)**
   *(2026-11-10, on the 32-byte `Value`)* — would it pay to keep every `Value`
   in one pre-allocated pool and have variables and elements hold a 32-bit

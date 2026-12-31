@@ -519,12 +519,12 @@ from fields into native arrays.
      the hyper operators, `[op]` and `[\op]`, `.hyper`/`.race`, and `hyper
      for`/`race for`.
    - **Where it starts:** the hyper operators already run as native loops on
-     every core, but their answers come back as boxed Values. Reductions are
-     serial and unpack the array. Worker loops over native arrays run
-     interpreted.
+     every core, but their answers come back as boxed Values. Reductions of a
+     native array read its words, on one core. Worker loops over native arrays
+     run interpreted.
    - **The number:** `[+] (@a »*« @b)` over two 10⁷-element `num` arrays within
-     2× of a C loop on the same threads. Today it is 62× a single C thread
-     (317 ms against 5.1 ms).
+     2× of a C loop on the same threads. On 2026-12-30 it was 5× a single C
+     thread (26 ms on ten threads against 5.5); in October, 62×.
 3. **Text Raku** ([TEXT-PLAN.md](TEXT-PLAN.md)).
    - **What:** Perl's job at Perl's speed, keeping Raku's grapheme strings,
      grammars and Unicode by default.

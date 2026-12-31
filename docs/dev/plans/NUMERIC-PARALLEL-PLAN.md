@@ -38,7 +38,12 @@ without new syntax.*
   times.
 - **Data:** every table is over 10⁷-element arrays unless it says otherwise.
 - **Re-measuring:** the [appendix](#appendix-the-measurement) has the
-  scripts. P0 moves them into `tools/bench/parallel/`.
+  scripts. P0 moved them into `tools/bench/parallel/`.
+
+**P0 is done (2026-12-30), and it moved the picture.** Much of what this page
+measured in October has been fixed since, by other plans.
+[P0 as built](#p0-as-built) has today's numbers and what they change; the
+sections between here and there are October's.
 
 ---
 
@@ -261,7 +266,7 @@ count. P3 multiplies what P1 and P2 leave.
 
 | Phase | What | Complexity | The gap it closes |
 |---|---|---|---|
-| P0 | Benches, the C ceiling, the unpack census | S | — |
+| P0 ✓ | Benches, the C ceiling, the unpack census | S | — |
 | P1 | Packed in, packed out; reductions over the words | M | `.sum` 80 → ~5 ms with no unpack; `my num @c = @a »*« @b` 193 → ~5 ms |
 | P2 | Fusing trees of hyper operators, reductions included | L | `[+] (@a »*« @b)` 317 → ~5 ms on one thread |
 | P3 | Parallel reductions, and the float decision | M | the dot product ~5 → ~1.5 ms; `[max]` 738 → ~1 ms |
@@ -284,6 +289,98 @@ count. P3 multiplies what P1 and P2 leave.
   −0e0, subnormals, and Ints near 2⁶³. Every kernel form runs against
   `RAKUPP_NO_KERNELS=1` and the two `.raku` outputs are compared. It guards
   every later phase.
+
+#### P0 as built
+
+Done 2026-12-30, with no engine change.
+
+- **The benches:** [numeric.raku](../../../tools/bench/parallel/numeric.raku)
+  has 53 forms, one a process. `sweep.raku --set=numeric` runs them in turns, on
+  two binaries or with a variable set.
+  [numeric-ceiling.c](../../../tools/bench/parallel/numeric-ceiling.c) is the C.
+- **The census:**
+  [numeric-census.raku](../../../tools/bench/parallel/numeric-census.raku)
+  gives the arrays each form unpacks, its memory and its CPU time.
+- **The bit-identity harness:**
+  [t/oracle/hyper-bits.raku](../../../t/oracle/hyper-bits.raku). Random
+  expressions run with the kernels, without them, on one thread, and element by
+  element with the scalar operators. It runs in CI. Three mistakes planted in a
+  copy of the kernels (an overflow let through, `<=` wrong for NaN, `-0e0` read
+  as `0e0`) were each caught.
+- **The whole table:**
+  [NUMERIC-PARALLEL-BASELINE-2026-12-30.md](../findings/NUMERIC-PARALLEL-BASELINE-2026-12-30.md).
+
+**The five numbers, over 10⁷ elements:**
+
+| | October | now | C | goal |
+|---|--:|--:|--:|---|
+| 1. `[+] (@a »*« @b)` | 317 ms | 26 (59 on one thread) | 5.5 | within 2× |
+| 2. `my num @c = @a »*« @b` | 193 ms | 80 | 5.5 | within 2× |
+| 3. `@a.sum`, array still packed | 80 ms, no | **6.1, yes** | 5.3 | met |
+| 4. `hyper for` storing `f(@a[$i])`, against its serial `for` | 1.0–1.2× as fast | **23× slower** | | 3× as fast |
+| 5. CPU of `.hyper.map` over `.map` | 4.6× | 7.3× | | at most 1.5× |
+
+*(C for number 2 is 5.5 ms rather than 2.5, because it now pays for the new
+array's memory, as Raku does.)*
+
+**What P0 found that the plan did not know:**
+
+1. **An array that was unpacked once stays slow for good.** `.head`, `.map`,
+   `.join`, `.gist`, `.sort` or a slice unpacks it, and from then on no hyper
+   kernel takes it and no loop kernel reads its words. Untyped arrays of numbers
+   pack themselves now, so it is true of them as well:
+
+   | after one `@a.head` | before | after |
+   |---|--:|--:|
+   | `my num @c = @a »*« @b` | 80 ms | 334 |
+   | `@a.sum` | 6.1 ms | 147 |
+   | `[+] (@a »*« @b)` | 26 ms | 285 |
+   | `for ^N -> int $i { $s += @a[$i] * @b[$i] }` | 46 ms | 1,254 |
+
+   At 10⁶ elements that makes `.sum` slower than Rakudo's (17.0 ms against
+   15.4). `kSide` turns down a packed array that has been unpacked, without a
+   word in the kernel trace.
+2. **A native array filled by index is often not native.** `@b[$i] = $i * 1e-7`
+   grows the words of an empty `my num @b`. `@b[$i] = $i * -1e-7` does not: the
+   lane that grows them takes literals, variables, elements and arithmetic, and a
+   minus sign, a method, a call, `rand` or `?? !!` is none of these. The general
+   path then unpacks the empty array, and it stays Values for good.
+
+   | 10⁶ elements | Raku++ | Rakudo |
+   |---|--:|--:|
+   | fill with `$i * 1e-7` | 65 ms | 175 |
+   | fill with `$i * -1e-7` | 257 ms | 172 |
+   | `.sum` of the second | 15.3 ms | 12.8 |
+
+   An array that already has its length keeps its words under the same stores.
+3. **Loops on workers are 13 to 23 times slower than the same loop on one
+   thread.** The serial loop compiles now (2,538 ms in October, 46 today). A
+   worker's does not: "container @a while other threads are live". So the dot
+   product split over four `start`s takes 875 ms, `hyper for` storing `@a[$i] *
+   2e0` takes 1,006 against 60, and adding threads makes a program slower.
+4. **`race` and `hyper` around a reduction cost 30 times the reduction.**
+   `@a.race.sum` is 176 ms and unpacks the array; `@a.sum` is 6.
+5. **An Int kernel's answer into an `int` array costs four times what it
+   should.** `@k = @i »*« @j` takes 227 ms. The same product into an untyped
+   array and then into `@k` takes 55.
+6. **`min` and `max` of a list stepped over a Failure.** `(@o »/« @z).min` with a
+   zero in `@z` answered with the rest of the list; Rakudo dies of the division.
+   It was not a kernel's doing. Fixed the same day, in `valueCmp`, and the
+   harness no longer sets these cases apart.
+
+**What was already done** when P0 looked: the reductions over the words in P1
+(all but `.minmax`), growth by index for the simplest right-hand sides, and the
+methods `.log`, `.floor` and `.round` from P8. The dot product still builds its
+list of products (305 MB); it got faster because a Value is 32 bytes now, not
+80, and the fold reads them in place.
+
+**So the order changes.** Items 1 and 2 go first, into P1. An array that should
+hold words and does not makes every other phase miss it: this needs kernels that
+read the Values of an unpacked array, or arrays that pack again, and a store
+that grows the words whatever its right-hand side is. P6 comes next, ahead of P2
+and P3: every other phase makes a fast thing faster, and P6 is the one place
+where asking for more cores makes a program slower. Then the rest of P1 with
+item 5, and P2.
 
 ### P1 — Packed in, packed out
 

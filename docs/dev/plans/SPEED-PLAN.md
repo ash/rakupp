@@ -445,19 +445,22 @@ Correctness first: a crash is worse than a slow core.
 2. **[PARALLEL-SCALING-PLAN.md](PARALLEL-SCALING-PLAN.md):** each worker is
    9–13% over its solo time (C threads: 5%); N=8 gives 5.32× against C's
    6.13×. P7 (the `--exe` hazard probes) and P8 (re-measure the docs).
-3. **[NUMERIC-PARALLEL-PLAN.md](NUMERIC-PARALLEL-PLAN.md),** not started: P0
-   benchmarks with bit-identity; P1 hyper results into packed words
-   (`my num @c = @a »*« @b` 193 ms against C's 2.5); P2 fusion (the
-   numeric twin of S3: a dot product 317 ms, 62× C); P3 parallel reductions;
+3. **[NUMERIC-PARALLEL-PLAN.md](NUMERIC-PARALLEL-PLAN.md),** P0 done: the
+   benchmarks and the bit-identity harness. They put two things first: an array
+   unpacked once never gets a kernel again (`.sum` 6 ms, 147 after a `.head`)
+   and one filled by index is often never packed, and loops on workers run 13 to
+   23 times slower than on one thread (P6). Then P1 hyper results into packed
+   words (`my num @c = @a »*« @b` 80 ms against C's 5.5); P2 fusion (the numeric
+   twin of S3: a dot product 26 ms, 5× C); P3 parallel reductions;
    P4 `.race.map.sum` without the list; P5 the closure tax; P6 native arrays
    in workers; P8 wider kernels. P7, pure user code in `hyper`, is a decision.
    Sealing and the facts pass are what would let P7 be automatic.
 4. **PARALLEL-PLAN P6:** built-ins use spare cores. Not started.
-5. **[NUMERIC-KERNELS-PLAN.md](NUMERIC-KERNELS-PLAN.md),** N0 to N3
-   done (`.base`, `expmod`, `is-prime`, big division and `rand` are ahead of
-   Rakudo now, and the common shapes that missed a loop kernel run in one).
-   Mostly not about threads: `Complex`, where Rakudo is still ahead, and sorting
-   Nums. Its N4 depends on nothing above.
+5. **[NUMERIC-KERNELS-PLAN.md](NUMERIC-KERNELS-PLAN.md),** N0 to N4
+   done (`.base`, `expmod`, `is-prime`, big division, `rand` and `Complex` are
+   ahead of Rakudo now, Nums sort by their bits, and the common shapes that
+   missed a loop kernel run in one). Its N5 is P0 to P2 of item 3; N6, binary
+   big integers, is a decision.
 
 ---
 

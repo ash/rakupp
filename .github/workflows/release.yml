@@ -611,6 +611,12 @@ jobs:
           RAKUPP_NO_KERNELS=1 build/rakupp t/oracle/int.raku --seconds=20
           build/rakupp t/oracle/rat.raku --seconds=30
 
+      # NUMERIC-PARALLEL-PLAN P0: random hyper expressions over numbers, with
+      # the kernels, without them, on one thread, and element by element.
+      - name: Oracle gate, hyper kernels against the scalar operators (POSIX)
+        if: runner.os != 'Windows'
+        run: build/rakupp t/oracle/hyper-bits.raku --seconds=45
+
       # ORACLE-PLAN P3: the Unicode tables against Unicode 18.0's own
       # conformance files (NormalizationTest, GraphemeBreakTest, CollationTest;
       # fetched from unicode.org on the first run, SHA-256 pinned, then cached)
