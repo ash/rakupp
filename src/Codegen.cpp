@@ -2925,9 +2925,9 @@ struct Codegen {
                 return "RT.rtNameTerm(" + cesc(n) + ")";
             }
             case NK::Ternary: {
-                // a branch is a VALUE: `True ?? /y/ !! /z/` is the Regex (exVal)
                 auto* t = static_cast<Ternary*>(e);
-                return "(" + exBool(t->cond.get()) + " ? (" + exVal(t->then.get()) + ") : (" + exVal(t->els.get()) + "))";
+                auto br = [&](Expr* x) { return hasWhatever(x) ? exArg(x) : exVal(x); };   // a branch is a VALUE: `True ?? /y/ !! /z/` is the Regex; a `*` in one is its closure
+                return "(" + exBool(t->cond.get()) + " ? (" + br(t->then.get()) + ") : (" + br(t->els.get()) + "))";
             }
             case NK::NqpOp: {
                 // `use nqp` subset. Control forms emit native C++ (their args must
@@ -9686,7 +9686,7 @@ struct Codegen {
                 std::string lastKey = cesc(keys.back());
                 std::string has;   // any of its keys passed
                 for (auto& k : keys) has += (has.empty() ? "" : " || ") + std::string("rtHasNamed(__a, ") + cesc(k) + ")";
-                if (p.defaultVal) bind(sigilled(typedInit(chain + "(rtHasNamed(__a, " + lastKey + ") ? rtNamed(__a, " + lastKey + ") : (" + ex(p.defaultVal.get()) + "))"), "true"));
+                if (p.defaultVal) bind(sigilled(typedInit(chain + "(rtHasNamed(__a, " + lastKey + ") ? rtNamed(__a, " + lastKey + ") : (" + exArg(p.defaultVal.get()) + "))"), "true"));
                 else if (typed)    // an unpassed typed named parameter holds its type object
                     bind("(" + has + ") ? " + typedInit(chain + "rtNamed(__a, " + lastKey + ")") +
                          " : Value::typeObj(" + cesc(p.type) + ")");
@@ -9699,7 +9699,7 @@ struct Codegen {
                 attrParam(p.defaultVal ? "true" : has);
                 continue;
             }
-            if (p.defaultVal) bind(sigilled(typedInit("rtHasPos(__a, " + pos + ") ? rtPos(__a, " + pos + ") : (" + ex(p.defaultVal.get()) + ")"), "true"));
+            if (p.defaultVal) bind(sigilled(typedInit("rtHasPos(__a, " + pos + ") ? rtPos(__a, " + pos + ") : (" + exArg(p.defaultVal.get()) + ")"), "true"));
             else if (typed && p.optional)   // …and so does an unpassed typed optional one
                 bind("rtHasPos(__a, " + pos + ") ? " + typedInit("rtPos(__a, " + pos + ")") + " : Value::typeObj(" + cesc(p.type) + ")");
             else if (p.optional && (!sd.empty() || p.sigil == '&'))   // (an unpassed `@a?` an empty container, as a named one's; `&c?` is (Callable))
@@ -9840,7 +9840,7 @@ struct Codegen {
                 const bool literal = de->kind == NK::IntLit || de->kind == NK::NumLit || de->kind == NK::StrLit ||
                                      de->kind == NK::BoolLit || de->kind == NK::AllomorphLit;
                 d += literal ? " __at.hasDefVal = true; __at.defVal = " + ex(a.def.get()) + ";"
-                             : " __at.buildFn = Value::closure([=](ValueList&)->Value{ return " + (rxValueLit(a.def.get()) ? rxValue(a.def.get()) : ex(a.def.get())) + "; });";
+                             : " __at.buildFn = Value::closure([=](ValueList&)->Value{ return " + exArg(a.def.get()) + "; });";
             }
             d += " " + ci + "->attrs.push_back(__at); }";
             line(1, d);

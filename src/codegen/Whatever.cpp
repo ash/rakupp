@@ -48,7 +48,7 @@ bool codegenHasWhatever(Expr* e) {
             if ((b->lhs->kind == NK::Whatever && b->lhs->inParens) || (b->rhs->kind == NK::Whatever && b->rhs->inParens)) throw CodegenError{"`(*)` as an operand"};
             return codegenHasWhatever(b->lhs.get()) || codegenHasWhatever(b->rhs.get()); }
         case NK::Unary:  return static_cast<Unary*>(e)->op != "capture" && codegenHasWhatever(static_cast<Unary*>(e)->operand.get());   // (`\(*)` holds the star)
-        case NK::Ternary: { auto* t = static_cast<Ternary*>(e); return codegenHasWhatever(t->cond.get()) || codegenHasWhatever(t->then.get()) || codegenHasWhatever(t->els.get()); }
+        // (a ternary picks a side, as `||` does: each branch composes alone)
         // Only the invocant is part of THIS whatever-curry; arguments are their
         // own closure scopes (e.g. `.grep(* %% 3)`), handled when each arg is emitted.
         case NK::MethodCall: {

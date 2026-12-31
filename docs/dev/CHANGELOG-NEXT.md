@@ -298,6 +298,10 @@ here.*
       sub f($x) { $x eq "b" }
       say <a b>.grep(* ~~ &f);                         # (b), died before
 
+- **A `*` in a branch of `?? !!` compiles.** The whole ternary became one
+  closure of two arguments: `<1 2 3>.map(1 ?? * + 1 !! * + 2)` died with
+  `--exe` and was `(2 4)` with `--target=js`. It is `(2 3 4)`. A parameter
+  whose default is a method on a star, `-> $z = *.a { … }`, died with `--exe`.
 - `--target=js` gives the left star of `* R- *` the first argument, and
   `%(a => * + 1)` is a Hash there.
 

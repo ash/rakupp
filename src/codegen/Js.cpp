@@ -709,7 +709,6 @@ struct JsGen {
                     return b->lhs->kind == NK::Whatever || b->rhs->kind == NK::Whatever;
                 return hasWhatever(b->lhs.get()) || hasWhatever(b->rhs.get()); }
             case NK::Unary: return hasWhatever(static_cast<Unary*>(e)->operand.get());
-            case NK::Ternary: { auto* t = static_cast<Ternary*>(e); return hasWhatever(t->cond.get()) || hasWhatever(t->then.get()) || hasWhatever(t->els.get()); }
             // `* => True` as an argument is a curry over the WHOLE pair, the way
             // `* + 1` is: `@a.map(* => True)` pairs each element with True. Left
             // out here, the pair kept a literal Whatever as its key and `map` was
