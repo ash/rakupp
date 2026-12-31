@@ -2587,6 +2587,13 @@ ExprPtr Parser::parseExpr(int minbp) {
             advance(); // R
             advance(); // ,
             ExprPtr rhs = parseExpr(BP_COMMA + 1);
+            // (a `*` on either side makes it a WhateverCode, as under any metaoperator)
+            if (isCurryExpr(lhs.get()) || isCurryExpr(rhs.get())) {
+                auto curry = std::make_unique<Binary>();
+                curry->op = "R,"; curry->lhs = std::move(lhs); curry->rhs = std::move(rhs);
+                lhs = std::move(curry);
+                continue;
+            }
             auto list = std::make_unique<ListExpr>();
             list->items.push_back(std::move(rhs));
             // the comma is LIST-associative: `1 R, 2 R, 3` reverses the whole

@@ -178,7 +178,8 @@ inline bool whateverish(const Value& v) {
 // takes the call. The two differ for `* × 2`: named `×`, built-in `*`
 // (uniOpWritten). InterpreterOperators.cpp.
 void setCurryText(Value& v, const Expr* e);   // a WhateverCode just made from `e` learns its source text (CurryText.cpp)
-Value whateverInfixCurry(const std::string& name, const std::string& op, const Value& l, const Value& r);
+bool isMetaInfix(std::string_view op);   // `X~~`, `Zmin`, `R-`, `»+»`, `X`, `Z` (InterpreterOperators.cpp)
+Value whateverInfixCurry(const std::string& name, const std::string& op, const Value& l, const Value& r, bool overUserOp = false);
 
 // `Any` has two spellings inside the interpreter: an untyped slot with nothing
 // in it holds VT::Any (the default-constructed Value), while the TERM `Any`

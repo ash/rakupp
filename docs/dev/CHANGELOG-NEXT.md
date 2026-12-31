@@ -289,6 +289,8 @@ here.*
   `my $k = * - 1; say ^$k` was `^0`. `^` and `+^` of a routine die too.
 - **`.squish(:with)` of a Supply** compares each value with the one just before
   it, as `.squish` of a list does. It compared with the last one it had kept.
+- `--target=js` gives the left star of `* R- *` the first argument, and
+  `%(a => * + 1)` is a Hash there.
 
 ### Fixed: crashes
 
@@ -328,6 +330,14 @@ here.*
   The statement before the handler is still in sink context: a Failure there
   goes to the `CATCH`, and a list, a loop or an `if { … }` leaves Nil.
   `S06-advanced/return.t` needs this from Roast `71495ac0a` on.
+- **A `*` under a metaoperator makes a closure**, whatever the operator is, as
+  in Rakudo since 2026.11. Most did (`* X+ 1`, `* R~ "a"`); `X~~`, plain `Z`
+  and `X`, `Rxx` and `R,` computed with the star itself, and the call died:
+
+      say ((1, 5) X~~ (* > 1))(2);                     # (True True)
+      say (5 Rxx *)(2);                                # (2 2 2 2 2)
+      say (5 R, *)(3);                                 # (3 5)
+
 - **A `*` closure prints as its source**, in `.gist`, `.raku` and `dd`, as in
   Rakudo; it was `WhateverCode.new`. `.Str` is empty and warns:
 

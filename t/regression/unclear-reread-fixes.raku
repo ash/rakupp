@@ -14,7 +14,8 @@ check (1 »~~» -> $x { $x == 1 }).raku, 'Bool::True', '»~~»';
 check ([~~] 1, -> $x { $x == 1 }), True, '[~~]';
 check infix:<~~>(1, -> $ { True }), True, 'infix:<~~> called';
 check ((1, 2) X!~~ -> $ { True }).join(','), 'False,False', 'X!~~';
-check ((1, 2) X~~ *.so).join(','), 'True,True', 'a WhateverCode matcher';
+my $so = *.so;
+check ((1, 2) X~~ $so).join(','), 'True,True', 'a WhateverCode matcher';
 check 3 ~~ -> $ { True }, True, 'the written form, as before';
 
 # rakudo#4102: an encoding name nothing knows dies, as in Rakudo, where it

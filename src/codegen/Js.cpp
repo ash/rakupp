@@ -1489,6 +1489,11 @@ struct JsGen {
         if (op == "R//") { string t = tmp(); return "(R.defined(" + t + " = " + exArg(b->rhs.get()) + ") ? " + t + " : " + exArg(b->lhs.get()) + ")"; }   // the reversed defined-or, still lazy
         if (op == "R||" || op == "Ror") { string t = tmp(); return "(R.truthy(" + t + " = " + exArg(b->rhs.get()) + ") ? " + t + " : " + exArg(b->lhs.get()) + ")"; }
         if (op == "R&&" || op == "Rand") { string t = tmp(); return "(R.truthy(" + t + " = " + exArg(b->rhs.get()) + ") ? " + exArg(b->lhs.get()) + " : " + t + ")"; }
+        if (op.size() > 1 && op[0] == 'R' && !ascii::isalnum((unsigned char)op[1]) && !wcArity.empty() && hasWhatever(b->lhs.get()) && hasWhatever(b->rhs.get())) {
+            string l = tmp(), r = tmp();   // (`* R- *`: the left star takes the first argument)
+            string set = l + " = " + exArg(b->lhs.get()) + ", " + r + " = " + exArg(b->rhs.get());
+            return "(" + set + ", " + binop(op.substr(1), r, l, b->line) + ")";
+        }
         if (op.size() > 1 && op[0] == 'R' && !ascii::isalnum((unsigned char)op[1])) return binop(op.substr(1), exArg(b->rhs.get()), exArg(b->lhs.get()), b->line);
         if (op.size() > 1 && op[0] == 'Z' && op != "Z") return "R.zipOp(" + jsStr(op.substr(1)) + ", " + exArg(b->lhs.get()) + ", " + exArg(b->rhs.get()) + ")";
         if (op.size() > 1 && op[0] == 'X' && op != "X" && op != "Xor" && !ascii::isalpha((unsigned char)op[1])) return "R.crossOp(" + jsStr(op.substr(1)) + ", " + exArg(b->lhs.get()) + ", " + exArg(b->rhs.get()) + ")";

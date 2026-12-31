@@ -40,14 +40,10 @@ bool codegenHasWhatever(Expr* e) {
             // the curried method about $x. Currying the whole expression
             // answered a closure to both. This is the rule evalBinary
             // applies, spelled syntactically.
-            // (`X~~`, `Z!~~` and a hyper `»~~»` too, which the interpreter's
-            // hyperSmartmatchOverCode matches against a WhateverCode on its right)
-            std::string_view o = b->op;
-            auto hyperSide = [](std::string_view s) { return s == ">>" || s == "<<" || s == "\xC2\xBB" || s == "\xC2\xAB"; };
-            if (o.size() >= 6 && hyperSide(o.substr(0, 2)) && hyperSide(o.substr(o.size() - 2)) &&
-                o.substr(2, o.size() - 4) == "~~")   // (not `»!~~»`: curried, as Rakudo has it)
-                o = "~~";
-            if (o.size() >= 2 && o.substr(o.size() - 2) == "~~") return (b->lhs->kind == NK::Whatever && !b->lhs->inParens) || (b->rhs->kind == NK::Whatever && !b->rhs->inParens);
+            // Under a metaoperator (`X~~`, `»~~»`, `Rxx`) a written `*` on either
+            // side composes, as it does for every other infix (metaInfixCurries).
+            const std::string& o = b->op;
+            if (o == "~~" || o == "!~~") return (b->lhs->kind == NK::Whatever && !b->lhs->inParens) || (b->rhs->kind == NK::Whatever && !b->rhs->inParens);
             // (the run-time operator would curry over a `(*)` it is handed)
             if ((b->lhs->kind == NK::Whatever && b->lhs->inParens) || (b->rhs->kind == NK::Whatever && b->rhs->inParens)) throw CodegenError{"`(*)` as an operand"};
             return codegenHasWhatever(b->lhs.get()) || codegenHasWhatever(b->rhs.get()); }

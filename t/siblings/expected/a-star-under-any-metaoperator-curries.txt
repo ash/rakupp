@@ -1,0 +1,102 @@
+=== reverse
+| 1
+| ba
+| ab
+| 2
+| More
+| (1 2 3)
+[exit 0]
+=== reverse-chain
+| 0
+| 2
+[exit 0]
+=== reverse-short-circuit
+| 03
+| 7
+| 4
+[exit 0]
+=== reverse-repeat-sequence-comma
+| (2 2 2 2 2)
+| (1 2 3 4 5)
+| (3 5)
+| (3 2 1)
+| 4 => 1
+[exit 0]
+=== reverse-smartmatch
+| True
+| False
+[exit 0]
+=== cross
+| (2 3)
+| (4 5)
+| (True True)
+| (3 3)
+| (Less Same More)
+[exit 0]
+=== cross-over-repeat-and-pair
+| $(((1, 1).Seq, (2, 2).Seq).Seq)
+| $((1 => "a", 1 => "b", 2 => "a", 2 => "b").Seq)
+[exit 0]
+=== cross-over-reverse
+| (0 -1)
+| (0 -1)
+[exit 0]
+=== zip
+| (3 8)
+| (1 2)
+| $((:a(1), :b(2)).Seq)
+[exit 0]
+=== plain-zip-and-cross
+| WhateverCode
+| ((1 3) (2 4))
+| WhateverCode
+| ((3 1) (3 2) (4 1) (4 2))
+[exit 0]
+=== hyper
+| (4 6)
+| (ax bx)
+| (4 5)
+| (False True)
+[exit 0]
+=== over-a-user-infix
+| 2.1
+| (1.3 2.3)
+| (1.3 2.3)
+| (1.3 2.4)
+[exit 0]
+=== a-stored-closure-is-an-operand
+| (False True)
+| (False True)
+| Bool
+[exit 0]
+=== a-star-in-a-list-is-an-operand
+| Seq
+| Seq
+[exit 0]
+=== bare-smartmatch-with-code
+| (b)
+| (a)
+| (a)
+| (2 3)
+[exit 0]
+=== bare-smartmatch-with-a-star-on-the-right
+| True
+| 5 ~~ * > 7
+| WhateverCode
+| True
+[exit 0]
+=== an-operator-that-uses-the-star-up-is-an-operand
+| (1a 2b)
+| (2 4)
+| ((a 1) (b 1) (c 1))
+| (2 1)
+| WhateverCode
+[exit 0]
+=== a-ternary-picks-a-side
+| 1
+| * + 1
+| 4
+| (2 3 4)
+| 8
+| A
+[exit 0]

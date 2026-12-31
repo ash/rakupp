@@ -19,6 +19,68 @@ bool Interpreter::whateverArrivedAsValue(Binary* b, const Value& l, const Value&
     return !exprHasWhateverLit(b->lhs.get()) && !exprHasWhateverLit(b->rhs.get());
 }
 
+// An infix made by a metaoperator: `X`, `Z`, `R` or `S` in front of another one,
+// or a hyper around it; the plain `X` and `Z` too. (`Xor` is `X` over `or`;
+// `!eq` is no such thing here: a negated infix curries as its base does.)
+bool isMetaInfix(std::string_view op) {
+    if (op == "X" || op == "Z") return true;
+    if (op.size() < 2) return false;
+    const auto side = [](std::string_view s) { return s == ">>" || s == "<<" || s == "\xC2\xBB" || s == "\xC2\xAB"; };
+    if (op.size() >= 5 && side(op.substr(0, 2)) && side(op.substr(op.size() - 2))) return true;
+    if (op[0] != 'X' && op[0] != 'Z' && op[0] != 'R' && op[0] != 'S') return false;
+    const std::string_view base = op.substr(1);
+    return !ascii::isalnum((unsigned char)base[0]) || isWordInfixName(base) || base == "o" || isMetaInfix(base);
+}
+
+// Under a metaoperator a `*` WRITTEN in either operand makes the whole of it a
+// WhateverCode, whatever the operator is: `(1, 2) X~~ *.so`, `5 Rxx *`,
+// `(1, 2) Z (* + 1)` (Rakudo since 2026.11). Only the bare `~~` and `!~~` leave
+// a WhateverCode on their right alone, and a star that is a value, `(*)` or a
+// variable's, is an operand like another.
+bool Interpreter::metaInfixCurries(const Binary* b) {
+    const std::string& op = b->op;
+    if (b->curryClosed) return false;
+    if (!isMetaInfix(op)) {
+        bool overUserOp = false;   // `Rpl`, `XRpl` over the program's own `infix:<pl>`
+        Env* env = tctx().cur.get();
+        for (size_t i = 1; env && !overUserOp && i < op.size() && std::strchr("XZRS", op[i - 1]); i++)
+            overUserOp = env->find("&infix:<" + op.substr(i) + ">") != nullptr;
+        if (overUserOp && env->find("&infix:<" + op + ">")) return false;
+        if (!overUserOp) return false;
+    }
+    if (!isCurryExpr(b->lhs.get()) && !isCurryExpr(b->rhs.get())) return false;
+    // (`1 X+ * X+ 3` is ONE list infix over its operands, which its own arm folds)
+    const Expr* e = b;
+    size_t links = 0;
+    bool bare = true;
+    for (; e->kind == NK::Binary && !(links && (e->inParens || static_cast<const Binary*>(e)->parenned)) && static_cast<const Binary*>(e)->op == op; links++) {
+        const Expr* r = static_cast<const Binary*>(e)->rhs.get();
+        bare = bare && (r->kind == NK::Whatever || !isCurryExpr(r));
+        e = static_cast<const Binary*>(e)->lhs.get();
+    }
+    return !(links > 1 && bare && (e->kind == NK::Whatever || !isCurryExpr(e)) && (op[0] == 'X' || op[0] == 'Z') && op.size() > 1);
+}
+// …and run on the values it was called with. Each `R` hands the operands over
+// the other way round, down to a base that applyBinOp may not know: the
+// short-circuit ones, `xx`, a sequence, a list.
+Value Interpreter::applyMetaInfix(const std::string& op, const Value& l, const Value& r) {
+    if (op.size() > 1 && op[0] == 'R') return applyMetaInfix(op.substr(1), r, l);
+    if (op == "&&" || op == "and") return boolify(l) ? r : l;
+    if (op == "||" || op == "or") return boolify(l) ? l : r;
+    if (op == "//") return isDefined(l) ? l : r;
+    if (op == "xx") return applyArith(op, l, r);
+    if (op == "...") return seqOp(l, r, false);
+    if (op == "...^") return seqOp(l, r, true);
+    if (op == ",") { Value out = Value::array({l, r}); out.isList = true; return out; }
+    if (op == "~~" || op == "!~~") return rtSmartmatch(*this, op.c_str(), l, r);
+    return applyBinOp(op, l, r);
+}
+Value rtMetaInfix(Interpreter& I, const char* op, const Value& l, const Value& r) { return I.applyMetaInfix(op, l, r); }
+Value Interpreter::metaInfixCurry(Binary* b) {
+    Value l = eval(b->lhs.get()), r = eval(b->rhs.get());
+    return whateverInfixCurry(b->written(), b->op, l, r, true);
+}
+
 static Value mixinAttrDefault(const ClassAttr& a) {
     // an `@` or `%` attribute starts as an empty Array / Hash, as a class's own
     // does: `$r does R` with `has @.s is rw` then `push &b.s, …` (routines.t)
@@ -3582,7 +3644,7 @@ bool Interpreter::longRangeReduce(const std::string& op, const Value& v, Value& 
 // `* OP x` as a WhateverCode (whateverInfixCurry in InterpreterParts.h):
 // applyArith's curry, and evalBinary's for a node written `×` (named `×`,
 // built-in `*`).
-Value whateverInfixCurry(const std::string& name, const std::string& op, const Value& l, const Value& r) {
+Value whateverInfixCurry(const std::string& name, const std::string& op, const Value& l, const Value& r, bool overUserOp) {
     Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
     code.code()->ciM().isWhateverCode = true;
     // each `*` consumes one argument left-to-right, so `* + *` has arity 2
@@ -3600,7 +3662,8 @@ Value whateverInfixCurry(const std::string& name, const std::string& op, const V
     // written, not looked up in whatever scope happens to run it later.
     Value shadow;
     if (g_lexInfixLookup) if (Value* sf = g_lexInfixLookup(nm)) shadow = *sf;
-    code.code()->ciM().builtin = [opc, nm, lc, rc, shadow](Interpreter& I, ValueList& a) -> Value {
+    const bool meta = overUserOp || isMetaInfix(op);
+    code.code()->ciM().builtin = [opc, nm, lc, rc, shadow, meta](Interpreter& I, ValueList& a) -> Value {
         size_t idx = 0;
         const Interpreter::ArgWriter* outerW = I.builtinArgWriter_;
         auto resolve = [&](const Value& v) -> Value {
@@ -3632,6 +3695,7 @@ Value whateverInfixCurry(const std::string& name, const std::string& op, const V
         // from here, a user multi over an object or enum operand, the built-in.
         // Two operands with no cold block (so no enum tag) that are no object or
         // type object can meet no user multi: the shadow, then the built-in.
+        if (meta) return I.applyMetaInfix(opc, lv, rv);
         auto bare = [](const Value& v) { return v.t != VT::Object && v.t != VT::Type && !v.x_; };
         if (!bare(lv) || !bare(rv)) return I.applyUniOp(nm, opc.c_str(), lv, rv);
         if (Value* f = I.lexShadowedInfix(nm, lv, rv)) return I.callCallable(*f, ValueList{lv, rv});

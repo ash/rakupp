@@ -3263,8 +3263,8 @@ struct Codegen {
                     // (`Rcmp`, `Rleg`, `Rcoll`, `Rdiv`), which the run-time
                     // dispatch does not take spelled with its R: the interpreter
                     // strips it in applyBinOp, and this lowering has to as well.
-                    // Every R reverses again (`RRcmp` is `cmp`).
-                    size_t nr = 0;
+                    // Every R reverses again (`RRcmp` is `cmp`). (In a curry the interpreter's own call does it.)
+                    if (wcDepth && hasWhatever(b)) return inOrder("rtMetaInfix(RT, " + cesc(b->op) + ", \1, \2)", {ex(b->lhs.get()), ex(b->rhs.get())}); size_t nr = 0;
                     while (nr < b->op.size() && b->op[nr] == 'R') nr++;
                     std::string L = ex(b->lhs.get()), R = ex(b->rhs.get());
                     if (nr % 2 == 0) std::swap(L, R);

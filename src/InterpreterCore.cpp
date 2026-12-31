@@ -22959,7 +22959,7 @@ Value Interpreter::evalBinary(Binary* b) {
     // test above it asks about some other spelling.
     {
         signed char arm = b->specialArm;
-        if (arm < 0) b->specialArm = arm = binaryArm(op);
+        if (arm < 0) b->specialArm = arm = metaInfixCurries(b) ? 14 : binaryArm(op);
         switch (arm) {
         case 1: goto armEqAddr;
         case 2: goto armCat;
@@ -22973,6 +22973,7 @@ Value Interpreter::evalBinary(Binary* b) {
         case 10: goto armXor;
         case 11: goto armJunc;
         case 12: goto armZX;
+        case 14: return metaInfixCurry(b);
         case 13: if (whatIsTypeShape(b)) return whatIsType(b); break;   // `$obj.WHAT === P` (ClassLanes.cpp)
         default: break;
         }

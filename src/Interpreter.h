@@ -4330,6 +4330,9 @@ public:
     // return, an element) rather than come from a `*` written at this site?
     // Currying is syntactic: only a written star composes.
     static bool whateverArrivedAsValue(Binary* b, const Value& l, const Value& r);
+    bool metaInfixCurries(const Binary* b);   // `(1, 2) X~~ *.so`: a written `*` under a metaoperator
+    Value metaInfixCurry(Binary* b);
+    Value applyMetaInfix(const std::string& op, const Value& l, const Value& r);
     // `»`.method over a container, shared by the direct and the curried paths
     Value hyperMethodEach(const Value& inv, const std::string& m, ValueList& args, bool maybe = false);
     bool assignMultiDimSlice(Expr* target, const Value& rhs); // `\x` bound to `@a[*;0]`, assigned
@@ -7448,6 +7451,7 @@ bool   isTypeParamList(const Value& v);   // `Hash[v, k]`: two or more type obje
 // never runs — and everything else goes to the interpreter's own smartmatch,
 // which knows about Regex values, Str/object ACCEPTS, Pair patterns and
 // junctions (and that a `*` arriving as a VALUE is a value, not a curry).
+Value  rtMetaInfix(Interpreter& I, const char* op, const Value& l, const Value& r);   // `R-` and its kind inside a `*` closure
 Value  rtSmartmatch(Interpreter& I, const char* op, const Value& l, const Value& r);
 // `when X` == `if $_ ~~ X`: the same rule, as a verdict. The interpreter's
 // `when` and the native backend's both run this, so the two cannot drift.

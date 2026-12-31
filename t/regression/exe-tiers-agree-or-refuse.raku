@@ -164,9 +164,10 @@ agree('cross-over-a-junction', q:to/END/, $cross);
     END
 
 agree('hyper-smartmatch-over-code', q:to/END/, '(True True True)|(False True True)|True');
-    say (1, 2, 3) »~~» *.so;
-    say (1, 2, 3) »~~» (* > 1);
-    say 1 »~~» *.so;
+    my $so = *.so; my $big = * > 1;   # (written in place, a `*` curries the whole of it)
+    say (1, 2, 3) »~~» $so;
+    say (1, 2, 3) »~~» $big;
+    say 1 »~~» $so;
     END
 
 # ---- fixed: a class's own subst-mutate is its own (compiled code called the built-in)

@@ -1,0 +1,40 @@
+# A `*` written on either side of a metaoperator makes the whole expression a
+# WhateverCode, whatever the operator is (Rakudo since 2026.11): `(1, 2) X~~ *.so`,
+# `5 Rxx *`, `* RR- *`. Each closure is called, since one that curries can still
+# compute the wrong thing. A star that is a value stays an operand.
+=== reverse
+say (* R- *)(1, 2); say (* R~ *)('a', 'b'); say (* R~ 'a')('b'); say (* RR- *)(5, 3); say (* Rcmp *)(1, 2); say (^4).grep(* R%% 6);
+=== reverse-chain
+say (* R- * R- *)(1, 2, 3); my &c = * R- *; say &c.arity;
+=== reverse-short-circuit
+say (* R&& 5)(0), (* R&& 5)(3); say (* R// 7)(Int); say (* R|| 0)(4);
+=== reverse-repeat-sequence-comma
+say (5 Rxx *)(2); say (* R... *)(5, 1); say (5 R, *)(3); say (1 R, 2 R, 3); say (1 R=> *)(4);
+=== reverse-smartmatch
+say (* R~~ 'b')({ $_ eq 'b' }); say (5 R~~ *)(Int);
+=== cross
+say (* X+ 1)((1, 2)); say ((1, 2) X+ *)(3); say ((1, 5) X~~ (* > 1))(2); say ((1, 2) X&& *)(3); say (* Xcmp 2)((1, 2, 3));
+=== cross-over-repeat-and-pair
+my $a = ((1, 2) Xxx *)(2); say $a.raku; my $b = ((1, 2) X=> *)(<a b>); say $b.raku;
+=== cross-over-reverse
+say (* XR- 1)((1, 2)); say (* RX- 1)((1, 2));
+=== zip
+say ((1, 2) Z* *)((3, 4)); say (* Zmin *)((1, 5), (3, 2)); my $z = (* Z=> 1..2)(<a b>); say $z.raku;
+=== plain-zip-and-cross
+my $z = ((1, 2) Z *); say $z.^name; say $z((3, 4)); my $x = (* X (1, 2)); say $x.^name; say $x((3, 4));
+=== hyper
+say ((1, 2) »+» *)((3, 4)); say (* »~» 'x')(<a b>); say (* «+» (1, 2))(3); say ((1, 5) »~~» *)(5);
+=== over-a-user-infix
+sub infix:<pl>($a, $b) { "$a.$b" }; say (* Rpl *)(1, 2); say (* Xpl 3)((1, 2)); say (* »pl» 3)((1, 2)); say (* Zpl *)((1, 2), (3, 4));
+=== a-stored-closure-is-an-operand
+my $w = * > 1; say ((1, 2) X~~ $w); say ((1, 2) »~~» $w); say (5 R~~ $w).^name;
+=== a-star-in-a-list-is-an-operand
+my $a = ((1, 2) X=> (*, 3)); say $a.^name; my $b = ((1, 2) Z=> (*,)); say $b.^name;
+=== bare-smartmatch-with-code
+sub f($x) { $x eq 'b' }; my regex r { a }; say <a b>.grep(* ~~ &f); say <a b>.grep(* !~~ &f); say <a b>.grep(* ~~ &r); my $c = * > 1; say (1, 2, 3).grep(* ~~ $c);
+=== bare-smartmatch-with-a-star-on-the-right
+say (5 ~~ (* > 1)); say (5 ~~ * > 7); my $m = (* ~~ (* > 1)); say $m.^name; say $m(5);
+=== an-operator-that-uses-the-star-up-is-an-operand
+say ((0 xx *) »+» (1, 2)) if 0; say ((1 ... *) Z~ <a b>); say ((1..*) Z+ (1, 2)); say (<a b c> Z (1 xx *)); say ((3, 2 ... *) Z- (1, 1)); my $r = ((1 .. *-1) Z+ (1, 2)); say $r.^name;
+=== a-ternary-picks-a-side
+my $x = (* %% 2 ?? 1 !! 0); say $x; my $y = (1 ?? * + 1 !! 2); say $y; say $y(3); say <1 2 3>.map(1 ?? * + 1 !! * + 2); sub f($c) { $c ?? * * 2 !! *.uc }; say f(1)(4); say f(0)('a');
