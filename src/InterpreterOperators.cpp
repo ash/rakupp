@@ -2323,11 +2323,16 @@ Value Interpreter::failureException(const Value& failure) {
 }
 // An UNHANDLED Failure detonates the moment its value is actually used —
 // `say +"a"` throws, while `(+"a").defined` stays quiet. (`.handled`, set by
-// `try`/CATCH/`.so`, makes it inert.)
+// `try`/CATCH/`.so`, makes it inert.) It throws ONCE: having thrown, it is
+// handled, as in Rakudo, so `$f + 1` after `try { $f + 1 }` is NaN.
+void markFailureHandled(const Value& v) {
+    (*const_cast<Value&>(v).hash())["handled"] = Value::boolean(true);
+}
 void failureDetonate(const Value& v) {
     if (v.t == VT::Hash && v.hashKind == "Failure" && v.hash()) {
         auto h = v.hash()->find("handled");
         if (h != v.hash()->end() && h->second.truthy()) return;
+        markFailureHandled(v);
         auto m = v.hash()->find("message");
         auto e = v.hash()->find("exception");
         RakuError err{e != v.hash()->end() ? e->second : Value::typeObj("X::AdHoc"),

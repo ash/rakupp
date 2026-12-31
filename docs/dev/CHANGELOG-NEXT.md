@@ -190,6 +190,16 @@ here.*
 
 ### Behaves like Rakudo
 
+- **A Failure throws once.** The use that throws marks it handled, and from then
+  on it is NaN to arithmetic and `(HANDLED) …` to text. It threw at every use:
+
+      my $f = +"x";
+      try { $f + 1 };
+      say $f.handled;    # True, was False
+      say $f + 1;        # NaN, was: died again
+
+  `.throw` and a method it does not have still throw. In a compiled program
+  `$f // 1`, `with $f` and `without $f` mark it too, as they did interpreted.
 - **A base over 36 named inside a string** is an error: `:10(":40<11>")` was 41.
 - **A body that ends in `CATCH` or `CONTROL` answers with the value before
   it**, as Rakudo 2026.12 does. It was Nil, as in Rakudo 2026.11:

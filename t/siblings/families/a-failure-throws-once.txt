@@ -1,0 +1,23 @@
+# src/InterpreterOperators.cpp failureDetonate, src/MethodCallPart2.cpp (the Failure's own methods).
+# The class: a Failure that has thrown what it carries is handled from then on, whatever made it throw; one that nothing used is not.
+# Found beside a-failure-is-no-smaller-and-no-larger: `try { $f + 1 }` twice died twice, and the second is NaN.
+=== by-an-operator
+sub f { fail 'boo' }; sub t(&c) { my $f = f(); my $d = 'quiet'; { my $x = c($f); CATCH { default { $d = 'died' } } }; print $d, ' ', $f.handled, '; '; $f.so }; t { $_ + 1 }; t { ~$_ }; t { -$_ }; t { $_ == 1 }; t { $_ eq 'a' }; t { $_ cmp 3 }; t { 1 max $_ }; t { "a$_" }; t { ^$_ }; t { $_ (|) set(1) }; t { 'a' x $_ }; t { (1, $_) »+» 1 }; t { ($_ | 1) == 1 }; say '';
+=== by-a-method
+sub f { fail 'boo' }; sub t(&c) { my $f = f(); my $d = 'quiet'; { my $x = c($f); CATCH { default { $d = 'died' } } }; print $d, ' ', $f.handled, '; '; $f.so }; t { .Str }; t { .gist }; t { .Int }; t { .Num }; t { .Numeric }; t { .foo }; t { .elems }; t { .list }; t { .chars }; t { .succ }; t { .throw }; t { .sink }; t { .new }; say '';
+=== by-a-routine
+sub f { fail 'boo' }; sub t(&c) { my $f = f(); my $d = 'quiet'; { my $x = c($f); CATCH { default { $d = 'died' } } }; print $d, ' ', $f.handled, '; '; $f.so }; t { abs $_ }; t { (1, $_, 2).max }; t { (1, $_, 2).sort.elems }; t { ($_, 1).sum }; t { ($_, 1).join }; t { my @a = 1, 2; @a[$_] }; t { my %h; %h{$_} }; t { my $x = $_; $x++ }; t { my %h = a => $_; %h<a> + 1 }; t { my @a = $_, 1; @a[0] + 1 }; say '';
+=== sunk
+sub f { fail 'boo' }; my $f = f(); { sink $f; CATCH { default { say 'died' } } }; say $f.handled; sink $f; say 'quiet'; $f.sink; say 'quiet too'; my $g = f(); try { $g.throw }; say $g.handled; try { $g.throw }; say $!.message;
+=== asked-about-only
+sub f { fail 'boo' }; sub t(&c) { my $f = f(); my $x = c($f); print $f.handled, ' '; $f.so }; t { $_ ~~ Failure }; t { $_ ~~ Int }; t { .exception }; t { .WHAT }; t { $_ === 1 }; t { $_ eqv 1 }; t { sub g($x) { $x }; my $v = g($_) }; t { my @a = $_, 1 }; t { .defined }; t { $_ // 1 }; t { .Bool }; t { !$_ }; t { with $_ { } else { 1 } }; say '';
+=== used-again
+sub f { fail 'boo' }; my $f = f(); my $r = try { $f + 1 }; say $!.message; say $f + 1, ' ', $f * 2; say $f.Num; say $f.gist.lines[0]; say $f.Int.raku; say $f.defined, ' ', ?$f; say $f // 'none'; say (try $f.foo).raku, ' ', $!.message; say $f cmp 1; say (3, $f, 2).max; for ^3 { print (try { $f * 2 }).raku, ' ' }; say '';
+=== its-text
+sub f { fail 'boo' }; my $f = f(); try { $f + 1 }; say $f.Str.lines[0]; say (~$f).lines[0]; say "a$f".lines[0]; say ($f ~ 'z').starts-with('(HANDLED) boo'); say $f.exception.message;
+=== shared
+sub f { fail 'boo' }; my $f = f(); my $g = $f; my @a = $f, 1; try { $g.Str }; say $f.handled, ' ', @a[0].handled, ' ', (@a[0] + 1).raku; $g.handled = False; say $f.handled; say (try { $f + 1 }).raku; say $f.handled; my $h = f(); await start { try { my $x = $h + 1 } }; say $h.handled;
+=== returned-from-its-handler
+sub f { fail 'boo' }; sub k { my $x = f(); my $y = $x + 1; CATCH { default { return $x } } }; my $k = k(); say $k.handled, ' ', $k // 'undef'; k(); say 'sunk'; sub m { my $x = f(); try { $x.Str }; $x }; m(); say 'sunk too';
+=== compiled
+my $f = +"x"; my $r = try { $f + 1 }; say $r.defined, ' ', $!.^name; $r = try { $f + 1 }; say $r.raku; say $f.handled; my $g = +"y"; $r = try { "$g" }; say $r.defined; say $g.handled; my @a = 3, +"x", 2; $r = try { @a.max }; say $r.defined; $r = try { @a.max }; say $r;

@@ -1,0 +1,61 @@
+=== by-an-operator
+| died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; 
+[exit 0]
+=== by-a-method
+| died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; 
+[exit 0]
+=== by-a-routine
+| died True; died True; died True; died True; died True; died True; died True; died True; died True; died True; 
+[exit 0]
+=== sunk
+| died
+| True
+| quiet
+| quiet too
+| True
+| boo
+[exit 0]
+=== asked-about-only
+| False False False False False False False False True True True True True 
+[exit 0]
+=== used-again
+| boo
+| NaN NaN
+| NaN
+| (HANDLED) boo
+| Int
+| False False
+| none
+| Nil boo
+| Less
+| 3
+| NaN NaN NaN 
+[exit 0]
+=== its-text
+| (HANDLED) boo
+| (HANDLED) boo
+| a(HANDLED) boo
+| True
+| boo
+[exit 0]
+=== shared
+| True True NaN
+| False
+| Nil
+| True
+| True
+[exit 0]
+=== returned-from-its-handler
+| True undef
+| sunk
+| sunk too
+[exit 0]
+=== compiled
+| False X::Str::Numeric
+| NaN
+| True
+| False
+| True
+| False
+| 3
+[exit 0]

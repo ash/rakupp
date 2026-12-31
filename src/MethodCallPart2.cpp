@@ -2392,7 +2392,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         }
         // .throw keeps the Failure's own exception TYPE and message — routing an
         // unthrown X::Str::Numeric through X::AdHoc lost both.
+        if (m == "sink")   // (a handled one has nothing left to say)
+            if (auto h = inv.hash()->find("handled"); h != inv.hash()->end() && h->second.truthy()) return Value::nil();
         if (m == "throw" || m == "sink") {
+            markFailureHandled(inv);
             auto mm = inv.hash()->find("message");
             std::string msg = mm != inv.hash()->end() ? mm->second.toStr() : ex.toStr();
             if (ex.t == VT::Object) throw RakuError{ex, msg};
@@ -2413,6 +2416,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             m == "Numeric" || m == "Real" || m == "FatRat" || m == "Complex") {
             auto h = inv.hash()->find("handled");
             if (h == inv.hash()->end() || !h->second.truthy()) {
+                markFailureHandled(inv);
                 auto mm = inv.hash()->find("message");
                 throw RakuError{ex, mm != inv.hash()->end() ? mm->second.toStr() : ex.toStr()};
             }
@@ -2426,9 +2430,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             auto mm = inv.hash()->find("message");
             Value out = mm != inv.hash()->end() ? mm->second
                                                 : methodCall(ex, m == "gist" ? std::string("message") : std::string(m), args, rwArgs);
-            // a HANDLED Failure gists with the marker Rakudo prints, so the two
+            // a HANDLED Failure's text has the marker Rakudo prints, so the two
             // states are told apart at a glance
-            if (m == "gist") return Value::str("(HANDLED) " + out.toStr());
+            if (m == "gist" || m == "Str") return Value::str("(HANDLED) " + out.toStr());
             return out;
         }
         // Everything else is Failure.FALLBACK: a method the Failure does not

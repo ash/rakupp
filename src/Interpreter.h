@@ -6792,6 +6792,7 @@ Value rtFailureFor(Interpreter& I, ValueList& a);             // the Failure `fa
 // as the interpreter's `use fatal` call site does (not in a boolean or
 // definedness context: the parser's fatalExempt, which the codegen reads)
 void rtFatalFailure(Interpreter& I, const Value& v);
+void markFailureHandled(const Value& v);   // (InterpreterOperators.cpp)
 template <class T> inline T&& rtFatalCall(Interpreter&, T&& v) { return std::forward<T>(v); }
 inline Value rtFatalCall(Interpreter& I, Value v) {
     if (RAKUPP_UNLIKELY(v.t == VT::Hash && v.hashKind == "Failure")) rtFatalFailure(I, v);

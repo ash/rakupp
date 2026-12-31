@@ -3307,8 +3307,8 @@ struct Codegen {
                         return "([&]()->Value{ Value _a=(" + L + "); return RT.boolify(_a)?(" + R + "):_a; }())";
                     if (b->op == "||" || b->op == "or")
                         return "([&]()->Value{ Value _a=(" + L + "); return RT.boolify(_a)?_a:(" + R + "); }())";
-                    // defined-or — including a Failure, which rtIsDefined knows about
-                    return "([&]()->Value{ Value _a=(" + L + "); return !rtIsDefined(_a)?(" + R + "):_a; }())";
+                    // defined-or — including a Failure, which being asked handles
+                    return "([&]()->Value{ Value _a=(" + L + "); return !rtDefinedQ(RT, _a)?(" + R + "):_a; }())";
                 }
                 // (an operand is a value: `<a b> X~~ /a/` crosses the Regex)
                 std::string L = exVal(b->lhs.get()), R = exVal(b->rhs.get());
@@ -4440,7 +4440,7 @@ struct Codegen {
     }
     // Statements that leave `e`'s value in the Value local `tmp`, each
     // control word on its path the native jump: `f($i) // next` is `tmp =
-    // f($i); if (!rtIsDefined(tmp)) { continue; }`. Every other part is
+    // f($i); if (!rtDefinedQ(RT, tmp)) { continue; }`. Every other part is
     // emitted as it was before: `sunk` is a statement's, whose ternary
     // branches match a regex against the topic (exSunk); a short-circuit's
     // right side is a value either way.
@@ -4466,7 +4466,7 @@ struct Codegen {
                 cond = andOp ? t : "!" + t;
             } else {
                 line(ind, tmp + " = " + exArg(b->lhs.get()) + ";");
-                cond = b->op == "//" ? "!rtIsDefined(" + tmp + ")"
+                cond = b->op == "//" ? "!rtDefinedQ(RT, " + tmp + ")"
                      : andOp ? "RT.boolify(" + tmp + ")" : "!RT.boolify(" + tmp + ")";
             }
             line(ind, "if (" + cond + ") {");
@@ -6181,7 +6181,7 @@ struct Codegen {
             if (!g->hasElse) line(ind, dst + " = emptySlipSingleton();");   // (as ifValue)
             line(ind, "{");
             line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
-            std::string def = "rtIsDefined(" + topic + ")"; // one definedness rule (Failure/enum-type aware), same as `//`
+            std::string def = "rtDefinedQ(RT, " + topic + ")"; // one definedness rule (Failure/enum-type aware), same as `//`
             line(ind + 1, "if (" + (g->defGuard == 1 ? def : "!" + def) + ") {");
             if (!g->var.empty()) line(ind + 2, pointyVar(g->var, topic) + ";");   // `with X -> $y`
             const bool own = g->var.empty() || g->var == "$_";   // a pointy one leaves `$_` alone
@@ -6255,7 +6255,7 @@ struct Codegen {
             std::string topic = gensym("v__w");
             line(ind, "{");
             line(ind + 1, "Value " + topic + " = " + ex(g->topic.get()) + ";");
-            std::string def = "rtIsDefined(" + topic + ")"; // one definedness rule (Failure/enum-type aware), same as `//`
+            std::string def = "rtDefinedQ(RT, " + topic + ")"; // one definedness rule (Failure/enum-type aware), same as `//`
             line(ind + 1, "if (" + (g->defGuard == 1 ? def : "!" + def) + ") {");
             // `with X -> $y { }` binds $y to the topic as well (it was dropped,
             // and $y read an outer variable or a type object of that name)

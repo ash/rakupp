@@ -1208,6 +1208,8 @@ std::string Value::toStr() const {
         }
         case VT::Hash: {
             if (Value held; proxyHeld(*this, held)) return held.toStr();
+            // (an unhandled Failure throws before it is asked for its text)
+            if (hashKind == "Failure" && hash()) return gist();
             // a bare `Mu.new` / `Any.new` instance has no attributes to show
             if (hashKind == "Mu" || hashKind == "Any") return hashKind + ".new";
             if (hashKind == "Label" && hash()) {   // `FOO -e:1`
