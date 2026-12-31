@@ -45,8 +45,7 @@ constant BAD = 'X::TypeCheck::Assignment';
     check(outcome({ my Str @a; @a.append(1) }),       BAD,   '…through .append');
     check(outcome({ my Str @a; @a.unshift(1) }),      BAD,   '…through .unshift');
     check(outcome({ my Str @a; @a.prepend(1) }),      BAD,   '…through .prepend');
-    check(outcome({ my Str @a = <a b>; @a.splice(1, 1, 2) }),
-                              'X::TypeCheck::Splice', '…and .splice says so in its own words');
+    check(outcome({ my Str @a = <a b>; @a.splice(1, 1, 2) }), BAD, '…through .splice');
     my Str @keep = <a b>;
     try { @keep.splice(1, 1, 2) };
     check(@keep.elems, 2, 'a splice that fails to type-check leaves the array alone');

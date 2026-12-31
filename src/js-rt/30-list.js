@@ -686,8 +686,8 @@ function spliceArr(a, from, n, ...replArgs) {
     const repl = replArgs.length === 0 ? undefined : replArgs.length === 1 ? (replArgs[0] instanceof RHash ? mkList([replArgs[0]]) : replArgs[0]) : mkList(spliceSlips(replArgs.map(x => x instanceof RHash ? mkList([x]) : x)));   // a bare %h is ONE element
     const f = from === undefined ? 0 : Number(typeof from === 'function' ? from(a.a.length) : toInt(from));
     const k = n === undefined ? a.a.length - f : Number(typeof n === 'function' ? n(a.a.length - f) : toInt(n));   // a `*` count is relative to what is left
-    const ins = repl === undefined ? [] : itemsOf(repl);
-    if (a.of) for (const x of ins) if (!(x instanceof RType ? x.isa(a.of) : isa(x, a.of))) throw new RakuError(`Type check failed in splice; expected ${a.of.name} but got ${typeName(x)} (${raku(x)})`, 'X::TypeCheck::Splice');
+    const ins = repl === undefined ? [] : itemsOf(repl).slice();
+    for (let i = 0; i < ins.length; i++) if (a.of || ins[i] === Nil) ins[i] = checkOf(a, ins[i]);   // stored as push stores one
     const removed = a.a.splice(f, k, ...ins);
     return mkArray(removed);
 }

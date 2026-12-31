@@ -6192,6 +6192,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 removed.ofTypeM() = inv.ofType(); // …of the SAME type as the source
                 ValueList repl;
                 for (size_t k = 2; k < args.size(); k++) {
+                    if (args[k].t == VT::Pair && args[k].namedArg) continue;   // (`*%_`)
                     // (a Nil ARGUMENT is Any, as any slurpy sees it; not the array's default)
                     if (args[k].t == VT::Nil) { repl.push_back(Value::typeObj("Any")); continue; }
                     // From 6.e an ITEMIZED array argument goes in whole: the
@@ -6215,25 +6216,11 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     auto own = lockedIfOwn(args[k]);
                     for (auto& x : toList(args[k])) repl.push_back(x);
                 }
-                // a typed array checks its REPLACEMENTS before any of them lands
-                // — a splice that dies leaves the array untouched — and says
-                // so with its own exception (Rakudo: X::TypeCheck::Splice).
-                // A NATIVE element type converts each one (True as 1) or
-                // refuses it as an unboxing failure, as Rakudo does (X::AdHoc,
-                // "This type cannot unbox to a native integer"), not as a
-                // splice type check.
-                if (std::string nt = elemTypeForStore(inv, false); !nt.empty() && !typeNameLead(nt[0]) && isNativeTypeName(nt))
-                    for (auto& x : repl) nativeElemStore(nt, x, 'a');
-                else if (std::string want = elemTypeOf(inv); !want.empty())
-                    for (auto& x : repl) {
-                        if (typeOrSubsetMatches(x, want)) continue;   // (Nil too: splice stores, it does not reset)
-                        throwTypedV("X::TypeCheck::Splice",
-                            // (Rakudo's splice names the TYPE it got, not the value:
-                            // "expected Int but got Str (Str)")
-                            {{"got", Value::typeObj(x.typeName())}, {"expected", Value::typeObj(want)}, {"action", Value::str("splice")}},
-                            "Type check failed in splice; expected " + want +
-                                " but got " + x.typeName() + " (" + x.typeName() + ")");
-                    }
+                // Each replacement is stored as `push` stores one (Rakudo 2026.12):
+                // a Nil out of a list resets to the array's default, a coercion
+                // type converts, and what the element type refuses dies before
+                // any of them lands, so the array is untouched.
+                for (auto& x : repl) { if (x.t == VT::Nil) x = nilElemDefault(x, inv); elemCheck(x); x = rtElementItem(x); }
                 auto g = locked();
                 n = (long)inv.arr()->size();   // (another thread may have shortened it since)
                 start = std::min(start, n);

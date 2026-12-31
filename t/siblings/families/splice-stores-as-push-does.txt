@@ -1,0 +1,23 @@
+# What .splice inserts goes in as .push stores it (Rakudo since 2026.12): it is
+# checked against the element type (X::TypeCheck::Assignment, where it was
+# X::TypeCheck::Splice), coerced, and a Nil in a list becomes the default.
+=== a-wrong-type
+my Int @a = 1, 2; try @a.splice(0, 1, 'x'); say $!.^name; say @a; try @a.splice(0, 0, (3, 'y')); say $!.^name; say @a;
+=== coerced
+my Int() @a = 1, 2; @a.splice(0, 0, '7'); say @a.raku; my Int(Str) @b = 1, 2; @b.splice(1, 0, '7', 3); say @b.raku;
+=== subset
+subset Even of Int where * %% 2; my Even @a = 2, 4; try @a.splice(0, 0, 3); say $!.^name; @a.splice(0, 0, 6); say @a;
+=== nil-is-the-default
+my Int @a is default(9) = 1, 2; @a.splice(0, 0, (Nil, Nil)); say @a; my Int @c = 1; @c.splice(0, 0, (Nil,)); say @c;
+=== definite
+my Int:D @a = 1, 2; try @a.splice(0, 0, Int); say $!.^name; say @a;
+=== native
+my num @a = 1e0, 2e0; @a.splice(0, 0, 3e0); say @a; my str @s = 'a'; try @s.splice(0, 0, 3); say $!.^name; say @s;
+=== nested
+my Array[Int] @a; try @a.splice(0, 0, $[1, 2]); say $!.^name; my @b = 1, 2; @b.splice(0, 1, (1, (2, 3))); say @b.raku;
+=== a-hash-element
+my %h = l => [1, 2]; %h<l>.splice(0, 1, (Nil, 3)); say %h<l>;
+=== a-named-argument
+my Int @a = 1, 2; @a.splice(0, 1, a => 1); say @a; try @a.splice(0, 0, (:a)); say $!.^name;
+=== a-nil-out-of-an-array
+my @b is default(9) = 1, 2; @b.splice(0, 0, [Nil,]); say @b; @b.append([Nil,]); say @b;

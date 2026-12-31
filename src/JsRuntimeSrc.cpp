@@ -2398,8 +2398,8 @@ function spliceArr(a, from, n, ...replArgs) {
     const repl = replArgs.length === 0 ? undefined : replArgs.length === 1 ? (replArgs[0] instanceof RHash ? mkList([replArgs[0]]) : replArgs[0]) : mkList(spliceSlips(replArgs.map(x => x instanceof RHash ? mkList([x]) : x)));   // a bare %h is ONE element
     const f = from === undefined ? 0 : Number(typeof from === 'function' ? from(a.a.length) : toInt(from));
     const k = n === undefined ? a.a.length - f : Number(typeof n === 'function' ? n(a.a.length - f) : toInt(n));   // a `*` count is relative to what is left
-    const ins = repl === undefined ? [] : itemsOf(repl);
-    if (a.of) for (const x of ins) if (!(x instanceof RType ? x.isa(a.of) : isa(x, a.of))) throw new RakuError(`Type check failed in splice; expected ${a.of.name} but got ${typeName(x)} (${raku(x)})`, 'X::TypeCheck::Splice');
+    const ins = repl === undefined ? [] : itemsOf(repl).slice();
+    for (let i = 0; i < ins.length; i++) if (a.of || ins[i] === Nil) ins[i] = checkOf(a, ins[i]);   // stored as push stores one
     const removed = a.a.splice(f, k, ...ins);
     return mkArray(removed);
 }
@@ -2487,9 +2487,9 @@ function pickFrom(v, n) {
     for (let i = 0; i < k; i++) { const j = i + Math.floor(rand() * (a.length - i)); [a[i], a[j]] = [a[j], a[i]]; out.push(a[i]); }
     return mkSeq(out);
 }
+// pick(*), pick(Whatever), roll(*): the `*` term is a curry here, the type object is Whatever
 )RKJS",
-R"RKJS(// pick(*), pick(Whatever), roll(*): the `*` term is a curry here, the type object is Whatever
-const wantAll = (n) => n instanceof RWhatever || n === T.Whatever || typeof n === 'function' || n === Infinity;
+R"RKJS(const wantAll = (n) => n instanceof RWhatever || n === T.Whatever || typeof n === 'function' || n === Infinity;
 function rollFrom(v, n) {
     const span = intSpan(v);
     if (span) {
@@ -2730,12 +2730,12 @@ function take(v) {
 }
 // Every take lexically inside: a generator (lazy). Otherwise the body runs
 // eagerly with a dynamic collector.
-)RKJS",
-R"RKJS(function gather(genFn, lazy) { return new RSeq(genFn(), !!lazy); }
+function gather(genFn, lazy) { return new RSeq(genFn(), !!lazy); }
 function gatherEager(fn) {
     const buf = [];
     takeStack.push(buf);
-    try { fn(); } finally { takeStack.pop(); }
+)RKJS",
+R"RKJS(    try { fn(); } finally { takeStack.pop(); }
     return mkSeq(buf);
 }
 
@@ -2946,11 +2946,11 @@ const EMPTY_MAP = new Map();
 // leaves. Answers undefined when no argument needs it.
 function autothread(fn, args, off, mask, keys) {
     let n = args.length, nm = null;
-)RKJS",
-R"RKJS(    if (n > off && args[n - 1] instanceof RNamed) { nm = args[n - 1].m; n--; }
+    if (n > off && args[n - 1] instanceof RNamed) { nm = args[n - 1].m; n--; }
     for (let pass = 0; pass < 2; pass++)
         for (let i = off; i < n; i++) {
-            const j = args[i];
+)RKJS",
+R"RKJS(            const j = args[i];
             if (!(j instanceof RJunction) || (mask !== null && mask[i - off] !== '1')) continue;
             if ((pass === 0) !== (j.kind === 'all' || j.kind === 'none')) continue;
             return threadOver(j, x => { const a = args.slice(); a[i] = x; return fn(...a); });
@@ -3160,10 +3160,10 @@ function dateNew(ty, args) {
     if (pos.length === 1) { if (typeof pos[0] === 'string' && !(ty === T.Date ? /^\d{4}-\d\d-\d\d$/ : /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/).test(pos[0])) throw new RakuError(`Invalid ${ty.name} string '${pos[0]}'; use ${ty === T.Date ? 'yyyy-mm-dd' : 'yyyy-mm-ddThh:mm:ssZ or yyyy-mm-ddThh:mm:ss+01:00'} instead`, 'X::Temporal::InvalidFormat'); return new RDate(ty, new Date(typeof pos[0] === 'string' ? pos[0] + (ty === T.Date ? 'T00:00:00Z' : '') : toFloat(pos[0]) * 1000), fmt); }
     if (pos.length >= 3) return new RDate(ty, new Date(Date.UTC(Number(pos[0]), Number(pos[1]) - 1, Number(pos[2]), Number(pos[3] || 0), Number(pos[4] || 0), Number(pos[5] || 0))), fmt);
     const g = k => named.has(k) ? Number(toInt(named.get(k))) : 0;
-)RKJS",
-R"RKJS(    return new RDate(ty, new Date(Date.UTC(g('year'), (named.has('month') ? g('month') : 1) - 1, named.has('day') ? g('day') : 1, g('hour'), g('minute'), g('second'))), fmt);
+    return new RDate(ty, new Date(Date.UTC(g('year'), (named.has('month') ? g('month') : 1) - 1, named.has('day') ? g('day') : 1, g('hour'), g('minute'), g('second'))), fmt);
 }
-// --- IO shells; the host adapter (70-host.js) does the work ---------------------------
+)RKJS",
+R"RKJS(// --- IO shells; the host adapter (70-host.js) does the work ---------------------------
 // cwd: the $*CWD the path was made under, which a relative one keeps meaning
 // after a chdir, as in Rakudo (Codex review 2026-11-14, finding 09)
 class RIOPath { constructor(path, cwd) { this.path = path; this.cwd = cwd !== undefined ? cwd : (typeof host === 'object' && host ? host.cwd : undefined); } }
@@ -3387,10 +3387,10 @@ function radix(base, sv) {
     for (let i = 0; i < s.length; i++) {
         const c = s[i];
         if (c === '_') { if (i === 0 || i + 1 === s.length) bad("'_' must be between digits"); continue; }
-)RKJS",
-R"RKJS(        if (c === '.') { if (den !== 0n) bad('more than one radix point'); den = 1n; continue; }
+        if (c === '.') { if (den !== 0n) bad('more than one radix point'); den = 1n; continue; }
         const code = c.charCodeAt(0);
-        const d = code >= 48 && code <= 57 ? code - 48 : code >= 97 && code <= 122 ? code - 87 : code >= 65 && code <= 90 ? code - 55 : -1;
+)RKJS",
+R"RKJS(        const d = code >= 48 && code <= 57 ? code - 48 : code >= 97 && code <= 122 ? code - 87 : code >= 65 && code <= 90 ? code - 55 : -1;
         if (d < 0 || d >= base) bad(`base-${base} number must begin with valid digits or '.'`);
         val = val * bb + BigInt(d); if (den !== 0n) den *= bb; any = true;
     }

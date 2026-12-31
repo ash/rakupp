@@ -1,0 +1,42 @@
+=== a-wrong-type
+| X::TypeCheck::Assignment
+| [1 2]
+| X::TypeCheck::Assignment
+| [1 2]
+[exit 0]
+=== coerced
+| Array[Int(Any)].new(7, 1, 2)
+| Array[Int(Str)].new(1, 7, 3, 2)
+[exit 0]
+=== subset
+| X::TypeCheck::Assignment
+| [6 2 4]
+[exit 0]
+=== nil-is-the-default
+| [9 9 1 2]
+| [(Int) 1]
+[exit 0]
+=== definite
+| X::TypeCheck::Assignment
+| [1 2]
+[exit 0]
+=== native
+| [3 1 2]
+| X::AdHoc
+| [a]
+[exit 0]
+=== nested
+| X::TypeCheck::Assignment
+| [1, (2, 3), 2]
+[exit 0]
+=== a-hash-element
+| [(Any) 3 2]
+[exit 0]
+=== a-named-argument
+| [2]
+| X::TypeCheck::Assignment
+[exit 0]
+=== a-nil-out-of-an-array
+| [(Any) 1 2]
+| [(Any) 1 2 (Any)]
+[exit 0]

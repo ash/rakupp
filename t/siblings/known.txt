@@ -804,3 +804,4 @@ a-big-quotient-is-exact/a-fraction-that-is-nearly-one
 a-big-quotient-is-exact/parse-base-with-a-long-fraction
 kernel-num-container/divided-by-zero
 the-first-of-equal-numbers-is-the-least/chain-of-infixes
+splice-stores-as-push-does/a-nil-out-of-an-array

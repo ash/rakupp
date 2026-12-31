@@ -328,6 +328,15 @@ here.*
   The statement before the handler is still in sink context: a Failure there
   goes to the `CATCH`, and a list, a loop or an `if { … }` leaves Nil.
   `S06-advanced/return.t` needs this from Roast `71495ac0a` on.
+- **`.splice` stores what it inserts as `.push` does**, as Rakudo 2026.12
+  does. A wrong type is an `X::TypeCheck::Assignment` (it was
+  `X::TypeCheck::Splice`), a coercing array coerces, and a Nil in the inserted
+  list becomes the array's default:
+
+      my Int() @a = 1, 2;
+      @a.splice(0, 0, "7");
+      say @a[0].^name;                                 # Int
+
 - **The metaclasses lost their `Perl6::`**, as in Rakudo 2026.12:
   `5.HOW.^name` is `Metamodel::ClassHOW`.
 
