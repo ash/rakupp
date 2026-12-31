@@ -1352,7 +1352,8 @@ size_t danglingNewlinePrefix(const std::string& s) {
 // Run one emitted value through a live-Supply tap's transform chain (grep/map/head/…).
 // Threads the value(s) through each step in order; per-step mutable state lives in the
 // step's "state" hash. Sets `complete` when a head/first step reaches its limit.
-ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete, bool flush) {
+ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete, bool flush,
+                                     std::optional<RakuError>* died) {
     complete = false;
     ValueList cur;
     if (!flush) cur.push_back(in);
@@ -1364,12 +1365,16 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
         auto sInt = [&](const char* k) -> long long { auto it = state.hash()->find(k); return it == state.hash()->end() ? 0 : it->second.toInt(); };
         ValueList next;
         if (supplyStepKnown(op)) {   // written once for both kinds of Supply (SupplySteps.cpp)
-            for (auto& v : cur) { supplyStepValue(*this, step, v, next, complete); if (complete) break; }
-            if (flush && !complete) supplyStepFlush(*this, step, next);
+            try {
+                for (auto& v : cur) { supplyStepValue(*this, step, v, next, complete); if (complete) break; }
+                if (flush && !complete) supplyStepFlush(*this, step, next);
+            }
+            catch (RakuError& e) { if (!died) throw; *died = e; flush = false; }   // (nothing follows a quit)
             cur = std::move(next);
             if (complete) break;
             continue;
         }
+        try {
         for (auto& v : cur) {
             if (op == "map") { next.push_back(arg.t == VT::Code ? callCallable(arg, ValueList{v}) : v); }
             else if (op == "grep") {
@@ -1441,20 +1446,19 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
                         if (emit) { (*seen.hash())[ks] = Value::number(exp > 0 ? epochNowSecs() : 0); next.push_back(v); }
                     }
                 } else { // squish: drop only if equal to the immediately preceding key
-                    // …and `:with` decides sameness, called with the previously KEPT
-                    // key first and the new one second (S-36).
+                    // …and `:with` decides sameness, called with the key just before
+                    // first (kept or not, as the list's squish) and the new one
+                    // second (S-36).
                     Value withF = step.hash()->count("with") ? (*step.hash())["with"] : Value::nil();
                     bool same = false;
                     if (state.hash()->count("has")) {
                         if (withF.t == VT::Code) same = callCallable(withF, ValueList{(*state.hash())["prevv"], key}).truthy();
                         else same = (*state.hash())["prev"].toStr() == ks;
                     }
-                    if (!same) {
-                        next.push_back(v);
-                        (*state.hash())["prev"] = Value::str(ks);
-                        (*state.hash())["prevv"] = key;
-                        (*state.hash())["has"] = Value::boolean(true);
-                    }
+                    if (!same) next.push_back(v);
+                    (*state.hash())["prev"] = Value::str(ks);
+                    (*state.hash())["prevv"] = key;
+                    (*state.hash())["has"] = Value::boolean(true);
                 }
             }
             else if (op == "lines" || op == "words") {
@@ -1616,6 +1620,8 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
                 for (auto& sup : *(*state.hash())["sups"].arr()) { ValueList na; methodCall(sup, "done", na); }
             }
         }
+        }
+        catch (RakuError& e) { if (!died) throw; *died = e; flush = false; }
         // Draining: nothing can grow any more, so what was held back as ambiguous
         // is now decided. A tail like "b\r" is a TERMINATED line (the "\r" can no
         // longer become "\r\n"), not a line whose text ends in a carriage return.
@@ -1638,6 +1644,7 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
         cur = std::move(next);
         if (complete) break;
     }
+    if (complete && died) died->reset();   // (a later step had all it wanted before that)
     return cur;
 }
 // Realize a Proc::Async .start promise: the process has been RUNNING since

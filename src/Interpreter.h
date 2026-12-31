@@ -3027,11 +3027,15 @@ public:
     // chain has finished (head/first reached its limit) so `done` should fire.
     // `flush` drains the chain's stream-splitting buffers (`.lines`/`.words` hold a
     // partial piece between messages) with no new input — run it when the source is done
-    ValueList applyTapChain(Value& tap, const Value& in, bool& complete, bool flush = false);
+    // `died`: a step whose code dies quits the stream there; the values that came
+    // out before are still returned (without it, the error is thrown).
+    ValueList applyTapChain(Value& tap, const Value& in, bool& complete, bool flush = false,
+                            std::optional<RakuError>* died = nullptr);
     // Same chain, but for a KIND-based live supply (interval/signal/async-read):
     // those have no tap record to hang the chain on, so it rides on the Supply
     // value and this wraps the consumer block with it. See the definition.
-    Value wrapSupplyChain(const Value& supply, Value consumer);
+    // (`quitCb`: a tap's own, told when a step dies)
+    Value wrapSupplyChain(const Value& supply, Value consumer, Value quitCb = Value());
     Value callBuiltin(const std::string& name, ValueList args); // invoke a named builtin (used by codegen)
     // Whether the built-in `name` is wrapped (`&abs.wrap({…})`): a call that goes
     // straight to the built-in's function must ask, and go through the wrapper

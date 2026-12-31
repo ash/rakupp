@@ -317,6 +317,7 @@ Value makeSupplyStep(std::string_view m, const ValueList& args) {
         if (a.t == VT::Pair && a.namedArg && a.pairVal() &&
             (a.s == "as" || a.s == "with" || a.s == "chomp" || a.s == "expires" || a.s == "elems" || a.s == "seconds"))
             (*step.hash())[a.s.str()] = *a.pairVal();
+    if (op == "squish" && !has(step, "as") && get(step, "arg").t == VT::Code) (*step.hash())["as"] = get(step, "arg");
     (*step.hash())["state"] = Value::makeHash();
     return step;
 }
@@ -378,6 +379,12 @@ void supplyStepFlush(Interpreter& I, Value& step, ValueList& next) {
         // sense (split joins the stream first; grab hands it over whole),
         // which are the list-made Supply's
         const std::string meth = get(step, "meth").toStr();
+        if (meth == "grab" && get(step, "arg").t == VT::Code) {   // the whole stream, as $_
+            Value r = I.callCallable(get(step, "arg"), ValueList{listOf(std::move(buf))});
+            if (r.t == VT::Array) forceLazy(r);   // a map is lazy: every value of it
+            for (auto& x : r.t == VT::Array ? *r.arr() : r.flatten()) next.push_back(x);
+            return;
+        }
         if (meth == "split" || meth == "grab") {
             Value r = I.methodCall(listSupply(std::move(buf)), meth, argsOf(step));
             if (r.t == VT::Hash && r.hash() && r.hash()->count("values") && (*r.hash())["values"].arr())
@@ -409,16 +416,25 @@ void supplyStepFlush(Interpreter& I, Value& step, ValueList& next) {
     }
 }
 
-ValueList supplyStepOverList(Interpreter& I, std::string_view m, const ValueList& args, const ValueList& src) {
-    Value step = makeSupplyStep(m, args);
-    ValueList out;
-    bool complete = false;
-    for (auto& v : src) {
-        supplyStepValue(I, step, v, out, complete);
-        if (complete) return out;
+bool supplyListRuns(std::string_view m, const ValueList& args, bool srcQuit) {
+    const Value* a = firstPositional(args);
+    const bool code = a && a->t == VT::Code;
+    if (m == "split") return false;              // (it joins the stream first)
+    if (code && (m == "head" || m == "tail")) return srcQuit;   // (a count, asked for once: not a step's code)
+    if (m == "do" || m == "grab" || m == "map" || m == "grep" || m == "produce" || m == "reduce") return code;
+    if (supplyStepOp(m, args) || m == "unique" || m == "squish" || m == "lines" || m == "words") return true;
+    if (m == "first") {                          // (`:end` reads backwards)
+        for (auto& x : args) if (x.t == VT::Pair && x.s == "end") return false;
+        return code;
     }
-    supplyStepFlush(I, step, out);
-    return out;
+    return srcQuit && (m == "head" || m == "skip" || m == "elems" || m == "batch");
+}
+
+Value supplyQuitWith(Interpreter& I, ValueList values, const RakuError& e) {
+    Value s = listSupply(std::move(values));
+    (*s.hash())["quit-reason"] = I.exceptionFor(e);
+    (*s.hash())["quit-message"] = Value::str(e.message);
+    return s;
 }
 
 } // namespace rakupp

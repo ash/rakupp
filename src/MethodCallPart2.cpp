@@ -1405,15 +1405,31 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return s;
         }
         // The combinators that go one value at a time are the same steps a live
-        // Supply runs (SupplySteps.cpp). (`do` keeps its arm below: a death in its
-        // code is this supply's quit.)
-        if (listy && m != "do" && supplyStepKnown(m.s) && supplyStepOp(m.s, args) && !inv.hash()->count("quit-reason"))
-            return mkSupply(supplyStepOverList(*this, m.s, args, vals()));
-        if ((m == "comb" || m == "words" || m == "lines") && listy) {
-            std::string all; for (auto& v : vals()) all += v.toStr();
-            Value res = methodCall(Value::str(all), m, args, rwArgs);
-            ValueList segs; if (res.t == VT::Array && res.arr()) segs = *res.arr();
-            return mkSupply(std::move(segs));
+        // Supply runs (SupplySteps.cpp).
+        // Its code dying is this supply's quit, whichever step it is (S-14, S-18,
+        // S-25), and so is the quit of the source: what came before is kept, and
+        // NOTHING follows. (Rakudo lets the values after the one a `map` died of
+        // through; its own grammar says it should not.)
+        const bool srcQuit = listy && inv.hash()->count("quit-reason");
+        if (listy && supplyListRuns(m.s, args, srcQuit)) {
+            Value rec = Value::makeHash(), chain = Value::array();
+            chain.arr()->push_back(makeSupplyStep(m.s, args));
+            (*rec.hash())["chain"] = chain;
+            ValueList out;
+            std::optional<RakuError> died;
+            bool complete = false;
+            auto take = [&](ValueList more) { for (auto& x : more) out.push_back(std::move(x)); };
+            for (auto& v : vals()) {
+                take(applyTapChain(rec, v, complete, false, &died));
+                if (complete || died) break;
+            }
+            if (!complete && !died && !srcQuit) take(applyTapChain(rec, Value::any(), complete, true, &died));
+            if (died) return supplyQuitWith(*this, std::move(out), *died);
+            Value s2 = mkSupply(std::move(out));
+            if (srcQuit && !complete)
+                for (const char* k : {"quit-reason", "quit-message"})
+                    if (inv.hash()->count(k)) (*s2.hash())[k] = (*inv.hash())[k];
+            return s2;
         }
         if (m == "split" && listy) {
             // Supply.split concatenates the stream and splits by the needle; unlike
@@ -1596,13 +1612,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             }
             return eagerTap;
         }
-        if (listy && m == "grab") { // hand the whole stream (as $_) to a collector, emit its result
-            if (!args.empty() && args[0].t == VT::Code) {
-                Value listArg = Value::array(); *listArg.arr() = vals(); listArg.isList = true;
-                ValueList one{listArg}; Value r = callCallable(args[0], one);
-                if (r.t == VT::Array) forceLazy(r);   // a map is lazy: every value of it
-                return mkSupply(r.t == VT::Array ? *r.arr() : r.flatten());
-            }
+        if (listy && m == "grab") { // (a collector is a step; without one the stream is handed on)
             return mkSupply(vals());
         }
         if (listy && (m == "produce" || m == "reduce")) { // scan (produce) / fold (reduce) over the stream
@@ -1757,16 +1767,6 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             if (hits.empty()) return mkSupply({});
             return mkSupply(ValueList{wantEnd ? hits.back() : hits.front()});
         }
-        // ---- S-44  collate: a grab that sorts by the collation order
-        if (listy && m == "collate") {
-            Value arr = Value::array(); *arr.arr() = vals(); arr.isList = true;
-            Value r = methodCall(arr, "collate", args, rwArgs);
-            return mkSupply(r.t == VT::Array && r.arr() ? *r.arr() : ValueList{r});
-        }
-        // ---- S-42  tail on an EMPTY source emits Any (a quirk, but a caller
-        //      asking for the last value of nothing is told "nothing", not Nil)
-        if (listy && m == "tail" && args.empty() && vals().empty())
-            return mkSupply(ValueList{Value::any()});
         // ---- S-30  migrate: the values must be Supplies. Each new one replaces
         //      the previous, whose subscription is dropped; on a list-backed
         //      source the inner supplies have all finished, so every value of
@@ -1790,9 +1790,12 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (listy && (m == "classify" || m == "categorize") && !args.empty() && args[0].t == VT::Code) {
             std::vector<std::string> order;
             std::map<std::string, std::pair<Value, ValueList>> groups;  // WHICH -> (key, values)
+            std::optional<RakuError> died;       // (the pairs so far, then the quit)
             for (auto& v : vals()) {
                 ValueList one{v};
-                Value r = callCallable(args[0], one);
+                Value r;
+                try { r = callCallable(args[0], one); }
+                catch (RakuError& e) { died = e; break; }
                 ValueList keys;
                 if (m == "categorize") { if (r.t == VT::Array && r.arr()) keys = *r.arr(); else keys.push_back(r); }
                 else keys.push_back(r);
@@ -1813,41 +1816,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 if (g.first.t != VT::Str) pr.setPairKey(g.first);
                 out.push_back(pr);
             }
-            return mkSupply(out);
-        }
-        // ---- S-36  squish: :with is called with the previously KEPT value first
-        if (listy && m == "squish") {
-            Value asFn, withFn;
-            for (auto& a : args) {
-                if (a.t == VT::Pair && a.pairVal()) {
-                    if (a.s == "as") asFn = *a.pairVal();
-                    else if (a.s == "with") withFn = *a.pairVal();
-                } else if (a.t == VT::Code && asFn.t != VT::Code) asFn = a;
-            }
-            ValueList out; Value lastKey; bool have = false;
-            for (auto& v : vals()) {
-                Value key = v;
-                if (asFn.t == VT::Code) { ValueList one{v}; key = callCallable(asFn, one); }
-                bool same = false;
-                if (have) {
-                    if (withFn.t == VT::Code) { ValueList two{lastKey, key}; same = callCallable(withFn, two).truthy(); }
-                    else same = whichOf(lastKey) == whichOf(key);
-                }
-                if (!same) { out.push_back(v); lastKey = key; have = true; }
-            }
-            return mkSupply(out);
-        }
-        // ---- S-38  rotor: the batches are ARRAYS, and the cycle repeats
-        if (listy && m == "rotor") {
-            Value arr = Value::array(); *arr.arr() = vals(); arr.isList = true;
-            Value r = methodCall(arr, m, args, rwArgs);
-            ValueList out;
-            if (r.t == VT::Array && r.arr())
-                for (auto& b : *r.arr()) {
-                    Value a2 = Value::array();
-                    if (b.t == VT::Array && b.arr()) *a2.arr() = *b.arr(); else a2.arr()->push_back(b);
-                    out.push_back(a2);          // an Array, not a List
-                }
+            if (died) return supplyQuitWith(*this, std::move(out), *died);
             return mkSupply(out);
         }
         // ---- S-39  batch: one-element batches by default; :elems groups
@@ -1944,31 +1913,6 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             Value s = Value::makeHash(); s.hashKind = "Supply";
             *s.hash() = *inv.hash();
             return withStep(s);
-        }
-        // S-14/S-18/S-25: a one-source operator whose user code dies turns that
-        // death into the supply's QUIT — and NOTHING follows a quit. Rakudo lets
-        // the values after the failing one through (its own grammar says it
-        // should not: the sheet flags that as a bug); here the stream stops.
-        // The values produced before the death are kept, so a tapper sees
-        // `1`, then the quit.
-        if (listy && (m == "map" || m == "grep" || m == "do") &&
-            !args.empty() && args[0].t == VT::Code &&
-            !inv.hash()->count("quit-reason")) {
-            ValueList src = vals(), out;
-            bool quit = false; Value quitReason; std::string quitMsg;
-            for (auto& v : src) {
-                ValueList one{v};
-                try {
-                    if (m == "map") { Value r = callCallable(args[0], one); out.push_back(r); }
-                    else if (m == "do") { callCallable(args[0], one); out.push_back(v); }
-                    else if (callCallable(args[0], one).truthy()) out.push_back(v);
-                } catch (RakuError& e) {
-                    quit = true; quitReason = exceptionFor(e); quitMsg = e.message; break;
-                }
-            }
-            Value s2 = mkSupply(std::move(out));
-            if (quit) { (*s2.hash())["quit-reason"] = quitReason; (*s2.hash())["quit-message"] = Value::str(quitMsg); }
-            return s2;
         }
         if (listy && m == "do") return mkSupply(vals()); // side-effect-free arg: pass through
         if (listy && (m == "map" || m == "grep" || m == "head" || m == "tail" || m == "skip" ||

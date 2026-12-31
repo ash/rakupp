@@ -10,6 +10,7 @@
 
 namespace rakupp {
 class Interpreter;
+struct RakuError;
 
 // Whether `$supply.m(|args)` is one of these steps.
 bool supplyStepOp(std::string_view m, const ValueList& args);
@@ -21,8 +22,11 @@ bool supplyStepKnown(std::string_view op);
 void supplyStepValue(Interpreter& I, Value& step, const Value& v, ValueList& next, bool& complete);
 // The source is done: what the step held back.
 void supplyStepFlush(Interpreter& I, Value& step, ValueList& next);
-// A list-made Supply: the step run over all of its values, then flushed.
-ValueList supplyStepOverList(Interpreter& I, std::string_view m, const ValueList& args, const ValueList& src);
+// Whether a list-made Supply runs `$supply.m(|args)` as a step over its values
+// (`srcQuit`: it quits after them, and a method of the list would not know).
+bool supplyListRuns(std::string_view m, const ValueList& args, bool srcQuit);
+// A list-made Supply of what came before `e`, which it quits with.
+Value supplyQuitWith(Interpreter& I, ValueList values, const RakuError& e);
 // A &by: a key with one parameter, a comparison with two.
 long long supplyByArity(const Value& c);
 

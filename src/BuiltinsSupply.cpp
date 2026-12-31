@@ -509,11 +509,15 @@ Value Interpreter::drainSupplyBlock(const Value& s) {
         auto rec = freshChainRec(s);
         ValueList outs;
         bool complete = false;
+        std::optional<RakuError> died;
         for (auto& x : vals) {
-            for (auto& o : applyTapChain(*rec, x, complete)) outs.push_back(o);
-            if (complete) break;
+            for (auto& o : applyTapChain(*rec, x, complete, false, &died)) outs.push_back(o);
+            if (complete || died) break;
         }
-        if (!complete) for (auto& o : applyTapChain(*rec, Value::any(), complete, true)) outs.push_back(o);
+        // (a block that quit leaves no last word to the steps)
+        if (!complete && !died && !quit) for (auto& o : applyTapChain(*rec, Value::any(), complete, true, &died)) outs.push_back(o);
+        if (died) { quit = true; quitReason = exceptionFor(*died); quitMsg = died->message; }
+        else if (complete) quit = false;
         vals = std::move(outs);
     }
     Value out = Value::makeHash(); out.hashKind = "Supply";
@@ -862,26 +866,27 @@ Value Interpreter::spawnSupplyTimer(double secs, Value blk, std::shared_ptr<Supp
 // this subscription: the block's QUIT phasers get the exception and the
 // subscription ends. A die in the block BODY is a different thing entirely and
 // must not be caught here (it kills the react — see spawnIntervalWhenever).
-Value Interpreter::wrapSupplyChain(const Value& supply, Value consumer) {
+Value Interpreter::wrapSupplyChain(const Value& supply, Value consumer, Value quitCb) {
     if (consumer.t != VT::Code) return consumer;
     if (!(supply.t == VT::Hash && supply.hash() && supply.hash()->count("chain"))) return consumer;
     auto rec = freshChainRec(supply);
     ValueList quitP;
     scanSupplyPhasers(consumer, nullptr, &quitP, nullptr);
+    if (quitP.empty() && quitCb.t == VT::Code) quitP.push_back(quitCb);
     Value w; w.t = VT::Code; w.setCode(makePayload<Callable>());
     w.code()->ciM().builtin = [rec, consumer, quitP](Interpreter& I, ValueList& a) -> Value {
         Value in = a.empty() ? Value::any() : a[0];
         bool complete = false;
-        ValueList outs;
-        try { outs = I.applyTapChain(*rec, in, complete); }
-        catch (RakuError& e) {
-            if (quitP.empty()) throw;   // nothing handles the quit: it leaves the react
-            Value ex = I.exceptionFor(e);
+        std::optional<RakuError> died;
+        ValueList outs = I.applyTapChain(*rec, in, complete, false, &died);
+        Value last = Value::any();
+        for (auto& o : outs) { ValueList one{o}; last = I.callCallable(consumer, one); }
+        if (died) {
+            if (quitP.empty()) throw *died;   // nothing handles the quit: it leaves the react
+            Value ex = I.exceptionFor(*died);
             for (auto& q : quitP) { ValueList one{ex}; I.callCallable(q, one); }
             throw LastEx{};             // handled: this subscription is over
         }
-        Value last = Value::any();
-        for (auto& o : outs) { ValueList one{o}; last = I.callCallable(consumer, one); }
         if (complete) throw LastEx{};   // head/first reached its limit
         return last;
     };
@@ -1656,7 +1661,8 @@ void Interpreter::replayPreserved(const Value& sup, Value& tapRec) {
         const std::string k = (*ev.hash())["kind"].toStr();
         if (k == "emit") {
             bool complete = false;
-            ValueList outs = applyTapChain(tapRec, (*ev.hash())["val"], complete);
+            std::optional<RakuError> died;
+            ValueList outs = applyTapChain(tapRec, (*ev.hash())["val"], complete, false, &died);
             if (emitCb.t == VT::Code)
                 for (auto& o : outs) {
                     ValueList one{o};
@@ -1665,6 +1671,12 @@ void Interpreter::replayPreserved(const Value& sup, Value& tapRec) {
                     catch (LastEx&) { complete = true; break; }
                     catch (DoneEx&) { complete = true; break; }
                 }
+            if (died && !complete) {   // a step died: this tap quits, and nothing more is replayed to it
+                (*TH)["ended"] = Value::boolean(true);
+                if (quitCb.t != VT::Code) throw *died;
+                ValueList one{exceptionFor(*died)}; callCallable(quitCb, one);
+                return;
+            }
             if (complete) { (*TH)["closed"] = Value::boolean(true); (*TH)["ended"] = Value::boolean(true); return; }
         } else if (k == "done") {
             (*TH)["ended"] = Value::boolean(true);
@@ -1976,7 +1988,7 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
     // record to carry it), so apply it to the emit callback for every kind below
     // (a supply block's chain is wired in its own arm below, which can end the block)
     if (h.count("chain") && !h.count("supplier") && !h.count("values") && !h.count("block"))
-        emitCb = wrapSupplyChain(s, emitCb);
+        emitCb = wrapSupplyChain(s, emitCb, quitCb);
     // 1) on-demand block: run it now; whenevers inside wire inner taps that may
     //    outlive this call (fed by I/O workers).
     if (h.count("block")) {
@@ -1996,24 +2008,40 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
             std::weak_ptr<TapHandle> wh = handle;
             auto finished = std::make_shared<std::atomic<bool>>(false);
             Value e2; e2.t = VT::Code; e2.setCode(makePayload<Callable>());
-            e2.code()->ciM().builtin = [rec, emitCb, doneCb, wctx, wh, finished](Interpreter& I, ValueList& a) -> Value {
+            e2.code()->ciM().builtin = [rec, emitCb, doneCb, quitCb, wctx, wh, finished](Interpreter& I, ValueList& a) -> Value {
                 if (finished->load()) throw DoneEx{};
                 bool complete = false;
-                ValueList outs = I.applyTapChain(*rec, a.empty() ? Value::any() : a[0], complete);
+                std::optional<RakuError> died;
+                ValueList outs = I.applyTapChain(*rec, a.empty() ? Value::any() : a[0], complete, false, &died);
                 for (auto& o : outs) if (emitCb.t == VT::Code) { ValueList one{o}; I.sinkDiscarded(I.callCallable(emitCb, one)); }
-                if (!complete) return Value::boolean(true);
+                if (!complete && !died) return Value::boolean(true);
                 finished->store(true);
                 if (auto c = wctx.lock()) c->done = true;
+                // (a step died: this subscription quits, and the block is unwound
+                // as for a step that is complete. Thrown from here it would count
+                // as the tapper's own error, which no quit handler hears of.)
+                if (died) {
+                    if (auto hh = wh.lock()) I.closeTapHandle(hh);
+                    if (quitCb.t != VT::Code) throw *died;
+                    ValueList one{I.exceptionFor(*died)}; I.callCallable(quitCb, one);
+                    throw DoneEx{};
+                }
                 if (doneCb.t == VT::Code) { ValueList na; I.callCallable(doneCb, na); }
                 if (auto hh = wh.lock()) I.closeTapHandle(hh);   // its CLOSE phasers
                 throw DoneEx{};
             };
             Value d2; d2.t = VT::Code; d2.setCode(makePayload<Callable>());
-            d2.code()->ciM().builtin = [rec, emitCb, doneCb, finished](Interpreter& I, ValueList&) -> Value {
+            d2.code()->ciM().builtin = [rec, emitCb, doneCb, quitCb, finished](Interpreter& I, ValueList&) -> Value {
                 if (finished->exchange(true)) return Value::any();
                 bool complete = false;
-                ValueList outs = I.applyTapChain(*rec, Value::any(), complete, /*flush=*/true);
+                std::optional<RakuError> died;
+                ValueList outs = I.applyTapChain(*rec, Value::any(), complete, /*flush=*/true, &died);
                 for (auto& o : outs) if (emitCb.t == VT::Code) { ValueList one{o}; I.sinkDiscarded(I.callCallable(emitCb, one)); }
+                if (died) {
+                    if (quitCb.t != VT::Code) throw *died;
+                    ValueList one{I.exceptionFor(*died)};
+                    return I.callCallable(quitCb, one);
+                }
                 if (doneCb.t == VT::Code) { ValueList na; I.callCallable(doneCb, na); }
                 return Value::any();
             };

@@ -4,6 +4,7 @@
 #include "BuiltinsParts.h"
 #include "BuiltinRakuSrc.h"
 #include "Sandbox.h"
+#include "SupplySteps.h"
 
 namespace rakupp {
 
@@ -205,6 +206,34 @@ Value bufNewOrAllocate(const Value& inv, bool allocate, const ValueList& args) {
     b.s.promote();
     if (b.hashKind == "Buf") identify(b);
     return b;
+}
+
+// A quit reaches one tap of a live supply: from the source, or from the death of
+// a step in the tap's own chain.
+static void quitLiveTap(Interpreter& I, Value& t, const Value& ex) {
+    (*t.hash())["ended"] = Value::boolean(true);
+    auto release = [&] {
+        if (!t.ext()) return;
+        auto ctx = std::static_pointer_cast<ReactCtx>(t.ext());
+        std::lock_guard<std::mutex> lk(ctx->m);
+        if (ctx->liveSources > 0) ctx->liveSources--;
+        ctx->cv.notify_all();
+    };
+    if (t.hash()->count("quit") && (*t.hash())["quit"].t == VT::Code) {
+        ValueList one{ex}; I.callCallable((*t.hash())["quit"], one);
+        release();
+        return;
+    }
+    // S-02: the default quit handler RETHROWS at the point where the source quit,
+    // so an unhandled quit surfaces in the emitter instead of vanishing. The
+    // fan-out stops there — which is what Rakudo's taps observe too.
+    release();
+    std::string qmsg = "quit";
+    if (ex.t == VT::Object && ex.obj()) {
+        auto mit = ex.obj()->attrs.find("message");
+        if (mit != ex.obj()->attrs.end()) qmsg = mit->second.toStr();
+    } else if (ex.t == VT::Str) qmsg = ex.s.str();
+    throw RakuError{ex, qmsg};
 }
 
 // Segment 1c of the method-dispatch chain, split out of methodCallInner for
@@ -1046,7 +1075,8 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
         // the control exceptions a whenever body can raise.
         auto runEmitOnce = [&](Value& t, const Value& v) {
             bool complete = false;
-            ValueList outs = applyTapChain(t, v, complete);
+            std::optional<RakuError> died;
+            ValueList outs = applyTapChain(t, v, complete, false, &died);
             if (t.hash()->count("emit") && (*t.hash())["emit"].t == VT::Code) {
                 // push the tap's react ctx so `done` inside the whenever block
                 // closes the enclosing react (the block runs here, on whatever
@@ -1111,6 +1141,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                     if (rctx && rctx->closed) break; // `done` inside the block ended the react
                 }
             }
+            if (died && !tapEnded(t)) { quitLiveTap(*this, t, exceptionFor(*died)); return; }
             if (complete) { // head(n)/first done → fire the tap's done and release a react source
                 (*t.hash())["closed"] = Value::boolean(true);
                 if (t.hash()->count("done") && (*t.hash())["done"].t == VT::Code) { ValueList none; callCallable((*t.hash())["done"], none); }
@@ -1179,12 +1210,14 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                 if (t.hash()->count("chain") &&
                     t.hash()->count("emit") && (*t.hash())["emit"].t == VT::Code) {
                     bool complete = false;
-                    ValueList tail = applyTapChain(t, Value::any(), complete, /*flush=*/true);
+                    std::optional<RakuError> died;
+                    ValueList tail = applyTapChain(t, Value::any(), complete, /*flush=*/true, &died);
                     for (auto& o : tail) {
                         ValueList one{o};
                         try { sinkDiscarded(callCallable((*t.hash())["emit"], one)); }
                         catch (NextEx&) {} catch (LastEx&) { break; } catch (DoneEx&) { break; }
                     }
+                    if (died) { quitLiveTap(*this, t, exceptionFor(*died)); continue; }
                 }
                 endTap(t);
                 if (t.hash()->count("done") && (*t.hash())["done"].t == VT::Code) { ValueList none; callCallable((*t.hash())["done"], none); }
@@ -1205,22 +1238,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             ValueList snap = tapSnapshot();
             for (auto& t : snap) {
                 if (t.t != VT::Hash || tapEnded(t)) continue;
-                endTap(t);
-                if (t.hash()->count("quit") && (*t.hash())["quit"].t == VT::Code) { ValueList one{ex}; callCallable((*t.hash())["quit"], one); }
-                else {
-                    // S-02: the default quit handler RETHROWS at the point where
-                    // the source quit, so an unhandled quit surfaces in the
-                    // emitter instead of vanishing. The fan-out stops there —
-                    // which is what Rakudo's taps observe too.
-                    if (t.ext()) { auto ctx = std::static_pointer_cast<ReactCtx>(t.ext()); std::lock_guard<std::mutex> lk(ctx->m); if (ctx->liveSources > 0) ctx->liveSources--; ctx->cv.notify_all(); }
-                    std::string qmsg = "quit";
-                    if (ex.t == VT::Object && ex.obj()) {
-                        auto mit = ex.obj()->attrs.find("message");
-                        if (mit != ex.obj()->attrs.end()) qmsg = mit->second.toStr();
-                    } else if (ex.t == VT::Str) qmsg = ex.s.str();
-                    throw RakuError{ex, qmsg};
-                }
-                if (t.ext()) { auto ctx = std::static_pointer_cast<ReactCtx>(t.ext()); std::lock_guard<std::mutex> lk(ctx->m); if (ctx->liveSources > 0) ctx->liveSources--; ctx->cv.notify_all(); }
+                quitLiveTap(*this, t, ex);
             }
             return Value::boolean(true);
         }
@@ -1345,7 +1363,10 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             ValueList out;
             for (size_t i = 0; i < n; i++) {
                 ValueList row; for (auto& s : streams) row.push_back((*(*s.hash())["values"].arr())[i]);
-                if (withOp.t == VT::Code) out.push_back(callCallable(withOp, row));
+                if (withOp.t == VT::Code) {
+                    try { out.push_back(callCallable(withOp, row)); }
+                    catch (RakuError& e) { return supplyQuitWith(*this, std::move(out), e); }
+                }
                 else {
                     // S-45: an ITEMIZED List — `$(1, 4)`, one container holding
                     // the row, so a consumer sees one value and not two.
@@ -1415,7 +1436,10 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
                     for (size_t k = 0; k < n; k++) if (!have[k]) { all = false; break; }
                     if (!all) continue;
                     ValueList row(latest.begin(), latest.end());
-                    if (withOp.t == VT::Code) out.push_back(callCallable(withOp, row));
+                    if (withOp.t == VT::Code) {
+                        try { out.push_back(callCallable(withOp, row)); }
+                        catch (RakuError& e) { return supplyQuitWith(*this, std::move(out), e); }
+                    }
                     else {
                         Value tup = Value::array(); tup.isList = true; tup.itemized = true;
                         *tup.arr() = std::move(row); out.push_back(tup);

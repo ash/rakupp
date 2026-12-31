@@ -186,6 +186,9 @@ here.*
 
   `^$f` and `+^$f` of a Failure die too; they were `^2` and -3. `-« (0e0,)` is
   `(-0e0)`, as `-0e0` is.
+- **`.squish(:with)` of a Supply** compares each value with the one just before
+  it, as `.squish` of a list does. It compared with the last one it had kept.
+
 ### Fixed: crashes
 
 ### Behaves like Rakudo
@@ -200,6 +203,17 @@ here.*
 
   `.throw` and a method it does not have still throw. In a compiled program
   `$f // 1`, `with $f` and `without $f` mark it too, as they did interpreted.
+- **Code that dies in a Supply's combinator makes that Supply quit**, whichever
+  the combinator and whatever feeds it. Only `.map`, `.grep` and `.do` did; the
+  rest died out of the `.tap`. A Supplier's `emit` died of any of them, and its
+  other taps missed that value:
+
+      Supply.from-list(3, 1, 2).min({ $_ == 1 ?? die('x') !! $_ })
+          .tap({ .say }, quit => { say "quit: {.message}" });    # 3, then quit: x
+
+  A `QUIT` phaser hears of it too. What came out before is kept, and a tap with
+  no quit handler still gets the exception. An unhandled Failure in a `.sort`,
+  `.collate` or `.minmax` of a Supply does the same.
 - **A base over 36 named inside a string** is an error: `:10(":40<11>")` was 41.
 - **A body that ends in `CATCH` or `CONTROL` answers with the value before
   it**, as Rakudo 2026.12 does. It was Nil, as in Rakudo 2026.11:
