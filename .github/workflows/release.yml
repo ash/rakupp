@@ -1765,7 +1765,10 @@ jobs:
   # release's while this runs. Do step 6, then re-run this one job.
   #
   # workflow_dispatch runs it too, from any branch — otherwise the only way to
-  # find out whether the job still works would be to cut a release.
+  # find out whether the job still works would be to cut a release. There the
+  # served copies have to be the LATEST RELEASE's, not the branch's: for the same
+  # reason as above, a manual run would be red from the first change to an
+  # installer until the next release.
   installer-copy:
     name: the installers match the ones raku.online serves
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
@@ -1776,6 +1779,16 @@ jobs:
 
       - name: Compare tools/install.sh and tools/install-windows.ps1 with raku.online
         run: |
+          # Which engine's installers the site should serve: this tag's, or, on a
+          # manual run, the latest release's (where /releases/latest lands).
+          ref=$GITHUB_REF_NAME
+          case "$GITHUB_REF" in
+            refs/tags/v*) ;;
+            *) ref=$(curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/$GITHUB_REPOSITORY/releases/latest" | sed 's|.*/||')
+               git fetch --quiet --depth 1 origin "refs/tags/$ref"
+               git checkout --quiet FETCH_HEAD -- tools/install.sh tools/install-windows.ps1 ;;
+          esac
+          echo "comparing raku.online with $ref"
           stale=0
           for f in install.sh install-windows.ps1; do
             # 404 is the site answering that it does not serve the file — a
@@ -1797,8 +1810,8 @@ jobs:
               echo "$f identical — the published one-liner installs this engine"
               continue
             fi
-            echo "::error::raku.online/$f differs from tools/$f."
-            echo "The published one-liner is stale. Copy tools/$f to the"
+            echo "::error::raku.online/$f differs from $ref's tools/$f."
+            echo "The published one-liner is stale. Copy $ref's tools/$f to the"
             echo "raku.online repo as www/$f, commit and push it — GitHub"
             echo "Pages serves www/ verbatim. See docs/dev/RELEASING.md."
             stale=1
