@@ -8,8 +8,12 @@
 # emits its Close reply before it keeps the close promise, and the reply,
 # sent inline, reached the client first now and then.
 #
-# Expectations checked against Rakudo 2026.09
-# (~/.rakubrew/versions/moar-2026.09/install/bin/rakudo). Green on both.
+# The Planned promise is asked of a peer that reads nothing yet: the echo server
+# reads at once, so there the bytes can all be out, and the promise kept, before
+# the question is put (a busy macOS CI runner; 10 ms are enough in Rakudo too).
+#
+# Expectations checked against Rakudo 2026.12
+# (~/.rakubrew/versions/moar-2026.12/install/bin/rakudo). Green on both.
 # Contract: exit 0 + last line PASS.
 my @fail;
 sub check($ok, $what) { @fail.push($what) unless $ok }
@@ -26,7 +30,6 @@ my $wrote = start $c.write(Blob.allocate($N, 7));
 await Promise.anyof($wrote, Promise.in(5));
 check $wrote.status ~~ Kept, "write of $N bytes returned before the echo was read";
 my $wp = $wrote.status ~~ Kept ?? $wrote.result !! Nil;
-check ($wp andthen .status ~~ Planned), "its promise is Planned until the bytes are out";
 
 my $total = 0; my $back = Promise.new; my $bv = $back.vow;
 $c.Supply(:bin).tap: -> $b { $total += $b.elems; $bv.keep(True) if $total >= $N && $back.status ~~ Planned };
@@ -37,6 +40,29 @@ $wp = $wrote.result if $wrote.status ~~ Kept;
 check ($wp andthen .status ~~ Kept && .result == $N), "the write promise is kept with its byte count";
 $c.close;
 $echo.close;
+
+# more than the socket buffers hold, to a peer that does not read until told to
+my $M = 32_000_000;
+my $read-now = Promise.new; my $all = Promise.new; my $av = $all.vow; my $seen = 0;
+my $slow = IO::Socket::Async.listen('127.0.0.1', 0).tap: -> $conn {
+    $read-now.then: {
+        $conn.Supply(:bin).tap: -> $b { $seen += $b.elems; $av.keep(True) if $seen >= $M && $all.status ~~ Planned };
+    }
+};
+my $s = await IO::Socket::Async.connect('127.0.0.1', $slow.socket-port.result);
+my $sent = start $s.write(Blob.allocate($M, 7));
+await Promise.anyof($sent, Promise.in(5));
+check $sent.status ~~ Kept, "write of $M bytes returned before anybody read";
+my $sp = $sent.status ~~ Kept ?? $sent.result !! Nil;
+sleep 0.2;
+check ($sp andthen .status ~~ Planned), "its promise is Planned until the bytes are out";
+$read-now.keep;
+await Promise.anyof($all, Promise.in(20));
+check $seen == $M, "the peer read $seen of $M";
+await Promise.anyof($sp // $sent, Promise.in(5));
+check ($sp andthen .status ~~ Kept && .result == $M), "and is kept once they are";
+$s.close;
+$slow.close;
 
 # writes made before a close all go out first, in order, then the end
 my $got = ''; my $eof = Promise.new; my $ev = $eof.vow;
