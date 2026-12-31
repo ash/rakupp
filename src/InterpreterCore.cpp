@@ -15020,7 +15020,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
 
     // Does this subscript select MANY elements? A syntactic list / angle-words /
     // Range / @-var / `^N`, or a call whose result turns out to be a list.
-    auto sliceSubscript = [](Index* ix) {
+    auto sliceSubscript = [this](Index* ix) {
         // a Range built by a binary op (`$_ ..^ $_ + 8`, Digest::SHA3's lane
         // serialisation) is as much a slice as the literal Range node
         auto isRangeOp = [](Expr* e) {
@@ -15039,8 +15039,10 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
              ix->index->kind == NK::ListExpr || ix->index->kind == NK::Range ||
              isRangeOp(ix->index.get()) ||
              ix->index->kind == NK::ArrayLit ||
-             ix->index->kind == NK::MethodCall || ix->index->kind == NK::Call ||
-             (ix->index->kind == NK::VarExpr && !static_cast<VarExpr*>(ix->index.get())->name.empty() &&
+             ix->index->kind == NK::MethodCall || ix->index->kind == NK::Call || ix->index->kind == NK::Ternary ||
+             // …and a name that holds a list as itself, the topic of `given 1..2`,
+             // a sigilless one, `$r := 1..2`, where a `$` holds it as one item
+             listNamed(tctx().cur.get(), ix->index.get()) || (ix->index->kind == NK::VarExpr && !static_cast<VarExpr*>(ix->index.get())->name.empty() &&
               static_cast<VarExpr*>(ix->index.get())->name[0] == '@') ||
              (ix->index->kind == NK::Unary && static_cast<Unary*>(ix->index.get())->op == "^") ||
              // a subscript that is itself a SLICE (`@a[@b[$c,]] = …`) selects many
@@ -28403,6 +28405,9 @@ Value Interpreter::evalIndex(Index* idx) {
             lst.isList = true;
             base = std::move(lst);
         }
+        // (what `^(*-1)` answers for the size says whether it is a slice)
+        if (!idx->isHash && base.t == VT::Array && base.arr() && iv.t == VT::Code && iv.code() && iv.code()->ci().isWhateverCode)
+            iv = whateverPos(iv, (long long)base.arr()->size());
         // `@a[*]` / `%h{*}` — and the zen slice `@a[]`, which parses to `[*]` —
         // with an adverb select EVERY element.
         bool allElems = iv.t == VT::Whatever || (idx->isHash && isStarKey(iv));
@@ -32994,6 +32999,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
                 for (size_t k = 0; k < le->items.size() && k < out.arr()->size(); k++)
                     if (Value* elv = lvalue(le->items[k].get())) *elv = (*out.arr())[k];
             }
+            else if (Value took; mc->inv->kind == NK::Index && sliceTake(static_cast<Index*>(mc->inv.get()), out, took)) {}
             else if (Value* lv = lvalue(mc->inv.get())) { out.isList = false; raceW(lv) = out; }
         }
         return out;

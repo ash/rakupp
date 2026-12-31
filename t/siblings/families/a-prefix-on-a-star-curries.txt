@@ -1,0 +1,29 @@
+# src/InterpreterCore.cpp evalUnary (the curry), src/Codegen.cpp keyExpr, src/InterpreterParts.h writtenSlice, Interpreter::evalIndex (the adverbs).
+# The class: a prefix operator on a `*` expression is one WhateverCode over it, in a subscript as anywhere, and `^` of it makes that subscript a slice.
+# Found in Anton's Trie-creation: compiled, `@c[^(*-1)]` was empty, so its tries were wrong.
+=== read
+my @c = 1..5; say @c[^*]; say @c[^(*-1)]; say @c[^(*/2)]; say @c[^(* div 2)]; say @c[^*/2]; say @c[^(*+1)].elems; say @c[^(*-9)].elems; my @e; say @e[^(*-1)].elems, @e[^*].elems;
+=== read-one
+my @c = 1..5; say @c[+(*-1)]; say @c[-(1-*)]; say @c[-(*-6)]; say @c[~(*-1)]; say @c[+^(*-9)]; say @c[?(*-1)]; say @c[!(*-5)]; say @c[+(+(*-2))]; say @c[-(-(*-2))];
+=== in-a-routine
+sub t(@c) { @c[^(*-1)].join ~ @c[+(*-1)] ~ @c[^*].elems }; say t(<a b c>); sub u(@c, $n) { @c[^(* - $n)].reverse.join }; say u(<a b c d>, 2); sub w(@c) { @c ?? w(@c[^(*-1)]) ~ @c[+(*-1)] !! '-' }; say w(<a b c d>);
+=== of-other-containers
+say (1..9)[^(*-7)]; say 'a b c'.words[^(*-1)]; my $s = [1, 2, 3]; say $s[^(*-1)]; my %h = a => [1, 2, 3]; say %h<a>[^(*-1)]; my $b = Buf.new(1, 2, 3); say $b[^(*-1)]; say $b[+(*-1)]; my int @n = 1, 2, 3; say @n[^(*-1)]; say @n[+(*-1)]; my @m = [1, 2, 3], [4, 5, 6]; say @m.map({ .[^(*-1)].join }); say @m.map(*[^(*-1)].join); say @m[+(*-1)][^(*-1)];
+=== written
+my @d = 1..5; @d[+(*-1)] = 9; say @d; @d[+(*-1)] += 1; say @d; @d[-(1-*)]++; say @d; @d[+(*-2)] //= 7; say @d; my $x = @d[+(*-1)]--; say $x, @d; @d[^(*-3)] = 7, 8; say @d; @d[+(*-5)] ~= 'z'; say @d; my @m = [1, 2], [3, 4]; @m[+(*-1)][+(*-2)] = 9; say @m;
+=== written-through-a-slice
+my @d = 1..5; @d[^2] »+=» 1; say @d; @d[^(*-1)] »+=» 1; say @d; @d[*] »+=» 1; say @d; my @i = 0, 1; @d[@i] »*=» 2; say @d; my %h = a => 1, b => 2; %h{*} »+=» 1; say %h<a b>; %h{<a b>} »+=» 1; say %h<a b>; @d[^(*-1)]»++; say @d; @d[^2] X+= 1; say @d;
+=== a-slice-in-a-list-of-targets
+my $x; { my @d = 1..5; (@d[^2], $x) = 7, 8, 9; say @d, $x }; { my @d = 1..5; (@d[^(*-3)], $x) = 7, 8, 9; say @d, $x }; { my @d = 1..5; (@d[0..*-4], $x) = 7, 8, 9; say @d, $x }; { my @d = 1..3; (@d[*], $x) = 7, 8, 9, 10; say @d, $x }; { my @d = 1..3; (@d[*-1], $x) = 7, 8; say @d, $x }; { my @d = 1..5; (@d[1, *-1], $x) = 7, 8, 9; say @d, $x }; { my @d = 1..5; my @i = 0, 1; (@d[@i], $x) = 7, 8, 9; say @d, $x };
+=== with-an-adverb
+my @c = 1..5; say (@c[^(*-1)]:v); say (@c[^(*-1)]:k); say (@c[^(*-3)]:kv); say (@c[^(*-3)]:p); say (@c[^(*-1)]:exists); say (@c[^(*-1)]:!exists); say (@c[^*]:k); say (@c[0..*-2]:v); say (@c[1..^*-1]:k); say (@c[^(*+2)]:v); say (@c[^(*+2)]:exists); say (@c[+(*-1)]:k); say (@c[*-1]:exists); my $i = ^(*-1); say (@c[$i]:k);
+=== deleted
+my @d = 1..5; say (@d[^(*-3)]:delete); say @d; say (@d[+(*-1)]:delete); say @d.elems; my @f = 1..5; say (@f[0..*-3]:delete); say @f;
+=== two-stars
+say [1, 2, 3, 4].map(-(* + *)); my &f = -(* + *); say f(3, 4), ' ', &f.arity; my &g = ^(* + *); say g(1, 2); say (~(* + *))(1, 2).^name; say <3 1 2>.sort(-(* leg *)); say (!(* > *))(1, 2); say (?(* - *))(1, 1); say (+^(* + *))(1, 2);
+=== as-a-value
+say (1, 2, 3).map(-*); say (1, 2).map(^*); say (^*)(2.5); say (^(* / 2))(5); say <10 9>.sort(+*); say (0, 1).map(!*); say (0, 1).map(?^*); say (1, 2).map(+^*); my &f = ^(* + 1); say f(2); say (-*).WHAT;
+=== a-stored-star-is-a-value
+my $w = *; my $k = * - 1; for { +$w }, { -$w }, { ^$w }, { +^$w }, { +$k }, { -$k }, { ^$k }, { +^$k }, { ^&say } -> &c { my $r = try c(); print $r.defined ?? $r.raku !! $!.^name, ' ' }; say ''; my @c = 1..5; say @c[$k]; say @c[$w];
+=== the-tail-of-a-trie
+sub mk(@c) { @c.elems == 1 ?? { @c[0] => 1 } !! { @c[*-1] => mk(@c[^(*-1)]) } }; my $t = mk(<a b c d>); my $n = 0; while $t ~~ Associative { $n++; print $t.keys[0]; $t = $t.values[0] }; say " $n";

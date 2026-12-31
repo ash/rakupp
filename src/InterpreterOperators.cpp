@@ -614,6 +614,20 @@ Value Interpreter::hyperPostfixApply(const std::string& op, Value v) {
     return res;
 }
 
+// Is this key a NAME that holds a list as itself and not as an item: the topic
+// of `given 1..2`, a sigilless one, `$r := 1..2`? The name is only looked up,
+// so asking runs nothing.
+bool listNamed(Env* e, const Expr* k) {
+    const std::string* n = nullptr;
+    if (k->kind == NK::VarExpr) {
+        auto* v = static_cast<const VarExpr*>(k);
+        if (!v->declare && v->name.size() > 1 && v->name[0] == '$' && v->name[1] != '!' && v->name[1] != '.') n = &v->name;
+    }
+    else if (k->kind == NK::NameTerm) n = &static_cast<const NameTerm*>(k)->name;
+    const Value* v = n && e ? e->find(*n) : nullptr;
+    return v && (v->t == VT::Array || v->t == VT::Range) && !v->itemized && !isJunction(*v);
+}
+
 // `@a.grep(…)»++`, `++«%h.values`, `@a.reverse»--`: a hyper over a view of an
 // Array's or a Hash's own storage steps the containers the view hands back, as
 // Rakudo's does; containerSlots says which, the questions a `for` loop asks of
@@ -4479,20 +4493,12 @@ bool isTypeParamList(const Value& v) {
 // subscript it had to evaluate to learn that is parked for the caller).
 bool Interpreter::sliceRewrite(Index* ix, const std::function<ValueList(const ValueList&)>& f, Value& out) {
     if (!ix->index || ix->multiDim || !ix->adverb.empty() || !ix->base || ix->base->kind == NK::Call) return false;
-    const NK k = ix->index->kind;
-    if (!(k == NK::ListExpr || k == NK::ArrayLit || k == NK::Range ||
-          (k == NK::VarExpr && static_cast<VarExpr*>(ix->index.get())->name[0] == '@')))
-        return false;
-    Value keys = subscriptKey(ix->index.get());
-    if (!((keys.t == VT::Array || keys.t == VT::Range) && !keys.itemized) || keys.ext()) {
-        parkSubscript(ix->index.get(), keys);
-        return false;
-    }
-    Value* bp = lvalue(ix->base.get(), /*asInvocant=*/true);
-    if (!bp) { parkSubscript(ix->index.get(), keys); return false; }
-    // (a Range resolves against the container: the read and the store agree on it)
-    ValueList ks = keys.t == VT::Range ? ValueList() : keys.flatten();
+    if (!writtenSlice(ix->index.get()) && !listNamed(tctx().cur.get(), ix->index.get())) return false;
+    Value keys;
+    ValueList ks;
+    Value* bp = slicePlace(ix, keys, ks);
     parkSubscript(ix->index.get(), keys);
+    if (!bp) return false;
     const ValueList olds = eval(ix).flatten();
     ValueList news = f(olds);
     if (news.size() < olds.size()) {
@@ -4504,6 +4510,78 @@ bool Interpreter::sliceRewrite(Index* ix, const std::function<ValueList(const Va
     *rv.arr() = std::move(news);
     out = sliceStore(*bp, keys, std::move(ks), rv, ix->isHash, false, containerNameOf(ix->base.get(), ix->isHash ? '%' : '@'));
     rwWriteThrough(ix->base.get());
+    return true;
+}
+
+// The container a slice subscript stores into, with the keys it names there; null
+// when the subscript is one element's. A star answers for the container's size
+// first (`^(*-1)`, `*`). `ks` is empty for a Range, which sliceStore resolves:
+// the read and the store agree on it. `keys` is always what the caller parks.
+Value* Interpreter::slicePlace(Index* ix, Value& keys, ValueList& ks) {
+    keys = subscriptKey(ix->index.get());
+    const bool star = keys.t == VT::Whatever ||
+                      (!ix->isHash && keys.t == VT::Code && keys.code() && keys.code()->ci().isWhateverCode);
+    auto many = [&] { return (keys.t == VT::Array || keys.t == VT::Range) && !keys.itemized && !keys.ext() && !isJunction(keys); };
+    if (!star && !many()) return nullptr;
+    Value* bp = lvalue(ix->base.get(), /*asInvocant=*/true);
+    if (!bp) return nullptr;
+    if (star) {
+        Value* c = boxedElems(bp, ix->isHash);
+        if (ix->isHash && c->t == VT::Hash && c->hash()) {
+            Value all = Value::array(); all.isList = true;
+            for (auto& kv : *c->hash()) all.arr()->push_back(Value::str(kv.first));
+            keys = std::move(all);
+        }
+        else if (!ix->isHash && c->t == VT::Array && c->arr()) {
+            const long long n = (long long)c->arr()->size();
+            keys = keys.t == VT::Whatever ? Value::range(0, n, false, true) : whateverPos(keys, n);
+        }
+        if (!many()) return nullptr;
+    }
+    if (keys.t != VT::Range) ks = keys.flatten();
+    return bp;
+}
+
+// An ordinary `=` of a list worked out already, over the target as it is written.
+Value Interpreter::assignListTo(Expr* target, Value vals) {
+    auto tmpEnv = makeSlabShared<Env>(); tmpEnv->parent = tctx().cur;
+    vals.isList = true; vals.itemized = false;
+    tmpEnv->define("@__hyper_assign", vals);
+    Assign tmpA;
+    tmpA.op = "=";
+    tmpA.target.reset(target);               // borrowed: released below
+    tmpA.value = std::make_unique<VarExpr>("@__hyper_assign");
+    struct Back { Assign& a; ExecContext& t; std::shared_ptr<Env> s;
+        ~Back() { (void)a.target.release(); t.cur = s; } } back{tmpA, tctx(), tctx().cur};
+    tctx().cur = tmpEnv;
+    return evalAssign(&tmpA);
+}
+
+// `@a[0, 1] .= reverse` stores as `@a[0, 1] = @a[0, 1].reverse` does: a value an
+// element, none left over an undefined one. It went to `@a[2]`, the element
+// numbered by how many keys there are. False when `ix` is one element's.
+bool Interpreter::sliceTake(Index* ix, const Value& v, Value& out) {
+    if (ix->index && ix->base && ix->multiDim && ix->adverb.empty() && v.t == VT::Array && dimSlice(ix)) return out = assignListTo(ix, v), true;
+    if (!ix->index || !ix->base || ix->multiDim || ix->semicolonSub || ix->zen || !(ix->adverb.empty() || ix->adverb == "v")) return false;
+    const NK k = ix->index->kind;
+    if (!writtenSlice(ix->index.get()) && !listNamed(tctx().cur.get(), ix->index.get()) && k != NK::Call && k != NK::MethodCall && k != NK::Index && k != NK::Binary) return false;
+    Value keys;
+    ValueList ks;
+    Value* bp = slicePlace(ix, keys, ks);
+    parkSubscript(ix->index.get(), keys);
+    if (!bp) return false;
+    out = sliceStore(*bp, keys, std::move(ks), v, ix->isHash, false, containerNameOf(ix->base.get(), ix->isHash ? '%' : '@'));
+    rwWriteThrough(ix->base.get());
+    return true;
+}
+
+bool rtSliceTake(Interpreter& I, Value& base, const Value& key, bool isHash, const char* name,
+                 const std::function<void(Value&)>& apply, Value& out) {
+    if (key.itemized || key.ext() || isJunction(key)) return false;
+    Value vals = rtIndexGet(base, key, isHash);
+    apply(vals);
+    vals.itemized = false;
+    out = I.sliceStore(base, key, key.t == VT::Range ? ValueList() : key.flatten(), vals, isHash, false, name);
     return true;
 }
 

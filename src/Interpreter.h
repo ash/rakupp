@@ -3250,6 +3250,9 @@ public:
     // A write through every element of a SLICE (`@a[0, 1]»++`, `%h<a b> Z= 1, 2`): `f` maps
     // what they hold to what to store, which sliceStore then stores (InterpreterOperators.cpp)
     bool sliceRewrite(Index* ix, const std::function<ValueList(const ValueList&)>& f, Value& out);
+    bool sliceTake(Index* ix, const Value& v, Value& out);   // `@a[0, 1] .= m`: what `m` answered goes into the slice
+    Value assignListTo(Expr* target, Value vals);   // `target = vals`, the target only borrowed
+    Value* slicePlace(Index* ix, Value& keys, ValueList& ks);   // the container a slice stores into and its keys, or null
     // `@a[0, 1] Z= 7, 8`, `%h<a b> X+= 1`, `($p, $q) Z= 1, 2`: a zip or cross of an
     // assignment over each element or container (InterpreterOperators.cpp)
     bool zipCrossAssignEach(struct Assign* a, Value& out);
@@ -7812,8 +7815,13 @@ template<class P, class F> Value rtElemCond(Interpreter& I, const char* op, cons
     v = rtItemized(rtElemValue(rhs()));
     return e.put(e.held ? e.home : place(), std::move(v));
 }
+// `@a[ix()] .= m` where ix() answers a list: `apply` over the slice, stored a value
+// an element (sliceTake's rule). False when the key is one element's. (InterpreterOperators.cpp)
+bool rtSliceTake(Interpreter& I, Value& base, const Value& key, bool isHash, const char* name, const std::function<void(Value&)>& apply, Value& out);
 // …through `apply(element, right side)`: the program's own operator, `.= m`
 template<class P, class F, class G> Value rtElemVia(Interpreter& I, const char* op, const Value* peek, P&& place, Value& key, bool isHash, const char* name, F&& rhs, G&& apply) {
+    if (RAKUPP_UNLIKELY(key.t == VT::Array || key.t == VT::Range) && op[0] == '.')
+        if (Value out; rtSliceTake(I, place(), key, isHash, name, [&](Value& s) { apply(s, Value()); }, out)) return out;
     RtElemOp e(I, op, peek ? *peek : place(), key, isHash, name);
     const Value v = rhs();
     Value cur = e.get(e.held ? e.home : place());

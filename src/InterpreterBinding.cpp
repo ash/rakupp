@@ -6462,21 +6462,12 @@ Value Interpreter::hyperCompoundAssign(const std::string& inner, const Value& l,
     // `@a[…] = …` over the same subscript, which resolves `*-1` and friends
     if (!rhs.empty() && lhsExpr && lhsExpr->kind == NK::Index) {
         auto* ix = static_cast<Index*>(lhsExpr);
-        if (ix->index && !ix->multiDim && ix->adverb.empty() &&
-            (ix->index->kind == NK::Range || ix->index->kind == NK::ListExpr ||
-             ix->index->kind == NK::ArrayLit)) {
-            auto tmpEnv = makeSlabShared<Env>(); tmpEnv->parent = tctx().cur;
-            Value vals = l; vals.isList = true; vals.itemized = false;
-            tmpEnv->define("@__hyper_assign", vals);
-            Assign tmpA;
-            tmpA.op = "=";
-            tmpA.target.reset(lhsExpr);               // borrowed: released below
-            tmpA.value = std::make_unique<VarExpr>("@__hyper_assign");
-            struct Back { Assign& a; ExecContext& t; std::shared_ptr<Env> s;
-                ~Back() { (void)a.target.release(); t.cur = s; } } back{tmpA, tctx(), tctx().cur};
-            tctx().cur = tmpEnv;
-            evalAssign(&tmpA, true);
+        if (ix->isHash && ix->index && ix->index->kind == NK::Whatever) {   // (`%h{*} = …` is refused: every value, in place)
+            Value* h = lvalue(ix->base.get(), /*asInvocant=*/true); size_t i = 0;
+            if (h && h->t == VT::Hash && h->hash() && h->hashKind.empty() && h->hash()->size() == l.arr()->size())
+                for (auto& kv : *h->hash()) kv.second = (*l.arr())[i++];
         }
+        else if (ix->index && ix->adverb.empty() && (ix->multiDim ? dimSlice(ix) : writtenSlice(ix->index.get()) || listNamed(tctx().cur.get(), ix->index.get()))) assignListTo(lhsExpr, l);
     }
     return l;
 }

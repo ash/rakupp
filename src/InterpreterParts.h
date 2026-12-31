@@ -1974,6 +1974,24 @@ Value bridgeReal(Interpreter& I, const Value& v);
 // can never be reached as a method name — see the seeding loop in mixinValue.
 static inline std::string privMixinKey(const std::string& name) { return "\x01" "p" + name; }
 
+// Is an index WRITTEN as a slice, whatever it evaluates to? `^3` and `^(*-1)`
+// are ranges and `@i` a list, as much as `0..2` and `0, 1` are: the places that
+// store back through a slice each had their own list of these, without `^`.
+static inline bool writtenSlice(const Expr* i) {
+    switch (i->kind) {
+        case NK::Range: case NK::ListExpr: case NK::ArrayLit: case NK::Whatever: return true;
+        case NK::Unary: return static_cast<const Unary*>(i)->op == "^";
+        case NK::VarExpr: { const auto& n = static_cast<const VarExpr*>(i)->name; return !n.empty() && n[0] == '@'; }
+        default: return false;
+    }
+}
+bool listNamed(Env* e, const Expr* k);   // …or a name that holds a list as itself, `$_` of `given 1..2` (InterpreterCore.cpp)
+// `@a[0;*]`, `@a[*;1]`: some dimension of it is a slice
+static inline bool dimSlice(const Index* ix) {
+    if (ix->index->kind != NK::ListExpr) return false;
+    for (auto& d : static_cast<const ListExpr*>(ix->index.get())->items) if (writtenSlice(d.get())) return true;
+    return false;
+}
 // Code has no numeric value: `+&f` and `&f + 1` find no Numeric candidate
 [[noreturn]] static inline void throwCodeNumeric(const Value& v) {
     const Callable* c = v.code();

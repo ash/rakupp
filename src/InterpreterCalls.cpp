@@ -4840,12 +4840,24 @@ void Interpreter::assignListTarget(ListExpr* lst, const Value& rhs, bool isBindi
                 !static_cast<Index*>(tgt)->multiDim &&
                 ((static_cast<Index*>(tgt)->index->kind == NK::ListExpr &&
                   static_cast<ListExpr*>(static_cast<Index*>(tgt)->index.get())->items.size() > 1) ||
-                 static_cast<Index*>(tgt)->index->kind == NK::Range)) {
+                 (static_cast<Index*>(tgt)->index->kind != NK::ListExpr && writtenSlice(static_cast<Index*>(tgt)->index.get())))) {
                 auto* ix = static_cast<Index*>(tgt);
                 Value keysV = eval(ix->index.get());
-                ValueList keys = keysV.t == VT::Array || keysV.t == VT::Range ? keysV.flatten() : ValueList{keysV};
                 Value* bp = nullptr;
                 try { bp = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) {}
+                // `(@c[^(*-1)], $x) = …`: a star counts the array's elements
+                const long long have = bp && !ix->isHash && bp->t == VT::Array && bp->arr() ? (long long)bp->arr()->size() : 0;
+                auto starred = [&](const Value& k) {
+                    return !ix->isHash && k.t == VT::Code && k.code() && k.code()->ci().isWhateverCode ? whateverPos(k, have) : k;
+                };
+                keysV = starred(keysV);
+                if (keysV.t == VT::Whatever && !ix->isHash) keysV = Value::range(0, have, false, true);
+                ValueList keys;
+                if (keysV.t == VT::Whatever && bp && bp->t == VT::Hash && bp->hash())
+                    for (auto& kv : *bp->hash()) keys.push_back(Value::str(kv.first));
+                else keys = !ix->isHash && (keysV.t == VT::Range || keysV.t == VT::Array) ? dimKeysAt(keysV, have)
+                          : keysV.t == VT::Array || keysV.t == VT::Range ? keysV.flatten() : ValueList{keysV};
+                for (auto& k : keys) k = starred(k);
                 if (bp && ((ix->isHash && bp->t == VT::Hash && bp->hash() && bp->hashKind.empty()) ||
                            (!ix->isHash && bp->t == VT::Array && bp->arr() && !bp->isList))) {
                     const std::string natT = ix->isHash ? std::string() : nativeElemTypeOf(*bp);
@@ -8661,6 +8673,11 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
                 target = sm->inv.get();
         }
     }
+    // `@a .= sort .= reverse`: the first `.=` has run, and what it wrote is the
+    // second one's target. (Taken as an lvalue it would run again.)
+    while (target && target->kind == NK::MethodCall && static_cast<MethodCall*>(target)->mutate &&
+           !static_cast<MethodCall*>(target)->hyper && static_cast<MethodCall*>(target)->inv)
+        target = static_cast<MethodCall*>(target)->inv.get();
     // A parenthesised list target distributes: `($a, $b) .= reverse` is the
     // mutating form of `($a, $b) = ($a, $b).reverse`, and lvalue() has nothing
     // to hand back for the list itself.
@@ -8671,6 +8688,7 @@ Value Interpreter::assignChecked(Expr* target, Value v, const Value* invVal) {
     // `$s<a> .= not`, `@!l[0] .= Str`: an element of a container that judges its stores
     if (target && target->kind == NK::Index) {
         auto* ix = static_cast<Index*>(target);
+        if (Value out; sliceTake(ix, v, out)) return out;
         const NK k = ix->index ? ix->index->kind : NK::ListExpr;
         if ((k == NK::IntLit || k == NK::StrLit || k == NK::VarExpr) && !ix->multiDim && !ix->semicolonSub && !ix->zen &&
             ix->adverb.empty() && ix->base && elemLaneKey(ix->index.get()) == 0 && elemLaneBase(ix->base.get()))

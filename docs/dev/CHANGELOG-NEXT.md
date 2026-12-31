@@ -196,6 +196,29 @@ here.*
   element, to read or to write. A compiled program that takes words apart this way gave
   wrong answers in every release that compiled them; the compiled time of
   Trie-creation in Anton's benchmarks was the time of a much smaller trie.
+- **A slice written with a `*` or a `^`** is a slice everywhere:
+
+      my @c = 1..5;
+      say @c[^(*-1)]:v;               # (1 2 3 4), was 1; so :k, :kv, :p, :exists, :delete
+      say @c[^(*/2)];                 # (1 2 3), was (1 2)
+      @c[^2] »+=» 1;                  # stored nothing
+      (@c[^(*-3)], my $x) = 7, 8, 9;  # filled one element and gave $x the 8
+- **`.=` on a slice** stores a value an element, as `=` does. All of what the
+  method answered went into one element, and into none of a hash's:
+
+      my @d = 1..5; @d[0, 1] .= reverse;
+      say @d;                          # [2 1 3 4 5], was [1 2 (2 1) 4 5]
+      my %h = a => 1, b => 2; %h<a b> .= reverse;
+      say %h<a b>;                     # (2 1), was (1 2)
+
+  `@d[0, 1]».=succ` the same. A chain, `@d[…] .= map(…) .= reverse`, runs each
+  call once; the first ran twice. `@d[0;*] »+=» 1` stored nothing, and stores.
+- **A store by a name that is a list is a slice.** `$_`, a sigilless name and a
+  `:=` one hold a list as itself:
+
+      my @w = ^6;
+      for 1..2, 3..4 { @w[$_] = 7, 8 }
+      say @w;                          # [0 7 8 7 8 5], was [(7 8) 1 2 3 4 5]
 - **`+$k`, `-$k`, `^$k` and `+^$k` of a stored WhateverCode** die, as in Rakudo:
   `my $k = * - 1; say ^$k` was `^0`. `^` and `+^` of a routine die too.
 - **`.squish(:with)` of a Supply** compares each value with the one just before

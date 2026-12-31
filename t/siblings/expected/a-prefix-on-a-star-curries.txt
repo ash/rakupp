@@ -1,0 +1,122 @@
+=== read
+| (1 2 3 4 5)
+| (1 2 3 4)
+| (1 2 3)
+| (1 2)
+| (1 2 3)
+| 6
+| 0
+| 00
+[exit 0]
+=== read-one
+| 5
+| 5
+| 2
+| 5
+| 4
+| 2
+| 2
+| 4
+| 4
+[exit 0]
+=== in-a-routine
+| abc3
+| ba
+| -abcd
+[exit 0]
+=== of-other-containers
+| (1 2)
+| (a b)
+| (1 2)
+| (1 2)
+| (1 2)
+| 3
+| [1 2]
+| 3
+| (12 45)
+| (12 45)
+| (4 5)
+[exit 0]
+=== written
+| [1 2 3 4 9]
+| [1 2 3 4 10]
+| [1 2 3 4 11]
+| [1 2 3 4 11]
+| 11[1 2 3 4 10]
+| [7 8 3 4 10]
+| [7z 8 3 4 10]
+| [[1 2] [9 4]]
+[exit 0]
+=== written-through-a-slice
+| [2 3 3 4 5]
+| [3 4 4 5 5]
+| [4 5 5 6 6]
+| [8 10 5 6 6]
+| (2 3)
+| (3 4)
+| [9 11 6 7 6]
+| [10 12 6 7 6]
+[exit 0]
+=== a-slice-in-a-list-of-targets
+| [7 8 3 4 5]9
+| [7 8 3 4 5]9
+| [7 8 3 4 5]9
+| [7 8 9]10
+| [1 2 7]8
+| [1 7 3 4 8]9
+| [7 8 3 4 5]9
+[exit 0]
+=== with-an-adverb
+| (1 2 3 4)
+| (0 1 2 3)
+| (0 1 1 2)
+| (0 => 1 1 => 2)
+| (True True True True)
+| (False False False False)
+| (0 1 2 3 4)
+| (1 2 3 4)
+| (1 2 3)
+| (1 2 3 4 5)
+| (True True True True True False False)
+| 4
+| True
+| (0 1 2 3)
+[exit 0]
+=== deleted
+| (1 2)
+| [(Any) (Any) 3 4 5]
+| 5
+| 4
+| (1 2 3)
+| [(Any) (Any) (Any) 4 5]
+[exit 0]
+=== two-stars
+| (-3 -7)
+| -7 2
+| ^3
+| Str
+| (3 2 1)
+| True
+| False
+| -4
+[exit 0]
+=== as-a-value
+| (-1 -2 -3)
+| (^1 ^2)
+| 0..^2.5
+| 0..^2.5
+| (9 10)
+| (True False)
+| (True False)
+| (-2 -3)
+| ^3
+| (WhateverCode)
+[exit 0]
+=== a-stored-star-is-a-value
+| X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch X::Multi::NoMatch 
+| 5
+| (1 2 3 4 5)
+[exit 0]
+=== the-tail-of-a-trie
+| dcba 4
+[exit 0]
