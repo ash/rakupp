@@ -8373,10 +8373,15 @@ void Interpreter::arrayStore(Value& lvRef, Value& rhs, bool isAssign, bool dolla
                     if (natFloat) refuse = el.t != VT::Num && !typeOrSubsetMatches(el, "Num");
                     else refuse = el.t != VT::Int && el.t != VT::Bool && !typeOrSubsetMatches(el, "Int");
                 }
-                if (natNum && !hole && !refuse && !natFloat && el.t == VT::Int && el.big())
-                    throwTyped("X::AdHoc", {},
-                        "Cannot unbox " + std::to_string(el.big()->bitLength() + 1) +
-                        " bit wide bigint into native integer");
+                // (an unsigned one holds 64 bits: 2**64 - 1 fits a uint64, and a
+                // uint8 as 255, by the rule of a single store, nativeElemStore's)
+                if (natNum && !hole && !refuse && !natFloat && el.t == VT::Int && el.big()) {
+                    bool sg = true;
+                    Value::natWidthOfType(keepType, sg);
+                    if (!sg && el.big()->sign < 0)
+                        throwTyped("X::AdHoc", {}, "Cannot unbox negative bigint into native unsigned integer");
+                    if (sg || el.big()->bitLength() > 64) throwNativeTooWide(el);
+                }
                 if (refuse)
                     throwTyped("X::AdHoc", {},
                         "This type cannot unbox to a native " +

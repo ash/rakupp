@@ -386,6 +386,10 @@ here.*
 - **The metaclasses lost their `Perl6::`**, as in Rakudo 2026.12:
   `5.HOW.^name` is `Metamodel::ClassHOW`.
 - `(sink for … { … })` in parentheses parses; it runs the loop and is Nil.
+- **A list assigned to a `uint64` or `uint` array** may hold numbers up to
+  2⁶⁴ − 1, as a single element could: `my uint64 @a = 2**64 - 1` died with
+  "Cannot unbox 65 bit wide bigint". A narrower unsigned array wraps such a
+  number, so it is 255 in a `uint8`.
 
 ### Platforms and packaging
 
