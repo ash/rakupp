@@ -1,3 +1,4 @@
+#include "ComplexOps.h"
 #include "RegexCode.h"
 #include "CNumeric.h"
 #include "Sandbox.h"
@@ -1402,14 +1403,14 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
     }
     // Complex
     if (inv.t == VT::Complex) {
-        std::complex<double> z(inv.n, inv.im());
+        const Cx z{inv.n, inv.im()};
+        auto made = [](Cx r) { return Value::complex(r.re, r.im); };
         if (m == "re" || m == "Real") return Value::number(inv.n);
         if (m == "im") return Value::number(inv.im());
         if (m == "reals") { Value o = Value::array({Value::number(inv.n), Value::number(inv.im())});
                             o.isList = true; return o; } // a List, not an Array
-        if (m == "abs" || m == "magnitude") return Value::number(std::abs(z));
+        if (m == "abs" || m == "magnitude") return Value::number(cxAbs(z));
         if (m == "conj") return Value::complex(inv.n, -inv.im());
-        if (m == "sqrt") return complexSqrt(inv.n, inv.im());
         // `$z.exp($base)` is `$base ** $z`, the same rule as the Real method
         // below — the base used to be dropped, so `(i*pi).exp(2)` answered
         // e**(i*pi) = -1 instead of 2**(i*pi) (S32-num/exp.t).
@@ -1418,57 +1419,21 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
             args[0] = methodCall(args[0], "Numeric", ValueList{});
         if (m == "exp" && !args.empty() && args[0].t != VT::Pair)
             return applyArith("**", args[0], inv);
-        if (m == "exp") { auto r = std::exp(z); return Value::complex(r.real(), r.imag()); }
-        if (m == "cis") { // e ** (i * z)
-            auto r = std::exp(std::complex<double>(0.0, 1.0) * z);
-            return Value::complex(r.real(), r.imag());
-        }
         if (m == "log") { // optional base argument: log(z) / log(base)
-            auto r = std::log(z);
-            if (!args.empty()) {
-                const Value& b = args[0];
-                r /= std::log(b.t == VT::Complex ? std::complex<double>(b.n, b.im())
-                                                 : std::complex<double>(b.toNum(), 0.0));
-            }
-            return Value::complex(r.real(), r.imag());
+            const Cx r = cxLog(z);
+            if (args.empty()) return made(r);
+            const Value& b = args[0];
+            return applyArith("/", made(r), methodCall(b, "log", ValueList{}));
         }
-        if (m == "log10" || m == "log2") { // log to a fixed base stays Complex
-            auto r = std::log(z) / std::log(std::complex<double>(m == "log10" ? 10.0 : 2.0, 0.0));
-            return Value::complex(r.real(), r.imag());
-        }
-        for (const char* tm : {"sin","cos","tan","asin","acos","atan",
-                               "sinh","cosh","tanh","asinh","acosh","atanh"})
-            if (m == tm) { // complex trigonometry
-                std::complex<double> r =
-                    m == "sin" ? std::sin(z) : m == "cos" ? std::cos(z) : m == "tan" ? std::tan(z)
-                  : m == "asin" ? std::asin(z) : m == "acos" ? std::acos(z) : m == "atan" ? std::atan(z)
-                  : m == "sinh" ? std::sinh(z) : m == "cosh" ? std::cosh(z) : m == "tanh" ? std::tanh(z)
-                  : m == "asinh" ? std::asinh(z) : m == "acosh" ? std::acosh(z) : std::atanh(z);
-                return Value::complex(r.real(), r.imag());
-            }
-        // reciprocal trig (sec/cosec/cotan + hyperbolic + inverses) via 1/z forms
-        {
-            auto C = [&](std::complex<double> r) { return Value::complex(r.real(), r.imag()); };
-            std::complex<double> one(1.0, 0.0);
-            if (m == "sec")   return C(one / std::cos(z));
-            if (m == "cosec" || m == "csc") return C(one / std::sin(z));
-            if (m == "cotan" || m == "cot") return C(one / std::tan(z));
-            if (m == "sech")  return C(one / std::cosh(z));
-            if (m == "cosech" || m == "csch") return C(one / std::sinh(z));
-            if (m == "cotanh" || m == "coth") return C(one / std::tanh(z));
-            if (m == "asec")  return C(std::acos(one / z));
-            if (m == "acosec" || m == "acsc") return C(std::asin(one / z));
-            if (m == "acotan" || m == "acot") return C(std::atan(one / z));
-            if (m == "asech") return C(std::acosh(one / z));
-            if (m == "acosech" || m == "acsch") return C(std::asinh(one / z));
-            if (m == "acotanh" || m == "acoth") return C(std::atanh(one / z));
-        }
+        // log to a fixed base stays Complex
+        if (m == "log10" || m == "log2") return made(cxDivR(cxLog(z), std::log(m == "log10" ? 10.0 : 2.0)));
+        if (Cx r; cxFunc(m.s.c_str(), z, r)) return made(r);
         if (m == "roots") { // the n-th roots of a Complex, same as roots($z, $n)
             auto it = builtins_.find("roots");
             if (it != builtins_.end()) { ValueList ra{inv, args.empty() ? Value::integer(1) : args[0]}; return it->second(*this, ra); }
         }
-        if (m == "polar") return Value::array({Value::number(std::abs(z)), Value::number(std::arg(z))});
-        if (m == "arg") return Value::number(std::arg(z));
+        if (m == "polar") { Value o = Value::array({Value::number(cxAbs(z)), Value::number(std::atan2(z.im, z.re))}); o.isList = true; return o; }
+        if (m == "arg") return Value::number(std::atan2(z.im, z.re));
         if (m == "Complex") { if (!inv.isAllomorph()) return inv; Value c = inv; c.hashKind.clear(); c.s.clear(); return c; }   // (a ComplexStr's number alone)
         if (m == "isNaN") return Value::boolean(std::isnan(inv.n) || std::isnan(inv.im()));
         // (.Str/.gist/.raku and the Complex→Real coercions are Part2's universal arms)
@@ -1920,7 +1885,7 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         // a Cool CONTAINER coerces to Complex through its element count too
         if (m == "Complex" && !inv.isNumeric() && inv.t != VT::Str && inv.t != VT::Match)
             return Value::complex(x, 0.0);
-        if (m == "cis") return Value::complex(std::cos(x), std::sin(x)); // e^(ix)
+        if (m == "cis") { const Cx z = cxUnpolar(1.0, x); return Value::complex(z.re, z.im); } // e^(ix)
         if (m == "roots") { // $x.roots($n) — same as roots($x, $n)
             auto it = builtins_.find("roots");
             if (it != builtins_.end()) { ValueList ra{inv, Value::number(strict(a0()))}; return it->second(*this, ra); }
@@ -1928,7 +1893,8 @@ std::optional<Value> Interpreter::methodCallPart3(const Value& inv, const MName&
         if (m == "unpolar") { // $mag.unpolar($angle) — Complex from polar coordinates
             double ang = args.empty() ? 0.0
                        : a0().t == VT::Object ? numValueOf(*this, a0()) : strict(a0());
-            return Value::complex(x * std::cos(ang), x * std::sin(ang));
+            const Cx z = cxUnpolar(x, ang);
+            return Value::complex(z.re, z.im);
         }
         if (m == "sin") return Value::number(std::sin(x));
         if (m == "cos") return Value::number(std::cos(x));

@@ -87,6 +87,13 @@ if(RAKUPP_PGO_GENERATE OR RAKUPP_PGO_PROFILE)
   endif()
 endif()
 
+# Each floating-point operation rounds on its own: GCC joins a product and a sum
+# into one where the machine can (arm64), and the answers' last digits move.
+# (Clang does so only within an expression; ComplexOps.h and IntKernel.cpp say no.)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  add_compile_options(-ffp-contract=off)
+endif()
+
 if(MSVC)
   # Static CRT (/MT) by default: `--exe` compiles user programs with /MT and
   # links them against rakupp_rt.lib, so the library must match or every link

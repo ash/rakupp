@@ -1,6 +1,7 @@
 // BuiltinsRegister.cpp — registerBuiltins, first two pieces: test functions, EVAL, atomics, gather/take, I/O subs
 //
 // One of the parts BuiltinsParts.h lists; what they share is declared there.
+#include "ComplexOps.h"
 #include "BuiltinsParts.h"
 
 namespace rakupp {
@@ -3184,12 +3185,12 @@ void Interpreter::registerBuiltinsPart2() {
     }
     B["cis"] = [](Interpreter& I, ValueList& a) -> Value {
         double x = a.empty() ? 0.0 : numValueOf(I, a[0]);   // a custom Real bridges
-        return Value::complex(std::cos(x), std::sin(x)); // e^(ix)
+        const Cx z = cxUnpolar(1.0, x); return Value::complex(z.re, z.im); // e^(ix)
     };
     B["unpolar"] = [](Interpreter& I, ValueList& a) -> Value { // Complex from (magnitude, angle)
         double r = a.empty() ? 0.0 : numValueOf(I, a[0]);   // …and so does the angle
         double th = a.size() > 1 ? numValueOf(I, a[1]) : 0.0;
-        return Value::complex(r * std::cos(th), r * std::sin(th));
+        const Cx z = cxUnpolar(r, th); return Value::complex(z.re, z.im);
     };
     B["sqrt"] = [](Interpreter& I, ValueList& a) -> Value { return rtBSqrt(I, a.empty() ? Value::integer(0) : a[0]); };
     B["roots"] = [](Interpreter& I, ValueList& a) -> Value {
@@ -3203,14 +3204,14 @@ void Interpreter::registerBuiltinsPart2() {
         long long n = a.size() > 1 ? a[1].toInt() : 1;
         // a degenerate root count (or a NaN operand) is a bare NaN, not a
         // one-element list of one
-        if (n < 1 || std::isnan(re) || std::isnan(im)) return Value::number(std::nan(""));
+        if (n < 1 || (n > 1 && !(std::isfinite(re) && std::isfinite(im)))) return Value::number(std::nan(""));
         // the ONE first root is handed back bare, not as a list of one
         if (n == 1) return Value::complex(re, im);
         double mag = std::pow(std::hypot(re, im), 1.0 / (double)n);
-        double ang = std::atan2(im, re) / (double)n;
+        const double ang = std::atan2(im, re);
         for (long long k = 0; k < n; k++) {
-            double th = ang + 2.0 * M_PI * (double)k / (double)n;
-            out.arr()->push_back(Value::complex(mag * std::cos(th), mag * std::sin(th)));
+            const double th = (ang + (double)k * 2.0 * M_PI) / (double)n;   // (Rakudo's order, for the last digit)
+            const Cx z = cxUnpolar(mag, th); out.arr()->push_back(Value::complex(z.re, z.im));
         }
         return out;
     };
@@ -3307,12 +3308,8 @@ void Interpreter::registerBuiltinsPart2() {
         double x = a.empty() ? 0 : numValueOf(I, a[0]);
         if (a.size() >= 2) return Value::number(std::log(x) / std::log(numValueOf(I, a[1]))); // log($x, $base)
         return rtBLog(I, a.empty() ? Value::integer(0) : a[0]); };
-    B["log10"] = [](Interpreter& I, ValueList& a) -> Value {
-        if (!a.empty() && a[0].t == VT::Complex) return I.methodCall(a[0], "log10", {});
-        return rtBLog10(I, a.empty() ? Value::integer(0) : a[0]); };
-    B["log2"] = [](Interpreter& I, ValueList& a) -> Value {
-        if (!a.empty() && a[0].t == VT::Complex) return I.methodCall(a[0], "log2", {});
-        return rtBLog2(I, a.empty() ? Value::integer(0) : a[0]); };
+    B["log10"] = [](Interpreter& I, ValueList& a) -> Value { return rtBLog10(I, a.empty() ? Value::integer(0) : a[0]); };
+    B["log2"] = [](Interpreter& I, ValueList& a) -> Value { return rtBLog2(I, a.empty() ? Value::integer(0) : a[0]); };
     registerBuiltinsPart3();
 }
 

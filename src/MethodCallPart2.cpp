@@ -3248,8 +3248,16 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         }
     }
     if (inv.t == VT::Type && inv.s == "Complex") {
-        if (m == "new") return Value::complex(args.size() > 0 ? args[0].toNum() : 0.0,
-                                              args.size() > 1 ? args[1].toNum() : 0.0);
+        // (refuseCtorArgs has seen that it was given none, or two Reals; a Real
+        // of the program's own answers through its `.Num`)
+        if (m == "new") {
+            double part[2] = {0.0, 0.0};
+            size_t k = 0;
+            for (auto& a : args)
+                if (!(a.t == VT::Pair && a.namedArg) && k < 2)
+                    part[k++] = a.t == VT::Object ? methodCall(a, "Num", ValueList{}).toNum() : a.toNum();
+            return Value::complex(part[0], part[1]);
+        }
     }
     // `*` is a singleton, so `Whatever.new` hands back the one that exists;
     // HyperWhatever has no instance to hand back and says so by name.

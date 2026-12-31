@@ -5,6 +5,7 @@
 #include "Coro.h"
 #include "MergeSort.h"
 #include "NumTheory.h"
+#include "NumSort.h"
 
 namespace rakupp {
 
@@ -5067,36 +5068,9 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
             if (seqViewMethod(inv, &items, m.s, args, view)) return view;
         }
         if (m == "sort") {
-            // Deciding the order from a flat array of int64 keys instead of from
-            // the Values themselves. Every comparison in the generic path is an
-            // out-of-line valueCmp plus two RANDOM probes into an array of
-            // Values — sizeof(Value) is ~100 bytes, so 50k elements is a 5 MB
-            // working set the sort walks in shuffled order, and the comparator
-            // measured 35% of `(1..50_000).map(…).sort` compiled. When every
-            // element is a native Int the whole order is decided by one int64
-            // apiece: pull those out, sort sixteen-byte (key, index) pairs with
-            // an inlined compare, and the probes go away with the call. The
-            // index tiebreak is what makes plain sort stable here.
-            //
-            // Returns false — leaving `order` untouched — for any list this does
-            // not describe, including one long enough that an index needs more
-            // than 32 bits.
-            // (`desc`: largest first — still stable, equal keys keep their order)
-            auto sortByNativeInt = [](const ValueList& xs, std::vector<size_t>& order, bool desc = false) {
-                if (xs.size() > 0xFFFFFFFFull) return false;
-                for (const Value& v : xs)
-                    if (!((v.t == VT::Int && !v.big() && !v.isAllomorph()) || v.t == VT::Bool)) return false;
-                std::vector<std::pair<long long, uint32_t>> kv(xs.size());
-                for (size_t i = 0; i < xs.size(); i++)
-                    kv[i] = { xs[i].t == VT::Bool ? (xs[i].b ? 1LL : 0LL) : xs[i].i, (uint32_t)i };
-                std::sort(kv.begin(), kv.end(), [desc](const std::pair<long long, uint32_t>& a,
-                                                       const std::pair<long long, uint32_t>& b) {
-                    if (a.first != b.first) return desc ? a.first > b.first : a.first < b.first;
-                    return a.second < b.second;
-                });
-                for (size_t i = 0; i < kv.size(); i++) order[i] = kv[i].second;
-                return true;
-            };
+            // Numbers are put in order by their bits, one 64-bit key apiece, not
+            // by comparing Values (NumSort.h): sortByNumber, wherever the order
+            // asked for is the one `cmp` or `<=>` gives.
             // :k sorts the INDICES of the elements instead of the elements
             bool wantK = false;
             for (auto& av : args)
@@ -5187,7 +5161,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                         }
                     }
                     if (!cmpOp) cmpOp = builtinCmpOp(blk.code());   // `&infix:<cmp>`, `&[<=>]`
-                    if (cmpOp && cmpOp != 3 && sortByNativeInt(items, order, cmpSwapped)) {
+                    if (cmpOp && cmpOp != 3 && sortByNumber(items, order, cmpSwapped)) {
                         // (ordered as the operator orders them)
                     }
                     else if ((cmpOp == 2 || cmpOp == 3) && sortPlainStrs(items, order, cmpSwapped)) {
@@ -5216,10 +5190,10 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                     // `(0..0x1FFFF).sort(*.uniname.chars)` took 49s against Rakudo's 1.2s.
                     ValueList keys(items.size());
                     for (size_t i = 0; i < items.size(); i++) keys[i] = deproxy(callCallable(blk, {items[i]}));
-                    if (!sortByNativeInt(keys, order))
+                    if (!sortByNumber(keys, order))
                         mergeQuietly(keys, [&](size_t x, size_t y) { return valueCmp(keys[x], keys[y]) > 0; });
                 }
-            } else if (!sortByNativeInt(items, order) && !sortPlainStrs(items, order, false)) {
+            } else if (!sortByNumber(items, order, false, true) && !sortPlainStrs(items, order, false)) {
                 mergeQuietly(items, [&](size_t x, size_t y) {
                     const Value& xa = items[x]; const Value& yb = items[y];
                     bool nx = xa.t == VT::Num && std::isnan(xa.n), ny = yb.t == VT::Num && std::isnan(yb.n);

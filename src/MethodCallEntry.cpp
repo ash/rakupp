@@ -5,6 +5,7 @@
 // thousands of lines down it, and the two type questions that `~~` and `.isa`
 // ask of one, kept per symbol generation. Each answer is the one the chain's
 // own arm gives; anything tagged, user-declared or extended goes the long way.
+#include "ComplexOps.h"
 #include "NumTheory.h"
 #include "BuiltinsParts.h"
 #include "CoreLanes.h"
@@ -158,6 +159,25 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
         bool words = !allocate || args.size() == 1 || args.size() == 2;
         for (auto& a : args) if (a.t != VT::Int || a.big()) { words = false; break; }
         if (words && (!allocate || args[0].i >= 0)) return bufNewOrAllocate(inv, allocate, args);
+    }
+    // `Complex.new(RE, IM)` of two plain numbers, and `.re .im .abs .conj` of a
+    // plain Complex: the general chain's own answers, 200 to 400 ns earlier
+    if (m.size() >= 2 && m.size() <= 4) {
+        if (inv.t == VT::Type && args.size() == 2 && opEq(m, "new") && inv.s == "Complex" && typeMemoType(inv) && pristine() &&
+            !coreNameTaken(inv.s)) {
+            auto part = [](const Value& v, double& d) {
+                if (!v.hashKind.empty() || (v.t != VT::Num && v.t != VT::Rat && !(v.t == VT::Int && !v.big()))) return false;
+                d = v.t == VT::Num ? v.n : v.t == VT::Int ? (double)v.i : v.toNum();
+                return true;
+            };
+            if (double re, im; part(args[0], re) && part(args[1], im)) return Value::complex(re, im);
+        }
+        else if (inv.t == VT::Complex && args.empty() && inv.hashKind.empty() && pristineBut(Touch::PlainValue | Touch::Reports)) {
+            if (opEq(m, "re")) return Value::number(inv.n);
+            if (opEq(m, "im")) return Value::number(inv.im());
+            if (opEq(m, "abs")) return Value::number(cxAbs({inv.n, inv.im()}));
+            if (opEq(m, "conj")) return Value::complex(inv.n, -inv.im());
+        }
     }
     // `$s.subst($str, $repl, :g)` where the pattern's bytes do not occur, so no
     // character of it can: the string as it is, which is what methodCallPart3's

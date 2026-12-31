@@ -1,0 +1,125 @@
+# src/InterpreterCore.cpp applyArith (the Complex arm), src/MethodCallEntry.cpp (Complex.new), src/IntKernel.cpp (a Complex in two slots of a kernel's frame).
+# The class: a Complex answers the same from a loop kernel, a direct lane and the general path: signed zeros, infinities, NaN, a Real beside it, its accessors and what a bad argument says.
+# From NUMERIC-KERNELS-PLAN N4: the loops below ran interpreted.
+=== the-four-operators-in-a-loop
+my $z = 1e0+0e0i; my $c = 0.6e0+0.8e0i; for ^9 { $z = $z * $c + $c; $z = $z / (1e0+2e0i); $z = $z - 0.25e0i }; say $z;
+=== assigned-with-an-operator
+my $z = 0i; my $c = 1.5+2i; for ^7 { $z += $c; $z *= 0.5+0.5i; $z -= 1i; $z /= 1+1i }; say $z;
+=== a-real-on-either-side
+my $z = 1+2i; my $i = 3; my $n = 0.5e0; for ^3 { $z = $z + 1; $z = 1 + $z; $z = $z - $n; $z = $n - $z; $z = $z * $i; $z = $i * $z; $z = $z / 2; $z = 7e0 / $z }; say $z; my $r = 1/4; for ^3 { $z += $r; $z = $r - $z; $z *= $r }; say $z;
+=== signed-zeros
+my $a = Complex.new(-0e0, -0e0); my $b = Complex.new(0e0, -0e0); my @r; for ^2 { @r.push: $a + 0; @r.push: 0 + $a; @r.push: $a - 0; @r.push: 0 - $a; @r.push: $a + $b; @r.push: $a - $b; @r.push: $a * 1; @r.push: $a * $b; @r.push: -$a; @r.push: $a.conj }; say @r.raku;
+=== signed-zeros-kept-by-a-real
+my $z = Complex.new(1e0, -0e0); my $w = $z; for ^2 { $w = $w + 1; $w = $w - 1e0 }; say $w.raku; my $v = $z; for ^3 { $v = 1 - $v }; say $v.raku; my $u = $z; for ^2 { $u = $u * 1e0 }; say $u.raku;
+=== infinities-and-nan
+my @v = Complex.new(Inf, 0e0), Complex.new(Inf, NaN), Complex.new(NaN, 1e0), Complex.new(1e0, Inf), Complex.new(-Inf, Inf), 1+1i, 0i; my @r; for ^7 -> $i { for ^7 -> $j { my $p = @v[$i] * @v[$j]; @r.push("{$p.re},{$p.im}") } }; say @r;
+=== infinities-divided
+my @v = Complex.new(Inf, 0e0), Complex.new(Inf, NaN), Complex.new(1e0, Inf), Complex.new(-Inf, Inf), 1+1i, Complex.new(1e200, 1e200), Complex.new(1e-200, 1e-200), Complex.new(1e308, 1e308); my @r; for ^8 -> $i { for ^8 -> $j { my $p = @v[$i] / @v[$j]; @r.push("{$p.re},{$p.im}") } }; say @r;
+=== divided-by-zero
+my $z = 1+2i; my $n = 0i; for ^2 { try { say $z / $n; CATCH { default { say .^name, ' ', .message } } } }; try { say $z / 0; CATCH { default { say .^name } } }; try { say $z / 0e0; CATCH { default { say .^name } } }; try { say 1 / 0i; CATCH { default { say .^name } } };
+=== divided-by-zero-assigned
+my $z = 1+2i; my $k = 0; try { for ^3 { $k++; $z /= 0i } }; say $z, ' ', $k;
+=== overflowing
+my $z = 1e200+1e200i; for ^2 { $z = $z * $z }; say $z; my $w = 1e200+1e200i; my $s = 0e0; for ^2 { $s += $w.abs }; say $s;
+=== re-im-abs-conj
+my $z = 3e0-4e0i; my $s = 0e0; my $t = 0e0; my $u = 0e0; my $c = 0i; for ^4 { $s += $z.re; $t += $z.im; $u += $z.abs; $c += $z.conj }; say $s, ' ', $t, ' ', $u, ' ', $c;
+=== methods-on-an-expression
+my $z = 1+1i; my $s = 0e0; for ^4 -> $i { $s += ($z * $z + $i).abs; $s += ($z - 1).re; $s -= (2 * $z).conj.im }; say $s;
+=== abs-as-a-sub
+my $z = 3+4i; my $s = 0e0; for ^3 { $s += abs($z); $s += abs $z * 2 }; say $s; say abs(Complex.new(-3e0, 0e0)), ' ', abs(-0i);
+=== negated
+my $z = 1-2i; for ^3 { $z = -$z; $z = -($z + 1) }; say $z; my $m = 0i; for ^1 { $m = -$m }; say $m.raku;
+=== made-by-new
+my @r; for ^3 -> $i { @r.push: Complex.new($i, $i + 1); @r.push: Complex.new($i / 2, 0.5e0); @r.push: Complex.new($i.Num, -$i) }; say @r.raku;
+=== new-of-what-is-no-number
+for (1, "a"), ("2", "3"), (Int, 1), (1, Nil), (1, Any), (True, False), (<5>, <6e0>), ((1, 2), 3), (1+0i, 2), (2, 1+1i) -> ($a, $b) { try { say Complex.new($a, $b).raku; CATCH { default { say .^name } } } };
+=== new-with-other-counts
+try { say Complex.new.raku; CATCH { default { say .^name } } }; try { say Complex.new(1).raku; CATCH { default { say .^name } } }; try { say Complex.new(1, 2, 3).raku; CATCH { default { say .^name } } }; try { say Complex.new(1, 2, :x).raku; CATCH { default { say .^name } } }; try { say Complex.new(re => 1, im => 2).raku; CATCH { default { say .^name } } };
+=== new-of-a-subclass
+class C is Complex { method twice { self.re * 2 } }; for ^2 -> $i { my $c = C.new($i + 1, 2e0); say $c.^name, ' ', $c.twice, ' ', $c.im, ' ', ($c + 1).^name };
+=== new-as-an-object-of-the-program-s
+class Complex2 { has $.re; has $.im; method new($a, $b) { self.bless(re => $b, im => $a) } }; my $s = 0; for ^3 -> $i { $s += Complex2.new($i, 2).re }; say $s;
+=== a-class-named-complex
+{ my class Complex { has $.a; method new($a, $b) { self.bless(a => "$a-$b") } }; my @r; for ^2 -> $i { @r.push: Complex.new($i, 1).a }; say @r }; say Complex.new(1, 2);
+=== an-operator-of-the-program-s
+{ multi sub infix:<+>(Complex $a, Complex $b) { "plus" }; my @r; my $z = 1i; for ^2 { @r.push: $z + $z; @r.push: $z * $z }; say @r }; say 1i + 1i;
+=== compared
+my $z = 1+2i; my $w = 1+2i; my @r; for ^2 { @r.push: $z == $w; @r.push: $z != $w; @r.push: $z == 1; @r.push: 1+0i == 1; @r.push: $z === $w; @r.push: $z eqv $w; @r.push: $z cmp 2; $w += 1 }; say @r;
+=== ordered-as-reals
+my $z = 3+0i; my @r; for ^2 -> $i { @r.push: $z < 4; @r.push: $z > $i; @r.push: $z <=> 3 }; say @r; for ^2 { try { say (1+1i) < 2; CATCH { default { say .^name, ' ', .message } } } };
+=== a-condition-on-a-complex
+my $z = 2+0i; my $n = 0; for ^5 { if $z { $n++ }; $z -= 0.5; }; say $n, ' ', $z; my $k = 0; my $w = 3i; while $w { $w -= 1i; $k++; last if $k > 9 }; say $k; say ?0i, !0i, ?Complex.new(NaN, 0e0);
+=== escape-time
+my $t = 0; my @row; for ^12 -> $py { for ^12 -> $px { my $c = Complex.new($px/6e0 - 1.5e0, $py/6e0 - 1e0); my $z = 0e0+0e0i; my $k = 0; while $k < 30 && $z.abs < 2e0 { $z = $z * $z + $c; $k++ }; $t += $k; @row.push($k) if $py == 6 } }; say $t, ' ', @row;
+=== escape-time-in-a-sub
+sub esc($c, $max) { my $z = 0i; my $k = 0; while $k < $max { $z = $z * $z + $c; return $k if $z.abs > 2; $k++ }; $k }; say (^8).map({ esc(Complex.new($_ / 4 - 1.5, 0.25e0), 25) });
+=== a-variable-that-changes-its-type
+my $z = 1; for ^3 { $z = $z + 1i }; say $z.raku; my $w = 1+1i; for ^3 -> $i { $w = $i == 1 ?? 5 !! $w + 1 }; say $w.raku; my $v = 2i; for ^2 { $v = $v * $v; $v = $v.re }; say $v.raku;
+=== typed-variables
+my Complex $z = 1+1i; for ^3 { $z *= 1i }; say $z; my Complex $y = 1i; my $five = 5; try { for ^3 { $y = $five }; CATCH { default { say .^name } } }; say $y; my Numeric $n = 1; for ^2 { $n = $n * 2i }; say $n; my Num $q = 1e0; try { for ^2 { $q = 1i * 1i }; CATCH { default { say .^name } } }; say $q;
+=== arrays-of-them
+my @a = (^6).map({ Complex.new($_, -$_) }); my $s = 0i; for ^6 -> $i { $s += @a[$i] * @a[5 - $i] }; say $s; for ^6 -> $i { @a[$i] = @a[$i] * 2; @a[$i] += 1i }; say @a.raku;
+=== an-array-made-in-the-loop
+my @a; for ^4 -> $i { @a[$i] = Complex.new($i, 1) * 1i }; say @a.raku; my @b; for ^4 -> $i { @b.push(Complex.new($i, 1)) }; my $t = 0i; while @b.elems { $t += @b.pop }; say $t; my @c = 1i, 2, 3e0; my $u = 0i; for ^3 -> $i { $u += @c[$i] }; say $u;
+=== elements-share-nothing
+my $z = 1+1i; my @a; my $w; for ^3 { $w = $z; @a.push($z); $z += 1; $z = $z * 1i }; say @a.raku, $w, $z; my $p = 2i; my $q = $p; for ^2 { $q += 1 }; say $p, $q;
+=== a-hash-of-them
+my %h; for ^6 -> $i { %h{$i % 2} += Complex.new($i, 1) }; say %h.sort.raku; my %g = a => 1i; for ^3 { %g<a> *= 2i }; say %g;
+=== a-hole-and-an-undefined-value
+my $z; for ^3 { $z += 1i }; say $z; my @a; for ^2 { @a[1] += 2i; @a[0] *= 3i }; say @a.raku; my $u; for ^2 { $u -= 1+1i }; say $u;
+=== literals
+my $z = 0i; for ^3 -> $i { $z += 2i; $z += $i + 3i; $z = $z * (1 - 1i); $z -= 1.5i }; say $z; my $x = 4; my $s = 0i; for ^2 { $s += $x\i }; say $s;
+=== i-as-a-postfix
+my $n = 2e0; my $s = 0i; for ^3 -> $k { $s += ($n + $k)i; $s += ($k / 2)i }; say $s.raku;
+=== the-constants
+my $s = 0i; for ^3 -> $k { $s += i; $s *= pi; $s += e * i }; say $s.round(0.0001);
+=== cis-and-exp
+my $s = 0i; for ^5 -> $k { $s += cis($k * 0.3e0); $s += ($k * 0.2e0).cis; $s += exp($k * 0.1i) }; say $s.round(1e-9); say cis(0).raku;
+=== powers
+my $z = 1+1i; my $s = 0i; for ^4 -> $k { $s += $z ** 2; $s += $z ** $k; $s += 2 ** ($k * 1i) }; say $s.round(1e-9); say 0i ** 0; my $w = 2+1i; for ^2 { $w **= 2 }; say $w.round(1e-9);
+=== functions-of-one
+my $z = 0.5+0.25i; my $s = 0i; for ^2 { $s += sin($z); $s += $z.cos; $s += $z.exp; $s += $z.log; $s += $z.sqrt; $s += sqrt($z) }; say $s.round(1e-9);
+=== summed
+my @a = (^10).map({ Complex.new($_, 1) }); say @a.sum; say [+] @a; say [*] @a[1..3]; my @b = 1, 2.5, 1i, 3e0; say @b.sum.raku; say [+] @b; say (1i, 2i).sum, ' ', ().sum;
+=== summed-with-signed-zeros
+my @a = Complex.new(-0e0, -0e0) xx 3; my $s = @a.sum; say $s.raku; my $r = [+] @a; say $r.raku;
+=== hyper-and-zip
+my @a = (^4).map({ Complex.new($_, 1) }); say (@a »+« @a); say (@a »*» 2i); say @a».abs; say @a».conj; say (@a Z* @a); say -«@a;
+=== a-transform
+sub fft(@x) { my $n = @x.elems; return @x if $n == 1; my @e = fft(@x[0, 2 ...^ $n]); my @o = fft(@x[1, 3 ...^ $n]); my @r; for ^($n div 2) -> $k { my $w = cis(-2e0 * pi * $k / $n) * @o[$k]; @r[$k] = @e[$k] + $w; @r[$k + $n div 2] = @e[$k] - $w }; @r }; say fft((^8).map({ Complex.new($_, 0e0) }).Array).map(*.round(1e-6));
+=== text
+my $s = ''; my $z = 1.5-2i; for ^2 { $s ~= $z; $s ~= "<{$z * 2}>"; $s ~= $z.Str }; say $s; my @r; for ^2 { @r.push: $z.raku; @r.push: ($z + 0.5).gist }; say @r;
+=== coerced
+my $z = 5+0i; my $n = 0; for ^3 { $n += $z.Int; $n += $z.Num; $n += $z.Real }; say $n; for ^2 { try { say (1+1i).Int; CATCH { default { say .^name } } } }; my $m = 0i; for ^3 -> $i { $m += $i.Complex; $m += (0.5e0).Complex }; say $m;
+=== an-allomorph
+my $z = <1+2i>; my $s = 0i; for ^2 { $s += $z; $s *= 1 }; say $s.raku; say $z.^name, ' ', ($z + 0).^name, ' ', $z.re;
+=== an-error-names-its-value
+my $z = 1i; try { for ^3 { $z = $z + "abc" }; CATCH { default { say .^name } } }; say $z; my $q = "2"; my $w = 1i; for ^2 { $w = $w + $q; $w = $w * "1e0" }; say $w;
+=== a-const-and-a-closure
+my constant K = 2-1i; my $z = K; my &f = { $z * K }; for ^2 { $z = f() }; say $z; my $n = 0i; { for ^3 { $n += K } }; say $n;
+=== a-loop-that-gives-up
+my $z = 1+0i; my $n = 0; for ^6 -> $i { $n++; $z = $z * 2i; $z = $z + 1 if $i > 3; $n += 10 ** 20 if $i == 4 }; say $z, ' ', $n; my $w = 1i; my @a = 1, 2, "x"; my $r = try { for ^3 -> $i { $w += @a[$i] }; 1 }; say $w, ' ', $r;
+=== bound-and-aliased
+my $z = 1i; my $y := $z; for ^3 { $z *= 2; $y += 1 }; say $z, $y, $z =:= $y; sub f($c is rw) { for ^2 { $c += 1i } }; f($z); say $z; sub g($c is copy) { for ^2 { $c += 1i }; $c }; say g($z), $z;
+=== a-place-in-an-object
+class P { has $.z is rw = 0i; method step($c) { $!z = $!z * $!z + $c; self } }; my $p = P.new; for ^3 { $p.step(0.5+0.5i) }; say $p.z; for ^2 { $p.z += 1i }; say $p.z;
+=== powers-to-the-last-digit
+for 1+2i, 0.5-0.25i, -3+1i, 1+0i, 0i, 1i, 1.1+2.2i -> $z { say (0, 1, 2, 3, 5, -1, -2, 0.5, 1.5, -0.5, 2.0, 0.3e0, 2e0, 1i, 0i, 1+1i, Inf, NaN).map({ ($z ** $_).raku }).join(' ') }; say (2, -2, 0, 0.5, 1).map({ ($_ ** 1i).raku, ($_ ** (1+2i)).raku });
+=== functions-to-the-last-digit
+for 1+2i, 0.5-0.25i, -3+1i, 1+0i, 1i, 1.1+2.2i -> $z { say $z.^name, $z.abs.raku, $z.polar.raku; for <exp log sqrt sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh sec cosec cotan asec acosec acotan sech cosech cotanh asech acosech acotanh cis log10 log2> -> $m { say $m, ' ', $z."$m"().raku } };
+=== cis-and-unpolar-to-the-last-digit
+for 0.3, 1, 2.5e0, -4, 0.47123889803846897e0 -> $x { say cis($x).raku, ' ', $x.cis.raku, ' ', unpolar(2, $x).raku, ' ', 2.unpolar($x).raku, ' ', exp($x * 1i).raku }; say (1+2i).roots(3).raku; say roots(-8, 3).raku;
+=== log-to-a-base
+my $z = 3+4i; say $z.log(2).raku, ' ', $z.log(10).raku, ' ', $z.log(2i).raku; say log($z, 3).raku; say log10($z).raku; say $z.exp(2).raku;
+=== a-real-zero-divisor
+for 0, 0e0, 0.0, False, "0" -> $n { try { my $r = (1+2i) / $n; say $r.raku; CATCH { default { say .^name } } } }; my $z = 1+2i; my $k = 0; try { for ^3 -> $i { $k++; $z = $z / (1 - $i) }; CATCH { default { say .^name } } }; say $k, ' ', $z;
+=== negated-zeros
+say (-0i).raku, ' ', (-1i).raku, ' ', (-(0e0+0e0i)).raku, ' ', (-<0+1i>).raku; my @r; for ^2 { @r.push: -Complex.new(0e0, 1e0), -Complex.new(-0e0, -0e0), -Complex.new(1e0, 0e0) }; say @r.raku;
+=== beside-a-real-of-the-program-s
+class Half does Real { method Num { 0.5e0 }; method Bridge { 0.5e0 } }; my $h = Half.new; say (1+1i) + $h, ' ', (1+1i) * $h; say Complex.new($h, 1), ' ', Complex.new(2, $h);
+=== built-in-subs-of-one-complex
+my $z = 1.5e0-0.5e0i; say abs($z).raku; say sqrt($z).raku, ' ', exp($z).raku, ' ', log($z).raku, ' ', log2($z).raku, ' ', log10($z).raku; say sin($z).raku, ' ', cos($z).raku, ' ', tan($z).raku; say sinh($z).raku, ' ', cosh($z).raku, ' ', tanh($z).raku; say asin($z).raku, ' ', acos($z).raku, ' ', atan($z).raku; say asinh($z).raku, ' ', acosh($z).raku, ' ', atanh($z).raku;
+=== built-in-subs-in-a-loop
+my $s = 0i; my $n = 0e0; for 1..4 -> $i { my $z = Complex.new($i, -$i); $s += sqrt($z) + exp($z / 9) + log($z) + sin($z) + cos($z) + cis($i); $n += sin($i) + log($i) + abs($z) + sqrt($i) + atan($i) }; say $s.raku, ' ', $n.raku;
+=== log-of-a-real-of-the-program-s
+class Eight does Real { method Num { 8e0 }; method Bridge { 8e0 } }; my $e = Eight.new; say log2($e), ' ', log10($e), ' ', log($e);

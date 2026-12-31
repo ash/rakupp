@@ -916,6 +916,16 @@ Value Interpreter::constructDefault(const std::shared_ptr<ClassInfo>& ci, ValueL
                 od->boxed() = *a.pairVal();
                 break;
             }
+    // …and a number's own constructor takes its value positionally:
+    // `class C is Complex { method twice { … } }; C.new(1, 2)`
+    if (!od->hasBoxed && (nb == "Int" || nb == "Num" || nb == "Rat" || nb == "FatRat" || nb == "Complex")) {
+        ValueList given;
+        for (auto& a : args) if (!(a.t == VT::Pair && a.namedArg)) given.push_back(a);
+        if (!given.empty()) {
+            od->boxed() = methodCall(Value::typeObj(nb), "new", given);
+            od->hasBoxed = true;
+        }
+    }
     // the checks below walk the chain too
     const size_t nChain = attrs.chain.n;
     auto chainAt = [&](size_t i) -> ClassInfo* { return attrs.chain.at(i); };

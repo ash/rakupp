@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "ChainKernel.h"
+#include "ComplexOps.h"
 #include "AttrLayout.h"
 #include "InterpreterParts.h"
 #include "HeldPlaces.h"
@@ -18165,6 +18166,9 @@ Value applyArith(const std::string& op, const Value& l, const Value& r) {
                       if (c1 == 'e') return Value::boolean(l.s >= r.s); break;
         }
     }
+    // `+ - * /` with a Complex on either side (ComplexOps.cpp)
+    if ((l.t == VT::Complex || r.t == VT::Complex) && op.size() == 1)
+        if (Value out; complexLane(op[0], l, r, out)) return out;
     // `~` of an untagged Int and an untagged Str or Int (no allomorph, Buf,
     // enum or mixin): the general path's `~` arm, without the hundred-odd
     // operator tests in front of it, none of which such a pair meets (its Uni,
@@ -18936,25 +18940,32 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         auto plainStr = [](const Value& v) { return v.t == VT::Str && !v.isAllomorph() && v.hashKind.empty(); };
         if (ordering && (plainStr(l) || plainStr(r)))
             return applyArith(op, Value::str(l.toStr()), Value::str(r.toStr()));
+        // …and under a numeric operator it is the number it spells, or dies
+        if ((plainStr(l) || plainStr(r)) && isBridgedNumOp(op)) {
+            Value n = numifyStrFailure(plainStr(l) ? l.s : r.s);
+            if (n.t == VT::Hash) failureDetonate(n);
+            return plainStr(l) ? applyArith(op, n, r) : applyArith(op, l, n);
+        }
         auto toC = [](const Value& v) {
             return v.t == VT::Complex ? std::complex<double>(v.n, v.im())
                                       : std::complex<double>(v.toNum(), 0.0);
         };
         std::complex<double> a = toC(l), b = toC(r);
-        auto mk = [](std::complex<double> z) { return Value::complex(z.real(), z.imag()); };
-        // a REAL operand leaves the other side's imaginary part alone (Rakudo's
-        // `Complex.new(a + b.re, b.im)`), so a signed zero there survives
+        // `+ - * /` as the lane in front has them, for an allomorph, a Str, a big Int
         const bool lr = l.t != VT::Complex, rr = r.t != VT::Complex;
-        if (opEq(op, "+")) return lr ? Value::complex(a.real() + b.real(), b.imag())
-                            : rr ? Value::complex(a.real() + b.real(), a.imag()) : mk(a + b);
-        if (opEq(op, "-")) return lr ? Value::complex(a.real() - b.real(), -b.imag())
-                            : rr ? Value::complex(a.real() - b.real(), a.imag()) : mk(a - b);
-        if (opEq(op, "*")) return mk(a * b);
-        if (opEq(op, "/")) return mk(a / b);
+        if (op.size() == 1 && (op[0] == '+' || op[0] == '-' || op[0] == '*' || op[0] == '/')) {
+            auto bare = [](const Value& v, const std::complex<double>& z) {
+                return v.t == VT::Complex ? Value::complex(z.real(), z.imag()) : Value::number(z.real());
+            };
+            if (Value out; complexLane(op[0], bare(l, a), bare(r, b), out)) return out;
+            // a Real zero divisor: each part's quotient is a Failure, which `Complex.new` refuses
+            return g_cbInterp->methodCall(Value::typeObj("Complex"), "new",
+                                          {applyArith("/", Value::number(a.real()), r), applyArith("/", Value::number(a.imag()), r)});
+        }
         if (opEq(op, "**")) {
-            // 0 ** 0 == 1+0i by spec (RT #128785; std::pow gives NaN+NaNi via polar log)
-            if (b == std::complex<double>(0.0, 0.0)) return mk({1.0, 0.0});
-            return mk(std::pow(a, b));
+            const Cx x{a.real(), a.imag()}, y{b.real(), b.imag()};
+            const Cx z = lr ? cxRPow(x.re, y) : rr ? cxPowR(x, y.re) : cxPow(x, y);
+            return Value::complex(z.re, z.im);
         }
         // eqv and === are TYPE-aware: an Int is not a Complex (`3+0i === 3` is
         // False), a ComplexStr not an IntStr

@@ -1,0 +1,63 @@
+# src/MethodCallTail.cpp: `.sort` of Nums and Ints by their bits, whether they are the elements, the keys a block answers, or what `<=>` and `cmp` compare.
+# The class: a sort of numbers orders them as `cmp` orders them: equal ones keep their order, `-0e0` and `0e0` are the Same, NaN goes last, and a list of mixed kinds compares by value.
+# From NUMERIC-KERNELS-PLAN N4: a list of Nums went through a comparison of boxed values.
+=== nums
+say (3e0, 1.5e0, -2e0, 1e300, -1e300, 1e-300, 0e0).sort.raku; say [3e0, 1e0, 2e0].sort.reverse; my @a = (^50).map({ ($_ * 7919 % 101) / 4e0 }); say @a.sort;
+=== signed-zeros-keep-their-order
+say (0e0, -0e0, 1e0, -0e0, 0e0, -1e0).sort.raku; say (-0e0, 0e0).sort.raku; say (0e0, -0e0).sort(-*).raku; say (0e0, -0e0, 0).sort.raku;
+=== nan-goes-last
+say (NaN, 1e0, NaN, -1e0, Inf, -Inf).sort; say (2e0, NaN, 1e0).sort({ $_ }); say (3e0, NaN).sort; say (NaN, 3e0).sort;
+=== nan-descending
+say (2e0, NaN, 1e0, Inf).sort(-*); say (1e0, NaN, 2e0).sort({ $^b cmp $^a }); say (1e0, NaN, 2e0).sort({ $^a cmp $^b });
+=== nan-among-many
+my @a = (^40).map({ $_ %% 7 ?? NaN !! ($_ * 37 % 41) * 1e0 }); say @a.sort; say @a.sort({ $_ }); say @a.sort(-*);
+=== equal-keys-keep-their-order
+my @a = (^40).map({ ($_ * 7 % 5) * 1e0 => $_ }); say @a.sort(*.key).map(*.value); say @a.sort(-*.key).map(*.value); say @a.sort({ $^b.key <=> $^a.key }).map(*.value);
+=== a-mix-of-kinds
+say (1, 0.5e0, 3/2, 2, 1e0, True, 1.0).sort.raku; say (2, 1e0, 3).sort.raku; say (10**20, 1e0, 5, 1e30).sort.raku; say (1e0, 1, 1.0, True).sort.raku;
+=== ints-past-a-double
+say (2**53 + 1, 2**53, (2**53).Num).sort.raku; say (9007199254740993, 9007199254740992e0, 9007199254740991).sort.raku; say (2**63 - 1, 9.3e18, -2**62).sort.raku;
+=== ints
+say (5, -3, 2**62, -2**62, 0, 7, -3).sort; my @a = (^300).map({ $_ * 7919 % 211 - 100 }); say @a.sort.join(' '); say @a.sort(-*).head(9); say @a.sort({ $^b <=> $^a }).tail(5);
+=== many-nums
+my $x = 7; my @a = (^3000).map({ $x = ($x * 1103515245 + 12345) % 2147483648; ($x - 1e9) / 1e3 }); my @s = @a.sort; say [<=] @s; say @s.elems, ' ', @s[0], ' ', @s[*-1]; say @a.sort(-*)[^3]; say @a.sort({ $^b <=> $^a })[^3]; say @s eqv @a.sort({ $_ }).Array;
+=== many-of-few-values
+my @a = (^2000).map({ ($_ * 13 % 7) / 2e0 }); say @a.sort.squish; say @a.sort(:k)[^6]; say (^2000).sort({ @a[$_] })[^6]; say (^2000).sort({ -@a[$_] })[^6];
+=== many-ints-of-few-values
+my @a = (^2000).map({ $_ * 13 % 7 }); say @a.sort.squish; say @a.sort(:k)[^6]; say (^2000).sort({ @a[$_] })[^6]; say (^2000).sort({ -@a[$_] })[^6];
+=== already-in-order
+my @a = (^2000).map(* * 1e0); say @a.sort[^3], @a.reverse.sort[^3]; say @a.sort(-*)[^3]; my @b = 5e0 xx 2000; say @b.sort.elems; say @a.sort(:k)[1998, 1999];
+=== native-arrays
+my num @n = 3e0, -1e0, 2e0, 0e0, 2e0, 1e300; say @n.sort.join(' '); my int @i = 3, -1, 2, 0, 2; say @i.sort.join(' '); say @i.sort(-*).join(' '), '|', @n.sort({ $^b <=> $^a }).join(' ');
+=== shaped-and-typed
+my Num @a = 3e0, 1e0, 2e0; say @a.sort.raku; say @a.sort.^name; my num @s[4] = 4e0, 2e0, 3e0, 1e0; say @s.sort;
+=== the-sorted-list-is-of-the-elements
+my @a = 3e0, 1e0, 2e0; my @s := @a.sort.cache; .++ for @a.sort; say @a; my @b = 3, 1, 2; $_ *= 2 for @b.sort; say @b; my @c = 3e0, 1e0; for @c.sort { $_ = 9e0; last }; say @c;
+=== the-array-is-left-alone
+my @a = (^600).map({ ($_ * 7 % 601) * 1e0 }); my @w = @a; my @s = @a.sort; say @a eqv @w; @s[0] = 5e0; say @a eqv @w; say @s[^3];
+=== sorted-in-place
+my @a = 3e0, 1e0, 2e0; @a .= sort; say @a; @a .= sort(-*); say @a; my @b = (^20).map(* * -1e0); @b = @b.sort; say @b[^3];
+=== the-sub-form
+say sort 3e0, 1e0, 2e0; my @a = 3e0, 1e0, 2e0; say sort { $^b <=> $^a }, @a; say sort @a;
+=== keys-that-are-nums
+my @w = <pear fig apple kiwi>; say @w.sort({ .chars / 2e0 }); say @w.sort({ -.chars * 1e0 }); say @w.sort({ .chars == 4 ?? NaN !! 1e0 }); say @w.sort({ .chars == 4 ?? 1 !! 0.5e0 });
+=== keys-in-order-of-the-calls
+my @seen; say (3e0, 1e0, 2e0).sort({ @seen.push($_); $_ }); say @seen; my $n = 0; (^30).map(* * 1e0).sort({ $n++; -$_ }).sink; say $n;
+=== by-value-of-a-hash
+my %h = a => 2.5e0, b => 1e0, c => 3e0, d => -1e0; say %h.sort(*.value); say %h.sort(-*.value).map(*.key); say %h.values.sort; say %h.keys.sort({ %h{$_} });
+=== operators-by-name
+say (3e0, 1e0, 2e0).sort(&infix:<cmp>); say (3e0, 1e0, 2e0).sort(&[<=>]); say (3e0, 1e0, 20e0).sort(&[leg]); say (3e0, 1e0, 20e0).sort({ $^a leg $^b });
+=== an-operator-of-the-program-s
+{ multi sub infix:«<=>»(Num $a, Num $b) { $b cmp $a }; say (3e0, 1e0, 2e0).sort({ $^a <=> $^b }) }; { multi sub infix:<cmp>(Num $a, Num $b) { $b.Int <=> $a.Int }; say (3e0, 1e0, 2e0).sort }; say (3e0, 1e0, 2e0).sort;
+=== min-max-of-the-sorted
+my @a = 3e0, 1e0, 2e0; my $s = @a.sort; say $s[0], $s[*-1], $s.elems, $s.^name; say @a.sort.head(2), @a.sort.tail(1), @a.sort[1]; say @a.sort.first(* > 1e0);
+=== allomorphs-and-instants
+say (<3e0>, <1e0>, 2e0).sort.raku; say (Instant.from-posix(5), Instant.from-posix(2)).sort.map(*.to-posix[0]); say (Duration.new(3), Duration.new(1)).sort.map(*.Num);
+=== rats-and-complex
+say (3/2, 1/3, 5/4, 1/2).sort; say (2+1i, 1+5i, 1+2i).sort; say (1.5, 1e0, 2).sort.raku; say (1/3, 0.3333333333333333e0).sort.raku;
+=== empty-and-one
+say ().sort, [].sort; say (5e0,).sort.raku; say (NaN,).sort.raku; my num @n; say @n.sort.elems; say (2e0, 1e0).sort.raku;
+=== with-k
+say (3e0, 1e0, 2e0).sort(:k); say (3e0, 1e0, 2e0).sort(-*, :k); say (3, 1, 2).sort(:k); say (0e0, -0e0, NaN, -1e0).sort(:k);
+=== undefined-and-strings-among-nums
+say (2e0, "10", 1e0).sort.raku; say (2e0, Any, 1e0).sort.raku; say (2e0, "b", "a", 1e0).sort.raku;

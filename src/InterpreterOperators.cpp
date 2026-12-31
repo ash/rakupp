@@ -1,6 +1,7 @@
 // InterpreterOperators.cpp — operators, mixins, phasers, gather, reductions and subscripts
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
+#include "ComplexOps.h"
 #include "InterpreterParts.h"
 #include "AttrLayout.h"
 #include "CallCheck.h"
@@ -575,6 +576,7 @@ Value Interpreter::hyperUnary(const std::string& op, Value v) {
             x = nv;
             return nv;
         }
+        if (op == "-" && x.isNumeric() && !x.isAllomorph()) return prefixNumeric(op, x);   // (0 - 0e0 has lost its sign)
         if (op == "-") return applyBinOp("-", Value::integer(0), x);
         if (op == "+") {
             if (x.isAllomorph()) { // +IntStr strips to the pure numeric side
@@ -904,10 +906,9 @@ Value Interpreter::prefixNumeric(const std::string& op, const Value& v) {
             Value r = prefixNumeric("-", bare); r.hashKind = "Duration";
             return identify(r);
         }
-        // `0 - z`, not `(-re, -im)`: Raku's unary minus on a Complex subtracts
-        // from zero, so `-i` has a POSITIVE zero real part (0 - 0 is +0, where
-        // -0.0 is negative zero and `(-i).re.raku` then prints "-0e0").
-        if (v.t == VT::Complex) return Value::complex(0.0 - v.n, 0.0 - v.im());
+        // (`-i` has a POSITIVE zero real part and `-0i` a negative zero imaginary one: cxNeg)
+        auto negC = [](const Value& c) { const Cx z = cxNeg({c.n, c.im()}); return Value::complex(z.re, z.im); };
+        if (v.t == VT::Complex) return negC(v);
         if (v.t == VT::Int && v.big()) return Value::bigint(-(*v.big()));
         if (v.t == VT::Int || v.t == VT::Bool) return negInt(v.toInt());
         if (v.t == VT::Rat) { Value r = Value::rat(-(*v.ratN()), *v.ratD()); r.setFatRat(v.fatRat()); return r; }
@@ -915,7 +916,7 @@ Value Interpreter::prefixNumeric(const std::string& op, const Value& v) {
             Value n = v.t == VT::Str ? numifyStrFailure(v.s) : numifyStr(strOf(v));
             // negating the Failure USES it: `-"2 foo"` throws X::Str::Numeric
             if (n.t == VT::Hash && n.hashKind == "Failure") failureDetonate(n);
-            if (n.t == VT::Complex) return Value::complex(0.0 - n.n, 0.0 - n.im());
+            if (n.t == VT::Complex) return negC(n);
             if (n.t == VT::Int && n.big()) return Value::bigint(-(*n.big()));
             if (n.t == VT::Int && !n.big()) return negInt(n.toInt());
             return n.t==VT::Rat ? Value::rat(-(*n.ratN()),*n.ratD()) : Value::number(-n.toNum());

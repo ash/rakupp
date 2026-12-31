@@ -7,9 +7,9 @@ possible? The answers come from about 80 small programs, timed the same day,
 and from C++ prototypes of the main candidates. Both are kept in
 [findings/numeric-kernels-2026-12/](../findings/numeric-kernels-2026-12/).*
 
-**Status: N0 to N2 are done (2026-12-29), and N3 (2026-12-30); N4 to N6 are not
-started.** What they measured is under each phase: [N1](#n1-as-built),
-[N2](#n2-as-built), [N3](#n3-as-built). The tables and "now" columns elsewhere
+**Status: N0 to N2 are done (2026-12-29), and N3 and N4 (2026-12-30); N5 and N6
+are not started.** What they measured is under each phase: [N1](#n1-as-built),
+[N2](#n2-as-built), [N3](#n3-as-built), [N4](#n4-as-built). The tables and "now" columns elsewhere
 are from before them.
 
 ---
@@ -89,7 +89,7 @@ on nested lists (87 against 467).
 | **N1** ✓ | `.base` for powers of two, Montgomery `expmod`, `is-prime` | S–M | N0 |
 | **N2** ✓ | division, addition, and every base | M | N0 |
 | **N3** ✓ | shapes that miss a kernel | S–M each | — |
-| **N4** | sorting Nums, and `Complex` | M | — |
+| **N4** ✓ | sorting Nums, and `Complex` | M | — |
 | **N5** | fused hypers and packed results | M–L | owned by NUMERIC-PARALLEL P0–P2 |
 | **N6** | binary big integers: a decision | L–XL | N1, N2 |
 
@@ -411,17 +411,78 @@ falls through to `applyArithGeneral`. In steps:
 3. A kernel type that holds a Complex in two slots, as the exact numbers
    already do, with `.re`, `.im`, `.abs` and `.conj`.
 
-The arithmetic must stay `std::complex`'s, whose product treats infinities
-specially, so every tier gives one answer.
+Every tier must give one answer. (This plan first said that answer was
+`std::complex`'s, whose product treats infinities specially. It is not:
+Rakudo uses the plain formulas, and so does N4.)
 
 *Done when* both Complex rows are at or below Rakudo and a million Nums sort in
 under 40 ms.
+
+#### N4 as built
+
+Both halves, and both conditions are met. The arithmetic is in
+`src/ComplexOps.cpp`, the kernel type (`KT::Cx`) in `src/IntKernel.cpp`, the
+sort in `src/NumSort.cpp`. Milliseconds, best of 15 (3 turns of 5),
+interleaved, load 4 to 7. "Before" is the build after N3:
+
+| 200,000 of, unless it says | before | now | Rakudo |
+|---|--:|--:|--:|
+| `$z = $z + $c` | 39.9 | 0.92 | 15.9 |
+| `$z = $z * $c` | 40.3 | 1.1 | 19.2 |
+| `$z = $z / $c` | 43.1 | 1.5 | 20.9 |
+| `$z += Complex.new(…)` | 112 | 0.75 | 43.0 |
+| `$s += $z.abs` | 32.8 | 0.41 | 24.6 |
+| `$z += $i + 2i` | 48.8 | 0.75 | 55.0 |
+| `$z += @c[$i] * @c[999-$i]` | 65.9 | 2.2 | 45.7 |
+| `$z += cis(…)` | 49.8 | 1.5 | 58.6 |
+| `@c.sum` | 12.4 | 1.1 | 6.6 |
+| Mandelbrot, 60×60 | 49.3 | 0.88 | 22.5 |
+| FFT in place, 4,096 points | 23.5 | 2.4 | 36.7 |
+| `@a.sort`, a million Nums | 317 | 34.8 | 1,978 |
+| `@a.sort`, a million Ints | 86.7 | 33.8 | 1,576 |
+| `.sort({ $^a <=> $^b })`, 300,000 Nums | 254 | 8.8 | 751 |
+| `.sort(-*)`, 300,000 Nums | 87.2 | 23.2 | 550 |
+| `.sort({ $_[0] })`, 300,000 rows | 110 | 43.5 | 560 |
+
+The cases are in `tools/bench/numeric/complex-and-sort.raku`. Outside a kernel
+(`RAKUPP_NO_KERNELS=1`) a Complex addition is still 33 ms, twice Rakudo's: what
+is left there is the interpreter's own cost of the loop and of making a value.
+
+**What was added to the design:**
+
+- **The built-in subs of one number** (`sqrt`, `sin`, `exp`, `log`, `cis`,
+  `abs`, `floor` and others) and the terms `pi`, `e`, `tau` and `i` run in a
+  kernel, for Nums too. A loop that calls a wrapped one (`&cos.wrap`) is left
+  to the interpreter, which is asked at every entry.
+- **Arrays and hashes of Complexes** are read, stored, stepped by `op=`,
+  pushed and popped in a kernel.
+- **Ints use the same radix sort,** which beat the path they had 2.6 times, and
+  so do Ints among Nums, as far as 2⁵³. Below 1,500 elements the keys are
+  compared instead: the counts cost more than they save.
+
+**Wrong answers found on the way, fixed.** Functions of a Complex went through
+`std::complex` and differed from Rakudo in the last digits, or in the sign of a
+zero; they use Rakudo's formulas now. `1i + "abc"` counted the string as 0.
+`Complex.new` took anything, and a zero Real divisor gave infinities. A subclass of
+Num with a method of its own lost its value (`N.new(3e0)` was 0). In a
+program compiled with `-O`, `log10` and `log2` of a Complex were NaN.
+
+**Kernels on against kernels off** was checked on 14,000 generated loops over
+Complexes, and `.sort` on 2,100 generated lists against the old binary: no
+difference in either.
+
+**Not done:** a grid whose rows hold Complexes, a write to a Complex attribute
+of an object made outside the loop, and a Real to a Complex power decline.
+**Not fixed,** and older than N4: the first `+= -0e0` into a missing element is
+`-0e0` in Rakudo and `0e0` here.
 
 ### N5: whole-array expressions
 
 `[+] (@a »*« @b)` builds a list of a million boxed values to throw away: 26 ms
 over plain arrays, 48 over `num` arrays, 0.5 in C. This is NUMERIC-PARALLEL P0
-to P2, and that plan has the design. **Two things are new here:**
+to P2, and that plan has the design. P0 is done (2026-12-30); today the dot
+product over 10⁷ elements is 26 ms against 5.5 in C. **Two things are new
+here:**
 
 - N3's items 3 to 5 do a small part of its P1 and P8.
 - Summing in eight fixed lanes ran 6 times faster than in order (0.08 ms

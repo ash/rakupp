@@ -7,6 +7,7 @@ The benchmarks of
 |---|---|
 | `kernels.raku` | one kernel a process, each with a checksum of its answer |
 | `shapes.raku` | one numeric loop or list in each shape a program may write it |
+| `complex-and-sort.raku` | loops over Complex numbers, and sorts of numbers by themselves, by a key or by a comparator |
 | `run.raku` | the kernels on several engines, taking turns, answers compared |
 | `bigint-and-lists.raku` | division, multiplication and gcd by size; bases; list forms |
 | `scalars.raku` | Complex, `rand` and small `is-prime` in loops |

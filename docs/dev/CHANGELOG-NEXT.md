@@ -72,6 +72,29 @@ here.*
 - **`@a».log`, `».log2`, `».log10`, `».floor`, `».ceiling`, `».round`,
   `».truncate` and `».sign`** run as `».sin` does: 14 to 68 times faster.
 
+- **Loops over Complex numbers** run in a kernel that holds each one as two
+  machine words: arithmetic, `Complex.new`, `.re`, `.im`, `.abs`, `.conj`,
+  `cis`, functions such as `.exp` and `.sqrt`, and arrays and hashes of them.
+  Milliseconds, interleaved, Apple M4, Rakudo 2026.12:
+
+  | | before | now | Rakudo |
+  |---|--:|--:|--:|
+  | 200,000 `$z = $z * $c` | 40 | 1.1 | 19 |
+  | 200,000 `$z += Complex.new(…)` | 112 | 0.75 | 43 |
+  | Mandelbrot, 60×60 | 49 | 0.88 | 22 |
+  | an FFT in place, 4,096 points | 23 | 2.4 | 37 |
+
+  `.sum` and `[*]` of Complexes gain as well.
+- **`.sort` of numbers** orders them by their bits. It also serves `.sort(-*)`,
+  `{ $^a <=> $^b }` and a block that answers a number:
+
+  | | before | now | Rakudo |
+  |---|--:|--:|--:|
+  | a million Nums | 317 | 35 | 1,978 |
+  | a million Ints | 87 | 34 | 1,576 |
+  | 300,000 Nums, `{ $^a <=> $^b }` | 254 | 8.8 | 751 |
+- **`sin`, `cos`, `exp`, `log` and their like, called as subs,** and `pi`, `e`,
+  `tau` and `i` no longer keep a loop out of a kernel.
 ### Fixed: silent wrong answers
 
 - **Two composites were called prime**, 318665857834031151167461 and
@@ -131,6 +154,17 @@ here.*
   A store into a nested subscript (`@g[1][2] = die`) left the row behind the
   same way. An index variable that EXPR changes is read before it does.
 
+- **Functions of a Complex** use Rakudo's formulas and agree with it to the
+  last digit, signs of zeros included. In a program compiled with `-O`,
+  `log10` and `log2` of one were NaN.
+- **A Str beside a Complex** is the number it spells, or an error:
+  `1i + "abc"` was `0+1i`.
+- **`Complex.new` takes no arguments or two Reals**, and dividing a Complex by a
+  Real zero is an error, as in Rakudo: `(1+1i) / 0` was `<Inf+Inf\i>`.
+- **A subclass of Num, Int or Rat with a method of its own** keeps its value:
+
+      class N is Num { method twice { self * 2 } }
+      say N.new(3e0).twice;    # 6, was 0
 ### Fixed: crashes
 
 ### Behaves like Rakudo

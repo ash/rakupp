@@ -1,6 +1,7 @@
 // Builtins.cpp — helpers (processes, taps, .raku, sprintf, signatures, JSON), methodCall and methodCallInner — the first segment of the method-dispatch chain
 //
 // One of the parts BuiltinsParts.h lists; what they share is declared there.
+#include "ComplexOps.h"
 #include "BuiltinsParts.h"
 #include "NumTheory.h"
 #include "PlainFill.h"
@@ -1942,14 +1943,10 @@ Value coerceToSigil(Value v, char sigil, bool objKeyed) {
 
 bool defined(const Value& v) { return rtIsDefined(v); } // one rule (rtIsDefined owns it: enum type objects are undefined)
 
-// √z from the MODULUS, the way Rakudo computes it — not std::sqrt(std::complex),
-// whose libc++ form loses a ULP on the real part: (-3+4i).sqrt came out as
-// 1.0000000000000002+2i instead of 1+2i. Both the method and the sub must use
-// this, or `$z.sqrt` and `sqrt($z)` disagree.
+// √z for the `sqrt` sub and for a negative Real under 6.e: the method's own (ComplexOps.cpp)
 Value complexSqrt(double re, double im) {
-    double a = std::hypot(re, im);
-    return Value::complex(std::sqrt((a + re) / 2.0),
-                          std::copysign(std::sqrt((a - re) / 2.0), im));
+    const Cx r = cxSqrt({re, im});
+    return Value::complex(r.re, r.im);
 }
 
 // The declared KEY TYPE of an OBJECT hash (`my %h{Int}`), or "" for a plain one.

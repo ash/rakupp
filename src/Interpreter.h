@@ -7150,17 +7150,18 @@ inline Value rtLogReal(Interpreter& I, double x, double base) {
     }
     return Value::number(ln(x));
 }
-inline Value rtBLog10(Interpreter& I, const Value& v) { return rtLogReal(I, v.toNum(), 10.0); }
-inline Value rtBLog2(Interpreter& I, const Value& v)  { return rtLogReal(I, v.toNum(), 2.0); }
+// (a Complex has a logarithm of its own; a custom Real has no numeric value of its own — ask it, numValueOf)
+inline Value rtLogOf(Interpreter& I, const Value& v, const char* m, double base) {
+    if (v.t == VT::Complex) { ValueList none; return I.methodCall(v, m, none); }
+    return rtLogReal(I, v.t == VT::Object ? numValueOf(I, v) : v.toNum(), base);
+}
+inline Value rtBLog10(Interpreter& I, const Value& v) { return rtLogOf(I, v, "log10", 10.0); }
+inline Value rtBLog2(Interpreter& I, const Value& v)  { return rtLogOf(I, v, "log2", 2.0); }
 inline Value rtBExp(Interpreter& I, const Value& v) {
     if (v.t == VT::Complex || v.t == VT::Object) { ValueList none; return I.methodCall(v, "exp", none); }
     return Value::number(std::exp(v.toNum()));
 }
-inline Value rtBLog(Interpreter& I, const Value& v) {
-    if (v.t == VT::Complex) { ValueList none; return I.methodCall(v, "log", none); }
-    // a custom Real has no numeric value of its own — ask it (numValueOf)
-    return rtLogReal(I, v.t == VT::Object ? numValueOf(I, v) : v.toNum(), 0.0);
-}
+inline Value rtBLog(Interpreter& I, const Value& v) { return rtLogOf(I, v, "log", 0.0); }
 // Fast-path STRING comparisons: two PLAIN Strs (no Version/IO/Buf hashKind tag,
 // no enum identity) compare byte-wise — exactly what applyArith's tail does for
 // them (a plain Str's toStr() is its `s`). Anything else falls back to the full

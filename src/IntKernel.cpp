@@ -48,10 +48,13 @@
 #include "RatNum.h"
 #include "IntOps.h"
 #include "NumTheory.h"
+#include "ComplexOps.h"
 #include "BuiltinsShared.h"   // graphemeCount
 #include "PlainFill.h"
 #include "ChainKernel.h"
 #include "AttrLayout.h"
+#include <algorithm>
+#include <iterator>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -144,7 +147,15 @@ enum class KOp : uint8_t {
     XLt, XLe, XGt, XGe, XEq, XNe,
     XSet, XAddTo, XSubTo, XMulTo, XDivTo,
     XPreInc, XPreDec, XPostInc, XPostDec,
-    XTruth, SExact, XNumer, XDenom,
+    XTruth, SExact, XNumer, XDenom, XToNum,
+    // Complex numbers (KT::Cx): the real part's bits, the imaginary part's in
+    // kDenSlot. An R names a Real operand, the right one but in CxRSub (a - b).
+    CxMake, CxOfNum, CxRe, CxIm, CxAbs, CxConj, CxNeg, CxTimesI, CxTruth, SCx,
+    CxAdd, CxSub, CxMul, CxDiv, CxAddR, CxSubR, CxRSub, CxMulR, CxDivR, CxPow, CxPowR,
+    CxEq, CxNe,
+    CxAddTo, CxSubTo, CxMulTo, CxDivTo, CxAddRTo, CxSubRTo, CxMulRTo, CxDivRTo,
+    CxFn, CxCis,          // a method of one (KNode::cf); e ** (i * a) of a Num
+    NFn,                  // `.sin .cos .tan .exp .log` … of a Num (KNode::nf)
     // containers of the program, read and written IN PLACE (an `@a` or `%h`
     // in the loop's scope): `lit` is the container's index in KRun::conts,
     // `a` the subscript, `nargs` the kFlag bits below. Every write is logged
@@ -162,6 +173,7 @@ enum class KOp : uint8_t {
     CNSet, CNAddTo, CNSubTo, CNMulTo, CNDivTo,   // the stores, steps, push and pop of a container of Nums
     CNPreInc, CNPreDec, CNPostInc, CNPostDec, CNPush, CNPop,
     CBSet, CBPush, CBPop, // …and of one of Bools
+    CXGet, CXSet, CXAddTo, CXSubTo, CXMulTo, CXDivTo, CXPush, CXPop,   // …and of one of Complexes, always boxed
     MGet, MSet, MAddTo, MSubTo, MMulTo, MDivTo,   // @m[a;b] of a `my num @m[R;C]`, and its stores of c (shapedNums)
     Bail, SBail,          // give up: a multi call no candidate takes (the walk says so)
     OMake,                // object slot `slot` = a new object of mk's class, from the frame (OBJECT-KERNEL-PLAN 5b)
@@ -172,6 +184,7 @@ enum class KOp : uint8_t {
 constexpr uint8_t kCHash = 1;     // %h, not @a
 constexpr uint8_t kCStrKey = 2;   // the key is a Str node (an Int key is its decimal text)
 constexpr uint8_t kCNotNum = 4;   // `op=` on a Num whose right side was written as an Int or a Rat: a hole takes that, not a Num
+constexpr uint8_t kCReal = 8;     // `op=` on a Complex by a Real (with kCNotNum: one written as an Int or a Rat)
 constexpr uint8_t kGWrote = 1;    // on a grid read: the loop also stores into a container, which may be one of the rows
 
 struct IKernel;
@@ -190,7 +203,7 @@ struct KNode {
     KNode* a = nullptr;
     KNode* b = nullptr;
     KNode* c = nullptr;
-    union { IKernel* callee = nullptr; int64_t den; const CowStr* cow; const MakePlan* mk; };   // Call / XLit: the denominator / SLit: its text, to share
+    union { IKernel* callee = nullptr; int64_t den; const CowStr* cow; const MakePlan* mk; double (*nf)(double); Cx (*cf)(Cx); };   // Call / XLit: the denominator / SLit: its text, to share
     KNode** kids = nullptr;     // Call: nargs arguments; Seq: nargs statements
 };
 
@@ -242,7 +255,10 @@ struct IKernel {
 // --- compiling ---------------------------------------------------------------
 
 // Void: an expression with no value a kernel can use (a string assignment)
-enum class KT { Int, Bool, Str, Void, Num, Exact };
+enum class KT { Int, Bool, Str, Void, Num, Exact, Cx };
+// An exact number and a Complex take two integer slots, and a node that makes
+// one leaves the second word in kDenSlot: XVar, XLit and XSet carry either.
+constexpr bool twoWords(KT t) { return t == KT::Exact || t == KT::Cx; }
 
 // A loop kernel's names. Every `$` variable the loop reads or writes gets a
 // slot in the frame: an integer slot (a Num's too, as its bits) or a string
@@ -353,6 +369,7 @@ struct LoopCx {
     bool inModifier = false;                 // a statement-modifier body: no `my` (it would leak out)
     bool usesInc = false;                    // any `++` / `--`
     bool usesMethods = false;                // a built-in method (`.chars`), which `augment` could replace
+    std::vector<std::string> builtins;       // built-in subs it calls (`cos($x)`), which `.wrap` could replace
     // Int variables that are assigned a Rat somewhere in the loop: compiled as
     // exact slots from the start, which takes a second compile once the first
     // has found them (`again`)
@@ -579,13 +596,13 @@ struct Compiler {
     }
     // `slot = v`, in a fresh slot of v's type
     KNode* keep(IKernel& k, KNode* v, KT vt, int& slot) {
-        slot = vt == KT::Str ? L->nstr++ : vt == KT::Exact ? exactSlot() : L->nint++;
-        KNode* n = k.node(vt == KT::Str ? KOp::SSet : vt == KT::Exact ? KOp::XSet : KOp::Set);
+        slot = vt == KT::Str ? L->nstr++ : twoWords(vt) ? exactSlot() : L->nint++;
+        KNode* n = k.node(vt == KT::Str ? KOp::SSet : twoWords(vt) ? KOp::XSet : KOp::Set);
         n->slot = slot; n->a = v;
         return n;
     }
     KNode* slotRead(IKernel& k, KT st, int slot) {
-        KNode* n = k.node(st == KT::Str ? KOp::SVar : st == KT::Exact ? KOp::XVar : KOp::Param);
+        KNode* n = k.node(st == KT::Str ? KOp::SVar : twoWords(st) ? KOp::XVar : KOp::Param);
         n->slot = slot;
         return n;
     }
@@ -605,8 +622,8 @@ struct Compiler {
             s->c = k.slit("False");
             return s;
         }
-        if ((t != KT::Int && t != KT::Num && t != KT::Exact) || !L || L->sub) return nullptr;
-        KNode* s = k.node(t == KT::Num ? KOp::SNum : t == KT::Exact ? KOp::SExact : KOp::SInt);
+        if ((t != KT::Int && t != KT::Num && !twoWords(t)) || !L || L->sub) return nullptr;
+        KNode* s = k.node(t == KT::Cx ? KOp::SCx : t == KT::Num ? KOp::SNum : t == KT::Exact ? KOp::SExact : KOp::SInt);
         s->a = n; s->slot = L->nstr++;
         return s;
     }
@@ -621,6 +638,13 @@ struct Compiler {
     }
     // A slot pair for an exact variable
     int exactSlot() { const int s = L->nint; L->nint += 2; return s; }
+    // `Complex.new`'s argument, as a Num: a computed Rat is one too here
+    KNode* realPart(IKernel& k, KNode* n, KT t) {
+        if (KNode* x = asNum(k, n, t)) return x;
+        if (t != KT::Exact) return nullptr;
+        KNode* c = k.node(KOp::XToNum); c->a = n;
+        return c;
+    }
     // An Int or a Num as a Num: an Int literal is converted here, as the
     // generic path would convert it at run time; null for anything else.
     // A Rat literal is taken only beside a Num (ratLitBesideNum), where the
@@ -639,6 +663,18 @@ struct Compiler {
         KNode* c = k.node(KOp::NOfInt); c->a = n;
         return c;
     }
+    // A Real as a Complex; null for anything but a Complex, or a number asNum takes
+    KNode* asCx(IKernel& k, KNode* n, KT t) {
+        if (!n || t == KT::Cx) return n;
+        if (!(n = asNum(k, n, t))) return nullptr;
+        KNode* c = k.node(KOp::CxOfNum); c->a = n;
+        return c;
+    }
+    // …and one a Real beside a Complex may be: an Int, a Num or a Rat literal
+    static bool realOperand(const KNode* n, KT t) { return t == KT::Num || t == KT::Int || (t == KT::Exact && n && n->op == KOp::XLit); }
+    KNode* cxBinop(IKernel& k, KOp kop, const std::string& op, KNode* l, KT lt, KNode* r, KT rt, KT& t);
+    KNode* mathOf(IKernel& k, const std::string& name, KNode* a, KT at, KT& t);
+    bool ownName(const std::string& name) const;
     // `$x * 1.0000001`: a Rat literal (an exact constant) beside a Num, which
     // the generic path reads as the literal's .Num. A computed Rat is refused.
     static bool ratLitBesideNum(const KNode* n, KT t, KT other) {
@@ -648,8 +684,8 @@ struct Compiler {
     // (its bits are not: -0e0).
     KNode* cexpr(IKernel& k, const Callable* c, Expr* e, KT& t) {
         KNode* n = expr(k, c, e, true, t);
-        if (n && (t == KT::Num || t == KT::Exact)) {
-            KNode* b = k.node(t == KT::Num ? KOp::NTruth : KOp::XTruth); b->a = n; n = b; t = KT::Bool;
+        if (n && (t == KT::Num || twoWords(t))) {
+            KNode* b = k.node(t == KT::Num ? KOp::NTruth : t == KT::Cx ? KOp::CxTruth : KOp::XTruth); b->a = n; n = b; t = KT::Bool;
         }
         return n;
     }
@@ -816,6 +852,16 @@ inline bool plainRatValue(const Value& v) {
     if (!x.num.fitsLL() || !x.den.fitsLL()) return false;
     return x.den.toLL() > 0;
 }
+// A Complex with nothing but its imaginary part in the cold block
+inline bool plainCxValue(const Value& v) {
+    if (v.t != VT::Complex || !v.x_ || v.pk_ != PK::None || v.natBits() || v.natSigned || v.natFloat || v.b || v.isList ||
+        v.objKeyed || v.namedArg || !v.enumName().empty() || !v.enumType().empty() || !v.hashKind.empty() || !v.s.empty())
+        return false;
+    const ValueExt& x = *v.x_;
+    return !x.big && !x.pairKey && !x.cont && !x.seqTok && !x.holdsCells;
+}
+inline Cx cxOfValue(const Value& v) { return {v.n, v.im()}; }
+inline Value cxValue(int64_t re, int64_t im) { return Value::complex(bitsd(re), bitsd(im)); }
 inline bool plainBoolValue(const Value& v) {
     return v.t == VT::Bool && !v.x_ && v.pk_ == PK::None && !v.natBits() && !v.natSigned && !v.natFloat &&
            !v.isList && !v.objKeyed && !v.namedArg && v.enumName().empty() && v.enumType().empty() &&
@@ -939,7 +985,7 @@ bool sideEffect(const Expr* e, const std::string* name = nullptr) {
 // The slot a variable declared with a core type has, Void for any other type.
 KT declaredKind(const std::string& type) {
     return type == "Int" || type == "int" || type == "int64" ? KT::Int : type == "Num" || type == "num" || type == "num64" ? KT::Num
-         : type == "Str" ? KT::Str : type == "Bool" ? KT::Bool : KT::Void;
+         : type == "Str" ? KT::Str : type == "Bool" ? KT::Bool : type == "Complex" ? KT::Cx : KT::Void;
 }
 
 // `f($i, $i++)`, `$i * $i++`: an operand that is a variable is read once those
@@ -1250,13 +1296,13 @@ inline Expr* argValue(const ExprPtr& a) { return a->kind == NK::Pair ? static_ca
 bool paramTakes(const std::string& type, KT t) {
     return type.empty() || type == "Any" || type == "Mu" || (type == "Cool" && t != KT::Bool) ||
            (type == "Int" && t == KT::Int) || (type == "Num" && t == KT::Num) || (type == "Str" && t == KT::Str) ||
-           (type == "Bool" && t == KT::Bool) ||
+           (type == "Bool" && t == KT::Bool) || (type == "Complex" && t == KT::Cx) ||
            (nativeIntTypeName(type) && t == KT::Int) || (type == "num" && t == KT::Num) || (type == "str" && t == KT::Str);
 }
 
 // …of a multi's candidate, already chosen for these types
 bool candTakes(const std::string& type, KT t) {
-    return paramTakes(type, t) || type == "Cool" || ((type == "Real" || type == "Numeric") && t != KT::Str) || (type == "Stringy" && t == KT::Str);
+    return paramTakes(type, t) || type == "Cool" || ((type == "Real" || type == "Numeric") && t != KT::Str && !(t == KT::Cx && type == "Real")) || (type == "Stringy" && t == KT::Str);
 }
 // A value of a kernel type, for asking a multi which candidate takes one
 Value kindSample(KT t) {
@@ -1376,7 +1422,7 @@ bool Compiler::pickCand(const Value& multi, const std::vector<KT>& ats, Interpre
 // The kernel type a plain value has, Void for any other value
 KT plainKT(const Value& v) {
     return plainIntValue(v) ? KT::Int : plainNumValue(v) ? KT::Num : plainStrValue(v) ? KT::Str
-         : plainBoolValue(v) ? KT::Bool : kHasExact && plainRatValue(v) ? KT::Exact : KT::Void;
+         : plainBoolValue(v) ? KT::Bool : kHasExact && plainRatValue(v) ? KT::Exact : plainCxValue(v) ? KT::Cx : KT::Void;
 }
 
 // A class whose instances keep each `$` attribute under its bare name, with
@@ -1421,7 +1467,7 @@ const LOuterObj* Compiler::outerObj(const VarExpr* v) {
     for (auto& name : names) {
         auto it = od->attrs.find(name);
         const KT t = it != od->attrs.end() ? plainKT(it->second) : KT::Void;
-        const int slot = t == KT::Void ? -1 : t == KT::Str ? L->nstr++ : t == KT::Exact ? exactSlot() : L->nint++;
+        const int slot = t == KT::Void ? -1 : t == KT::Str ? L->nstr++ : twoWords(t) ? exactSlot() : L->nint++;
         o.o.attrs.push_back({name, t, slot});
     }
     L->oobjs.push_back(std::move(o));
@@ -1539,7 +1585,7 @@ bool Compiler::objCopy(IKernel& k, const VObj& from, const VObj& to, std::vector
     for (size_t i = 0; i < to.attrs.size(); i++) {
         const VAttr &f = from.attrs[i], &d = to.attrs[i];
         if (f.t == KT::Void || f.slot == d.slot) continue;
-        KNode* n = k.node(f.t == KT::Str ? KOp::SSet : f.t == KT::Exact ? KOp::XSet : KOp::Set);
+        KNode* n = k.node(f.t == KT::Str ? KOp::SSet : twoWords(f.t) ? KOp::XSet : KOp::Set);
         n->slot = d.slot; n->a = slotRead(k, f.t, f.slot);
         seq.push_back(n);
     }
@@ -1562,7 +1608,7 @@ void Compiler::objFresh(const VObj& like, VObj& out) {
     out.owner = -1;
     out.srcs.clear();
     for (auto& a : out.attrs)
-        if (a.t != KT::Void) a.slot = a.t == KT::Str ? L->nstr++ : a.t == KT::Exact ? exactSlot() : L->nint++;
+        if (a.t != KT::Void) a.slot = a.t == KT::Str ? L->nstr++ : twoWords(a.t) ? exactSlot() : L->nint++;
 }
 KNode* Compiler::objSeq(IKernel& k, std::vector<KNode*>& seq) {
     if (seq.size() > 255) return refuse("an object with too many attributes");
@@ -1593,7 +1639,7 @@ const VAttr* Compiler::markWritten(const VObj& o, const std::string& attr) {
         if (oo.readOnly) { refuse("a write to an object of a class no plan covers"); return nullptr; }
         if (oo.dirty >= 0) { refuse("a write to an object of the program the loop also replaces"); return nullptr; }
         if (at->t != KT::Int && at->t != KT::Num && at->t != KT::Bool) {
-            refuse("a write to a Str or Rat attribute of an object of the program");
+            refuse("a write to a Str, Rat or Complex attribute of an object of the program");
             return nullptr;
         }
         oo.wr.resize(oo.o.attrs.size());
@@ -1622,7 +1668,7 @@ KNode* Compiler::attrStore(IKernel& k, const Callable* c, const VObj& obj, KNode
     if (op == "=") {
         if (vt != tt && !(tt == KT::Exact && vt == KT::Int)) return refuse("a write that would change an attribute's type");
         if (tt == KT::Exact) v = asExact(k, v, vt);
-        kop = tt == KT::Str ? KOp::SSet : tt == KT::Exact ? KOp::XSet : KOp::Set;
+        kop = tt == KT::Str ? KOp::SSet : twoWords(tt) ? KOp::XSet : KOp::Set;
     }
     else if ((op == "+=" || op == "-=" || op == "*=") && tt == KT::Int && vt == KT::Int) {
         kop = op[0] == '+' ? KOp::AddTo : op[0] == '-' ? KOp::SubTo : KOp::MulTo;
@@ -2289,6 +2335,7 @@ int Compiler::contOf(const std::string& name, Value& cv, bool hash, std::string&
         else if (plainStrValue(*first)) elem = KT::Str;
         else if (plainNumValue(*first)) elem = KT::Num;
         else if (plainBoolValue(*first)) elem = KT::Bool;
+        else if (plainCxValue(*first)) elem = KT::Cx;
         else if (!hash && first->t == VT::Object) objs = true;   // (pushed onto; an element read refuses)
         else { why = "container " + name + " holds neither a plain Int, Num or Bool nor a plain Str"; return -1; }
     }
@@ -2450,6 +2497,14 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 L->draws++;
                 return k.node(KOp::NRand);
             }
+            // `pi`, `e`, `tau` and `i`, unless the program has one of its own
+            if (L && !L->sub && nt->ofType.empty() && !nt->defConstraint && !ownName(nt->name)) {
+                Value cv;
+                if (nt->name.size() <= 4 && nt->name != "now" && nameTermConstant(nt->name, cv, false)) {
+                    if (cv.t == VT::Num) { KNode* n = k.node(KOp::Lit); n->lit = dbits(cv.n); t = KT::Num; return n; }
+                    if (plainCxValue(cv)) { KNode* n = k.node(KOp::XLit); n->lit = dbits(cv.n); n->den = dbits(cv.im()); t = KT::Cx; return n; }
+                }
+            }
             if (!constants) {   // a verdict for now, not for the body (resolveFailed; the loop's retry)
                 resolveFailed = true;
                 return refuse("the term " + nt->name + " while other threads are live");
@@ -2472,7 +2527,15 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             // `0.5e0`; `0.5` is a Rat
             auto* l = static_cast<NumLit*>(e);
             if (!L || L->sub) return refuse("a Num in a sub");
-            if (l->imaginary) return refuse("a Complex literal");
+            if (l->imaginary) {   // `2i`
+                if (l->isRat && l->ratDen <= 0) return refuse("a Complex literal of this size");
+                KNode* n = k.node(KOp::XLit); n->lit = dbits(0.0);
+                Value lv = L->interp ? const_cast<Interpreter*>(L->interp)->eval(l) : Value();
+                if (!plainCxValue(lv)) return refuse("a Complex literal");
+                n->lit = dbits(lv.n); n->den = dbits(lv.im());
+                t = KT::Cx;
+                return n;
+            }
             if (l->isRat) {
                 // `0.5`: reduced here as the generic path reduces it
                 if (!kHasExact) return refuse("a Rat without 128-bit integers");
@@ -2610,14 +2673,15 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                     else if (plainNumValue(cv)) { vt = KT::Num; slot = L->nint++; }
                     else if (plainStrValue(cv)) { vt = KT::Str; slot = L->nstr++; }
                     else if (plainBoolValue(cv)) { vt = KT::Bool; slot = L->nint++; }   // 0 or 1
-                    else return refuse("variable " + v->name + " holds neither a plain Int, Rat, Num, Str nor Bool");
+                    else if (plainCxValue(cv)) { vt = KT::Cx; slot = exactSlot(); }
+                    else return refuse("variable " + v->name + " holds neither a plain Int, Rat, Num, Complex, Str nor Bool");
                     L->outer.push_back({v->name, vt, slot, false, nat, bs});
                     o = &L->outer.back();
                     }
                 }
                 st = o->t; slot = o->slot;
             }
-            KNode* n = k.node(st == KT::Str ? KOp::SVar : st == KT::Exact ? KOp::XVar : KOp::Param);
+            KNode* n = k.node(st == KT::Str ? KOp::SVar : twoWords(st) ? KOp::XVar : KOp::Param);
             n->slot = slot; t = st;
             return n;
         }
@@ -2635,6 +2699,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (et == KT::Str) { n->op = KOp::SCGet; n->slot = L->nstr++; }
             if (et == KT::Bool) n->op = KOp::CBGet;
             if (et == KT::Num) n->op = KOp::CNGet;
+            if (et == KT::Cx) n->op = KOp::CXGet;
             t = et;
             return n;
         }
@@ -2649,7 +2714,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 KNode* n = contRef(k, c, static_cast<Index*>(u->operand.get()), KOp::CPreInc, et);
                 if (!n) return nullptr;
                 LCont& ct = L->conts[n->lit];
-                if (et == KT::Str || et == KT::Bool) return refuse("++/-- on a Str or a Bool element");
+                if (et == KT::Str || et == KT::Bool || et == KT::Cx) return refuse("++/-- on a Str, a Bool or a Complex element");
                 const bool num = et == KT::Num;
                 if (!num) ct.elem = KT::Int;
                 wroteCont(ct);
@@ -2684,9 +2749,21 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 n->slot = tn->slot; t = ot;
                 return n;
             }
+            if (u->postfix && u->op == "i" && L && !L->sub) {   // `$x\i`
+                KNode* a = expr(k, c, u->operand.get(), false, ot);
+                if (!a) return nullptr;
+                if (ot != KT::Cx && !realOperand(a, ot)) return refuse("postfix i on this type");
+                KNode* n;
+                if (ot == KT::Cx) { n = k.node(KOp::CxTimesI); n->a = a; }
+                else { n = k.node(KOp::CxMake); n->b = asNum(k, a, ot); n->a = k.node(KOp::Lit); n->a->lit = dbits(0.0); }
+                noteOp("i"); prefix = true;
+                t = KT::Cx;
+                return n;
+            }
             if (u->postfix) return nullptr;
             if (u->op == "-") {
                 KNode* a = expr(k, c, u->operand.get(), false, ot);
+                if (a && ot == KT::Cx) { prefix = true; KNode* n = k.node(KOp::CxNeg); n->a = a; t = ot; return n; }
                 if (!a || (ot != KT::Int && ot != KT::Num && ot != KT::Exact)) return nullptr;
                 prefix = true;
                 KNode* n = k.node(ot == KT::Num ? KOp::NNeg : ot == KT::Exact ? KOp::XNeg : KOp::Neg); n->a = a; t = ot;
@@ -2756,12 +2833,22 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 LCont& ct = L->conts[ci];
                 KOp op;
                 if (a->op == "=") {
-                    if (vt != KT::Int && vt != KT::Str && vt != KT::Num && vt != KT::Bool) return refuse("an element store of this type");
+                    if (vt == KT::Void || vt == KT::Exact) return refuse("an element store of this type");
                     if (ct.objs || (ct.elem != KT::Void && ct.elem != vt)) return refuse("a store that would change a container's element type");
                     ct.elem = vt;
-                    op = vt == KT::Str ? KOp::SCSet : vt == KT::Num ? KOp::CNSet : vt == KT::Bool ? KOp::CBSet : KOp::CSet;
+                    op = vt == KT::Str ? KOp::SCSet : vt == KT::Num ? KOp::CNSet : vt == KT::Bool ? KOp::CBSet : vt == KT::Cx ? KOp::CXSet : KOp::CSet;
                 }
                 else if (ct.elem == KT::Bool) return refuse("element assignment " + a->op + " on a Bool");
+                else if ((a->op == "+=" || a->op == "-=" || a->op == "*=" || a->op == "/=") && !ct.objs &&
+                         ((ct.elem == KT::Cx && (vt == KT::Cx || realOperand(v, vt))) || (ct.elem == KT::Void && vt == KT::Cx))) {
+                    ct.elem = KT::Cx;
+                    op = a->op[0] == '+' ? KOp::CXAddTo : a->op[0] == '-' ? KOp::CXSubTo
+                       : a->op[0] == '*' ? KOp::CXMulTo : KOp::CXDivTo;
+                    if (vt != KT::Cx) n->nargs |= vt == KT::Num ? kCReal : kCReal | kCNotNum;
+                    if (vt != KT::Cx) v = asNum(k, v, vt);
+                    noteOp(a->written().substr(0, a->written().size() - 1));
+                }
+                else if (ct.elem == KT::Cx) return refuse("element assignment " + a->op + " on a Complex");
                 // a Num takes a Num, or an Int or a Rat literal read as one; an
                 // element nothing has said the type of is a Num by a Num alone
                 else if ((a->op == "+=" || a->op == "-=" || a->op == "*=" || a->op == "/=") && !ct.objs &&
@@ -2877,9 +2964,9 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 if (want != KT::Void && (vt != want || L->promoted(tv->name))) return refuse("a value not of its variable's declared type");
                 for (auto& s : L->scopes.back()) if (s.name == tv->name) return refuse("a redeclaration");
                 if (vt == KT::Int && L->promoted(tv->name)) { v = asExact(k, v, vt); vt = KT::Exact; }
-                const int slot = vt == KT::Str ? L->nstr++ : vt == KT::Exact ? exactSlot() : L->nint++;
+                const int slot = vt == KT::Str ? L->nstr++ : twoWords(vt) ? exactSlot() : L->nint++;
                 L->scopes.back().push_back({tv->name, vt, slot, false});
-                KNode* n = k.node(vt == KT::Str ? KOp::SSet : vt == KT::Exact ? KOp::XSet : KOp::Set);
+                KNode* n = k.node(vt == KT::Str ? KOp::SSet : twoWords(vt) ? KOp::XSet : KOp::Set);
                 n->slot = slot; n->a = v;
                 t = vt == KT::Str ? KT::Void : vt;
                 return n;
@@ -2966,7 +3053,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (a->op == "=") {
                 if (vt != tt && !(tt == KT::Exact && vt == KT::Int)) return refuse("an assignment that would change a variable's type");
                 if (tt == KT::Exact) v = asExact(k, v, vt);
-                kop = tt == KT::Str ? KOp::SSet : tt == KT::Exact ? KOp::XSet : KOp::Set;
+                kop = tt == KT::Str ? KOp::SSet : twoWords(tt) ? KOp::XSet : KOp::Set;
                 // `$s = $s ~ X` is `$s ~= X`: the same text (an NFC string
                 // stays NFC with ASCII appended, and anything else is
                 // renormalized either way), without copying all of $s first
@@ -3014,6 +3101,14 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                     : a->op[0] == '*' ? KOp::NMulTo : KOp::NDivTo;
                 v = asNum(k, v, vt);
                 noteOp(a->written().substr(0, a->written().size() - 1));   // `×=` notes `×`
+            }
+            else if ((a->op == "+=" || a->op == "-=" || a->op == "*=" || a->op == "/=") && tt == KT::Cx &&
+                     (vt == KT::Cx || realOperand(v, vt))) {
+                const bool real = vt != KT::Cx;
+                kop = a->op[0] == '+' ? (real ? KOp::CxAddRTo : KOp::CxAddTo) : a->op[0] == '-' ? (real ? KOp::CxSubRTo : KOp::CxSubTo)
+                    : a->op[0] == '*' ? (real ? KOp::CxMulRTo : KOp::CxMulTo) : real ? KOp::CxDivRTo : KOp::CxDivTo;
+                if (real) v = asNum(k, v, vt);
+                noteOp(a->written().substr(0, a->written().size() - 1));
             }
             else return refuse("assignment operator " + a->op + " on these types");
             if (const LSym* s = lookup(tv->name)) { if (s->ro) return refuse("an assignment to a loop variable"); }
@@ -3081,10 +3176,10 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                         LCont& ct = L->conts[ci];
                         if (ct.objs) return refuse(".push of an Int or a Str onto a container of objects");
                         if (ct.native) return refuse(".push onto a native array");
-                        if (vt != KT::Int && vt != KT::Str && vt != KT::Num && vt != KT::Bool) return refuse(".push of this type");
+                        if (vt == KT::Void || vt == KT::Exact) return refuse(".push of this type");
                         if (ct.elem != KT::Void && ct.elem != vt) return refuse("a push that would change a container's element type");
                         ct.elem = vt; wroteCont(ct); ct.pushed = true;
-                        KNode* n = k.node(vt == KT::Str ? KOp::SCPush : vt == KT::Num ? KOp::CNPush : vt == KT::Bool ? KOp::CBPush : KOp::CPush);
+                        KNode* n = k.node(vt == KT::Str ? KOp::SCPush : vt == KT::Num ? KOp::CNPush : vt == KT::Bool ? KOp::CBPush : vt == KT::Cx ? KOp::CXPush : KOp::CPush);
                         n->lit = ci; n->a = v;
                         t = KT::Void;
                         return n;
@@ -3095,7 +3190,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                         if (ct.native || ct.elem == KT::Void || ct.objs) return refuse(".pop of a container of this kind");
                         wroteCont(ct); ct.pushed = ct.alone = true;   // (it takes the Array as a list, as a push does)
                         t = ct.elem;
-                        KNode* n = k.node(t == KT::Str ? KOp::SCPop : t == KT::Num ? KOp::CNPop : t == KT::Bool ? KOp::CBPop : KOp::CPop);
+                        KNode* n = k.node(t == KT::Str ? KOp::SCPop : t == KT::Num ? KOp::CNPop : t == KT::Bool ? KOp::CBPop : t == KT::Cx ? KOp::CXPop : KOp::CPop);
                         n->lit = ci;
                         if (t == KT::Str) n->slot = L->nstr++;
                         return n;
@@ -3103,26 +3198,42 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                     return refuse("method ." + mn + " of a container");
                 }
             }
+            if (mn == "new" && na == 2 && m->inv->kind == NK::NameTerm && static_cast<NameTerm*>(m->inv.get())->name == "Complex" &&
+                static_cast<NameTerm*>(m->inv.get())->ofType.empty() && !static_cast<NameTerm*>(m->inv.get())->defConstraint) {
+                if (!L->interp || L->interp->coreNameTaken("Complex") || ownName("Complex")) return refuse("a Complex of the program's own");
+                KNode* p[2];
+                for (int i = 0; i < 2; i++) {
+                    Expr* ae = m->args[(size_t)i].get();
+                    if (!ae || ae->kind == NK::Pair) return refuse("Complex.new with a named argument");
+                    KT at;
+                    p[i] = expr(k, c, ae, false, at);
+                    if (!p[i]) return nullptr;
+                    p[i] = realPart(k, p[i], at);
+                    if (!p[i]) return refuse("Complex.new of this type");
+                }
+                KNode* n = k.node(KOp::CxMake); n->a = p[0]; n->b = p[1];
+                L->usesMethods = true;
+                t = KT::Cx;
+                return n;
+            }
             KT it;
             KNode* inv = expr(k, c, m->inv.get(), false, it);
             if (!inv) return nullptr;
             KNode* n = nullptr;
-            if (mn == "chars" && !na) {
+            if (KNode* f = na ? nullptr : mathOf(k, mn, inv, it, t)) n = f;
+            else if (!na && it == KT::Cx && (mn == "re" || mn == "im" || mn == "conj")) {
+                n = k.node(mn == "re" ? KOp::CxRe : mn == "im" ? KOp::CxIm : KOp::CxConj); n->a = inv;
+                t = mn == "conj" ? KT::Cx : KT::Num;
+            }
+            else if (mn == "chars" && !na) {
                 // the grapheme count (an Int's digits are ASCII)
-                if (it == KT::Num || it == KT::Exact || !(inv = asStr(k, inv, it)))
+                if (it == KT::Num || twoWords(it) || !(inv = asStr(k, inv, it)))
                     return refuse(".chars of something neither an Int nor a Str");
                 n = k.node(KOp::Chars); n->a = inv; t = KT::Int;
             }
-            else if ((mn == "abs" || mn == "sign") && !na && it == KT::Int) {
-                n = k.node(mn == "abs" ? KOp::Abs : KOp::Sign); n->a = inv; t = KT::Int;
-            }
+            else if (mn == "sign" && !na && it == KT::Int) { n = k.node(KOp::Sign); n->a = inv; t = KT::Int; }
             else if (mn == "is-prime" && !na && it == KT::Int) { n = k.node(KOp::IsPrime); n->a = inv; t = KT::Bool; }
-            // (an Int's square root is a Num, as Int.sqrt answers)
-            else if (mn == "sqrt" && !na && (it == KT::Num || it == KT::Int)) {
-                n = k.node(KOp::NSqrt); n->a = asNum(k, inv, it); t = KT::Num;
-            }
-            else if (mn == "abs" && !na && it == KT::Num) { n = k.node(KOp::NAbs); n->a = inv; t = KT::Num; }
-            else if (mn == "Str" && !na && (it == KT::Int || it == KT::Num || it == KT::Str || it == KT::Exact ||
+            else if (mn == "Str" && !na && (it == KT::Int || it == KT::Num || it == KT::Str || twoWords(it) ||
                                              it == KT::Bool)) {
                 n = asStr(k, inv, it); t = KT::Str;
             }
@@ -3130,11 +3241,7 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
                 n = asNum(k, inv, it); t = KT::Num;
             }
             else if (mn == "Int" && !na && it == KT::Int) { n = inv; t = KT::Int; }
-            else if (!na && it == KT::Num && (mn == "Int" || mn == "floor" || mn == "ceiling" || mn == "round" || mn == "truncate")) {
-                n = k.node(KOp::NWhole); n->a = inv; t = KT::Int;
-                n->lit = mn == "floor" ? 'f' : mn == "ceiling" ? 'c' : mn == "round" ? 'r' : 't';
-            }
-            else if (!na && it == KT::Int && (mn == "floor" || mn == "ceiling" || mn == "round" || mn == "truncate")) { n = inv; t = KT::Int; }
+            else if (!na && it == KT::Num && mn == "Int") { n = k.node(KOp::NWhole); n->a = inv; n->lit = 't'; t = KT::Int; }
             else if (mn == "rand" && !na && (it == KT::Num || it == KT::Int)) {
                 n = k.node(KOp::NRand); n->a = asNum(k, inv, it); t = KT::Num;
                 L->draws++;
@@ -3178,6 +3285,17 @@ KNode* Compiler::expr(IKernel& k, const Callable* c, Expr* e, bool cond, KT& t) 
             if (!scope) return refuse("a call with nowhere to resolve it");
             const std::string key = "&" + call->name;
             Value* f = scope->find(key);
+            if (!f && L && !L->sub && call->args.size() == 1 && call->args[0] && call->args[0]->kind != NK::Pair) {   // `sqrt($x)`: the built-in
+                static constexpr const char* kMath[] = {"abs", "sqrt", "sin", "cos", "tan", "exp", "log", "cis", "floor", "ceiling",
+                                                        "round", "truncate", "asin", "acos", "atan", "sinh", "cosh", "tanh"};
+                if (std::any_of(std::begin(kMath), std::end(kMath), [&](const char* m) { return call->name == m; })) {
+                    if (!L->interp || L->interp->builtinWrapped(call->name)) return refuse("a wrapped built-in: " + call->name);
+                    KT at;
+                    KNode* a = expr(k, c, call->args[0].get(), false, at);
+                    if (!a) return nullptr;
+                    if (KNode* n = mathOf(k, call->name, a, at, t)) { L->usesMethods = true; L->builtins.push_back(call->name); return n; }
+                }
+            }
             if (!f || f->t != VT::Code || !f->code()) { resolveFailed = true; return refuse("a call to " + call->name); }
             Callable& callee = *f->code();
             const bool sink = std::exchange(sinkCall, false);
@@ -3429,6 +3547,11 @@ KNode* Compiler::binop(IKernel& k, const Callable* c, const std::string& op, con
         if (lt == KT::Str || rt == KT::Str || lt == KT::Void || rt == KT::Void)
             return refuse("a Str as a condition");
     }
+    else if ((lt == KT::Cx || rt == KT::Cx) && L && !L->sub) {
+        KNode* n = cxBinop(k, kop, op, l, lt, r, rt, t);
+        if (n && !argTypes) noteOp(written);
+        return n;
+    }
     // arithmetic and comparison take Ints, or Nums: an Int meeting a
     // Num is converted, as the generic path converts it
     else if (lt == KT::Int && rt == KT::Int && kop != KOp::NDiv) {}
@@ -3484,6 +3607,82 @@ KNode* Compiler::binop(IKernel& k, const Callable* c, const std::string& op, con
     if (kop == KOp::SCat) { n->slot = L->nstr++; t = KT::Str; }   // the result's temporary
     else t = (compare || logical) ? KT::Bool : num ? KT::Num : KT::Int;
     return n;
+}
+
+// …with a Complex on one side or both
+KNode* Compiler::cxBinop(IKernel& k, KOp kop, const std::string& op, KNode* l, KT lt, KNode* r, KT rt, KT& t) {
+    if ((lt != KT::Cx && !realOperand(l, lt)) || (rt != KT::Cx && !realOperand(r, rt))) return refuse("operator " + op + " on a Complex and this type");
+    const bool real = rt != KT::Cx, realLeft = lt != KT::Cx;
+    KNode* n = nullptr;
+    t = KT::Cx;
+    switch (kop) {
+        case KOp::Add: case KOp::Mul:
+            n = k.node(kop == KOp::Add ? (real || realLeft ? KOp::CxAddR : KOp::CxAdd) : real || realLeft ? KOp::CxMulR : KOp::CxMul);
+            if (realLeft) { std::swap(l, r); std::swap(lt, rt); }   // (both have run before either is used, so their order shows only in `slot`)
+            n->slot = realLeft;
+            break;
+        case KOp::Sub: n = k.node(real ? KOp::CxSubR : realLeft ? KOp::CxRSub : KOp::CxSub); break;
+        case KOp::NDiv: n = k.node(real ? KOp::CxDivR : KOp::CxDiv); if (realLeft) { l = asCx(k, l, lt); lt = KT::Cx; } break;
+        case KOp::Pow:
+            if (realLeft) return refuse("a Real to a Complex power");
+            n = k.node(real ? KOp::CxPowR : KOp::CxPow);
+            break;
+        case KOp::Eq: case KOp::Ne:
+            n = k.node(kop == KOp::Eq ? KOp::CxEq : KOp::CxNe);
+            l = asCx(k, l, lt); r = asCx(k, r, rt); lt = rt = KT::Cx;
+            t = KT::Bool;
+            break;
+        default: return refuse("operator " + op + " on a Complex");
+    }
+    n->a = lt == KT::Cx ? l : asNum(k, l, lt);
+    n->b = rt == KT::Cx ? r : asNum(k, r, rt);
+    return n;
+}
+
+// Whether the program has a name of its own for a built-in term, sub or type
+bool Compiler::ownName(const std::string& name) const {
+    const Env* const bs = L->bodies.empty() ? nullptr : L->bodies.back()->closure.get();
+    Env* const from = const_cast<Env*>(bs ? bs : L->env);
+    Env* owner = nullptr;
+    if (!from) return true;
+    for (auto& sc : L->scopes) for (auto& sy : sc) if (sy.name == name) return true;
+    return from->findRaw(name, &owner) || from->findRaw("&" + name, &owner);
+}
+
+// The function `name` of one number, as a method or as the built-in sub; null
+// (with nothing refused) when the kernel has none for this type.
+KNode* Compiler::mathOf(IKernel& k, const std::string& mn, KNode* a, KT at, KT& t) {
+    static const struct { const char* name; double (*fn)(double); } kReal[] = {
+        {"sin", [](double x) { return std::sin(x); }}, {"cos", [](double x) { return std::cos(x); }},
+        {"tan", [](double x) { return std::tan(x); }}, {"exp", [](double x) { return std::exp(x); }},
+        {"atan", [](double x) { return std::atan(x); }}, {"sinh", [](double x) { return std::sinh(x); }},
+        {"cosh", [](double x) { return std::cosh(x); }}, {"tanh", [](double x) { return std::tanh(x); }},
+        {"log", [](double x) { return std::log(x); }}, {"asin", [](double x) { return std::asin(x); }},
+        {"acos", [](double x) { return std::acos(x); }}};
+    auto one = [&](KOp op, KNode* x, KT rt) { KNode* n = k.node(op); n->a = x; t = rt; return n; };
+    if (at == KT::Cx) {
+        if (mn == "abs") return one(KOp::CxAbs, a, KT::Num);
+        if (Cx (*f)(Cx) = cxFuncOf(mn.c_str())) { KNode* n = one(KOp::CxFn, a, KT::Cx); n->cf = f; return n; }
+        return nullptr;
+    }
+    const bool whole = mn == "floor" || mn == "ceiling" || mn == "round" || mn == "truncate";
+    if (at == KT::Int) {
+        if (mn == "abs") return one(KOp::Abs, a, KT::Int);
+        if (whole) { t = KT::Int; return a; }
+    }
+    if (at != KT::Num && at != KT::Int) return nullptr;
+    if (at == KT::Num && mn == "abs") return one(KOp::NAbs, a, KT::Num);
+    if (at == KT::Num && whole) {
+        KNode* n = one(KOp::NWhole, a, KT::Int);
+        n->lit = mn == "floor" ? 'f' : mn == "ceiling" ? 'c' : mn == "round" ? 'r' : 't';
+        return n;
+    }
+    // (an Int's square root is a Num, as Int.sqrt answers)
+    if (mn == "sqrt") return one(KOp::NSqrt, asNum(k, a, at), KT::Num);
+    if (mn == "cis") return one(KOp::CxCis, asNum(k, a, at), KT::Cx);
+    for (auto& f : kReal)
+        if (mn == f.name) { KNode* n = one(KOp::NFn, asNum(k, a, at), KT::Num); n->nf = f.fn; n->slot = mn == "log"; return n; }
+    return nullptr;
 }
 
 // An operand a chain may read twice: reading it again changes nothing and
@@ -4842,6 +5041,95 @@ const std::string& substrFn(const KNode* n, int64_t* fr, KRun& R) {
     return out;
 }
 
+// `.sin` and its kind; `.log` of a number not above zero (`slot`) is the
+// generic path's to answer, as `.sqrt`'s is
+int64_t nfnFn(const KNode* n, int64_t* fr, KRun& R) {
+    const double x = bitsd(krun(n->a, fr, R));
+    if (n->slot && !(x > 0)) { R.bail = true; return 0; }
+    return dbits(n->nf(x));
+}
+
+// Two words: an exact number's or a Complex's, moved as they are.
+int64_t xvarFn(const KNode* n, int64_t* fr, KRun&) { fr[kDenSlot] = fr[n->slot + 1]; return fr[n->slot]; }
+int64_t xlitFn(const KNode* n, int64_t* fr, KRun&) { fr[kDenSlot] = n->den; return n->lit; }
+int64_t xsetFn(const KNode* n, int64_t* fr, KRun& R) {
+    const int64_t v = krun(n->a, fr, R);
+    fr[n->slot] = v;
+    fr[n->slot + 1] = fr[kDenSlot];
+    return v;
+}
+
+// Complex numbers, by the formulas every other tier uses (ComplexOps.h).
+inline Cx crun(const KNode* n, int64_t* fr, KRun& R) {
+    if (n->op == KOp::XVar) return {bitsd(fr[n->slot]), bitsd(fr[n->slot + 1])};
+    const int64_t re = krun(n, fr, R);
+    return {bitsd(re), bitsd(fr[kDenSlot])};
+}
+inline double drun(const KNode* n, int64_t* fr, KRun& R) { return bitsd(krun(n, fr, R)); }
+inline int64_t cput(Cx z, int64_t* fr) { fr[kDenSlot] = dbits(z.im); return dbits(z.re); }
+template <KOp OP>
+int64_t cxbinFn(const KNode* n, int64_t* fr, KRun& R) {
+    constexpr bool REAL = OP == KOp::CxAddR || OP == KOp::CxSubR || OP == KOp::CxMulR || OP == KOp::CxDivR || OP == KOp::CxPowR;
+    if constexpr (OP == KOp::CxRSub) { const double a = drun(n->a, fr, R); return cput(cxRSub(a, crun(n->b, fr, R)), fr); }
+    else if constexpr (REAL) {
+        Cx a;
+        double b;
+        if (n->slot) { b = drun(n->b, fr, R); a = crun(n->a, fr, R); }   // (the Real was written first)
+        else { a = crun(n->a, fr, R); b = drun(n->b, fr, R); }
+        // (a zero divisor is an error, which the generic path makes)
+        if constexpr (OP == KOp::CxDivR) if (b == 0.0) { R.bail = true; return 0; }
+        return cput(OP == KOp::CxAddR ? cxAddR(a, b) : OP == KOp::CxSubR ? cxSubR(a, b) : OP == KOp::CxMulR ? cxMulR(a, b)
+                    : OP == KOp::CxDivR ? cxDivR(a, b) : cxPowR(a, b), fr);
+    }
+    else {
+        const Cx a = crun(n->a, fr, R), b = crun(n->b, fr, R);
+        if constexpr (OP == KOp::CxEq) return a.re == b.re && a.im == b.im;
+        else if constexpr (OP == KOp::CxNe) return !(a.re == b.re && a.im == b.im);
+        else return cput(OP == KOp::CxAdd ? cxAdd(a, b) : OP == KOp::CxSub ? cxSub(a, b) : OP == KOp::CxMul ? cxMul(a, b)
+                         : OP == KOp::CxDiv ? cxDiv(a, b) : cxPow(a, b), fr);
+    }
+}
+template <KOp OP>
+int64_t cxstoreFn(const KNode* n, int64_t* fr, KRun& R) {
+    constexpr bool REAL = OP == KOp::CxAddRTo || OP == KOp::CxSubRTo || OP == KOp::CxMulRTo || OP == KOp::CxDivRTo;
+    Cx z;
+    if constexpr (REAL) {
+        const double b = drun(n->a, fr, R);
+        const Cx a{bitsd(fr[n->slot]), bitsd(fr[n->slot + 1])};
+        if constexpr (OP == KOp::CxDivRTo) if (b == 0.0) { R.bail = true; return 0; }
+        z = OP == KOp::CxAddRTo ? cxAddR(a, b) : OP == KOp::CxSubRTo ? cxSubR(a, b) : OP == KOp::CxMulRTo ? cxMulR(a, b) : cxDivR(a, b);
+    }
+    else {
+        const Cx b = crun(n->a, fr, R);
+        const Cx a{bitsd(fr[n->slot]), bitsd(fr[n->slot + 1])};
+        z = OP == KOp::CxAddTo ? cxAdd(a, b) : OP == KOp::CxSubTo ? cxSub(a, b) : OP == KOp::CxMulTo ? cxMul(a, b) : cxDiv(a, b);
+    }
+    fr[n->slot] = dbits(z.re);
+    fr[n->slot + 1] = dbits(z.im);
+    return cput(z, fr);
+}
+int64_t cxmakeFn(const KNode* n, int64_t* fr, KRun& R) {
+    const int64_t re = krun(n->a, fr, R), im = krun(n->b, fr, R);
+    fr[kDenSlot] = im;
+    return re;
+}
+int64_t cxofnumFn(const KNode* n, int64_t* fr, KRun& R) { const int64_t v = krun(n->a, fr, R); fr[kDenSlot] = dbits(0.0); return v; }
+int64_t cximFn(const KNode* n, int64_t* fr, KRun& R) { return dbits(crun(n->a, fr, R).im); }
+int64_t cxreFn(const KNode* n, int64_t* fr, KRun& R) { return dbits(crun(n->a, fr, R).re); }
+int64_t cxabsFn(const KNode* n, int64_t* fr, KRun& R) { return dbits(cxAbs(crun(n->a, fr, R))); }
+int64_t cxconjFn(const KNode* n, int64_t* fr, KRun& R) { const Cx a = crun(n->a, fr, R); return cput({a.re, -a.im}, fr); }
+int64_t cxnegFn(const KNode* n, int64_t* fr, KRun& R) { return cput(cxNeg(crun(n->a, fr, R)), fr); }
+int64_t cxtimesiFn(const KNode* n, int64_t* fr, KRun& R) { const Cx a = crun(n->a, fr, R); return cput({-a.im, a.re}, fr); }
+int64_t cxtruthFn(const KNode* n, int64_t* fr, KRun& R) { const Cx a = crun(n->a, fr, R); return a.re != 0.0 || a.im != 0.0; }
+int64_t cxfnFn(const KNode* n, int64_t* fr, KRun& R) { return cput(n->cf(crun(n->a, fr, R)), fr); }
+int64_t cxcisFn(const KNode* n, int64_t* fr, KRun& R) { return cput(cxUnpolar(1.0, drun(n->a, fr, R)), fr); }
+const std::string& scxFn(const KNode* n, int64_t* fr, KRun& R) {
+    std::string& out = R.sfr[n->slot];
+    const Cx a = crun(n->a, fr, R);
+    out = Value::complex(a.re, a.im).toStr();
+    return out;
+}
+
 // Exact numbers: what applyArith's exact tower answers for an Int and a Rat
 // whose parts fit an int64 — a Rat reduced, with a positive denominator, and
 // still a Rat when that denominator is 1. Products are taken in 128 bits; a
@@ -4941,19 +5229,11 @@ int64_t xstepFn(const KNode* n, int64_t* fr, KRun& R) {
     fr[kDenSlot] = d;
     return POST ? old : z;
 }
-int64_t xvarFn(const KNode* n, int64_t* fr, KRun& R) { fr[kDenSlot] = fr[n->slot + 1]; return fr[n->slot]; }
-int64_t xlitFn(const KNode* n, int64_t* fr, KRun&) { fr[kDenSlot] = n->den; return n->lit; }
 int64_t xofintFn(const KNode* n, int64_t* fr, KRun& R) { const int64_t v = krun(n->a, fr, R); fr[kDenSlot] = 0; return v; }
 int64_t xnegFn(const KNode* n, int64_t* fr, KRun& R) {
     const int64_t v = krun(n->a, fr, R);
     if (v == INT64_MIN) { R.bail = true; return 0; }
     return -v;   // the operand's denominator stays in fr[kDenSlot]
-}
-int64_t xsetFn(const KNode* n, int64_t* fr, KRun& R) {
-    const int64_t v = krun(n->a, fr, R);
-    fr[n->slot] = v;
-    fr[n->slot + 1] = fr[kDenSlot];
-    return v;
 }
 int64_t xtruthFn(const KNode* n, int64_t* fr, KRun& R) { return krun(n->a, fr, R) != 0; }
 int64_t xnumerFn(const KNode* n, int64_t* fr, KRun& R) { return krun(n->a, fr, R); }
@@ -4963,6 +5243,10 @@ Value ratValue(int64_t n, int64_t d) {
     v.t = VT::Rat;
     v.setRatParts(BigInt((long long)n), BigInt((long long)d));
     return v;
+}
+int64_t xtonumFn(const KNode* n, int64_t* fr, KRun& R) {
+    const int64_t v = krun(n->a, fr, R), d = fr[kDenSlot];
+    return dbits(d ? ratValue(v, d).toNum() : (double)v);
 }
 const std::string& sexactFn(const KNode* n, int64_t* fr, KRun& R) {
     std::string& out = R.sfr[n->slot];
@@ -5100,12 +5384,13 @@ void undoContainers(KConts& cc) {
     if (write && logging(*R.cc, (int)n->lit)) logWrite(*R.cc, (int)n->lit, {CUndo::Elem, 0, &a, (size_t)i, nullptr, a[(size_t)i]});
     return &a[(size_t)i];
 }
-// …and the element a store may replace: a plain Int, Str, Num or Bool, or a hole.
+// …and the element a store may replace: a plain Int, Str, Num, Bool or Complex, or a hole.
 // Anything else (a bound container, a typed value) bails — logged already,
 // so the undo puts it back unchanged.
 inline Value* contStore(const KNode* n, int64_t* fr, KRun& R) {
     Value* el = contSlot(n, fr, R, true);
-    if (el && !plainIntValue(*el) && !plainStrValue(*el) && !plainNumValue(*el) && !plainBoolValue(*el) && !plainAnyValue(*el)) {
+    if (el && !plainIntValue(*el) && !plainStrValue(*el) && !plainNumValue(*el) && !plainBoolValue(*el) && !plainAnyValue(*el) &&
+        !plainCxValue(*el)) {
         R.bail = true;
         return nullptr;
     }
@@ -5424,6 +5709,58 @@ const std::string& scpopFn(const KNode* n, int64_t*, KRun& R) {
     unshare(n->slot, R);
     return out;
 }
+// A container of Complexes: each a plain one, read, replaced, stepped by
+// `op=`, pushed and popped
+int64_t cxgetFn(const KNode* n, int64_t* fr, KRun& R) {
+    if (R.cc->conts[n->lit]->pk_ == PK::Packed) { R.bail = true; return 0; }
+    const Value* el = contSlot(n, fr, R, false);
+    if (!el || !plainCxValue(*el)) { R.bail = true; return 0; }
+    return cput(cxOfValue(*el), fr);
+}
+inline int64_t putCx(Value* el, Cx z, int64_t* fr) {
+    if (el->t == VT::Complex) { el->n = z.re; el->imM() = z.im; }   // (a plain one: contStore)
+    else *el = Value::complex(z.re, z.im);
+    return cput(z, fr);
+}
+int64_t cxsetFn(const KNode* n, int64_t* fr, KRun& R) {
+    const Cx z = crun(n->b, fr, R);
+    if (R.bail) return 0;
+    if (R.cc->conts[n->lit]->pk_ == PK::Packed) { R.bail = true; return 0; }
+    Value* el = contStore(n, fr, R);
+    return el ? putCx(el, z, fr) : 0;
+}
+// (a hole starts from the operator's identity, an Int, and `/=` has none)
+template <KOp OP>
+int64_t cxmodFn(const KNode* n, int64_t* fr, KRun& R) {
+    const bool real = n->nargs & kCReal;
+    Cx b;
+    if (real) b = {drun(n->b, fr, R), 0.0};
+    else b = crun(n->b, fr, R);
+    if (R.bail) return 0;
+    if (R.cc->conts[n->lit]->pk_ == PK::Packed) { R.bail = true; return 0; }
+    Value* el = contStore(n, fr, R);
+    if (!el) return 0;
+    if (el->t != VT::Complex) {
+        if (el->t != VT::Any || real || OP == KOp::CXDivTo) { R.bail = true; return 0; }
+        return putCx(el, OP == KOp::CXAddTo ? cxAddR(b, 0.0) : OP == KOp::CXSubTo ? cxRSub(0.0, b) : cxMulR(b, 1.0), fr);
+    }
+    const Cx a = cxOfValue(*el);
+    if (real && OP == KOp::CXDivTo && b.re == 0.0) { R.bail = true; return 0; }
+    return putCx(el, OP == KOp::CXAddTo ? (real ? cxAddR(a, b.re) : cxAdd(a, b)) : OP == KOp::CXSubTo ? (real ? cxSubR(a, b.re) : cxSub(a, b))
+                     : OP == KOp::CXMulTo ? (real ? cxMulR(a, b.re) : cxMul(a, b)) : real ? cxDivR(a, b.re) : cxDiv(a, b), fr);
+}
+int64_t cxpushFn(const KNode* n, int64_t* fr, KRun& R) {
+    const Cx z = crun(n->a, fr, R);
+    if (R.bail) return 0;
+    ValueList& a = *R.cc->conts[n->lit]->arr();
+    logWrite(*R.cc, (int)n->lit, {CUndo::Size, 0, &a, a.size(), nullptr, Value()});
+    a.push_back(Value::complex(z.re, z.im));
+    return 0;
+}
+int64_t cxpopFn(const KNode* n, int64_t* fr, KRun& R) {
+    Value v;
+    return popped(n, R, [](const Value& x) { return plainCxValue(x); }, v) ? cput(cxOfValue(v), fr) : 0;
+}
 int64_t bailFn(const KNode*, int64_t*, KRun& R) { R.bail = true; return 0; }
 const std::string& sbailFn(const KNode*, int64_t*, KRun& R) {
     static const std::string none;
@@ -5447,6 +5784,7 @@ int64_t omakeFn(const KNode* n, int64_t* fr, KRun& R) {
         else if (a.t == KT::Int) v = Value::integer(fr[a.slot]);
         else if (a.t == KT::Num) v = Value::number(bitsd(fr[a.slot]));
         else if (a.t == KT::Bool) v = Value::boolean(fr[a.slot] != 0);
+        else if (a.t == KT::Cx) v = cxValue(fr[a.slot], fr[a.slot + 1]);
         else {
             v = Value::integer(fr[a.slot]);
 #if RAKUPP_HAS_INT128
@@ -5640,9 +5978,52 @@ void link(KNode* n) {
         case KOp::OMake: n->fn = omakeFn; break;
         case KOp::OCopy: n->fn = ocopyFn; break;
         case KOp::OPush: n->fn = opushFn; break;
-#if RAKUPP_HAS_INT128
         case KOp::XVar: n->fn = xvarFn; break;
         case KOp::XLit: n->fn = xlitFn; break;
+        case KOp::XSet: n->fn = xsetFn; break;
+        case KOp::NFn: n->fn = nfnFn; break;
+        case KOp::CxMake: n->fn = cxmakeFn; break;
+        case KOp::CxOfNum: n->fn = cxofnumFn; break;
+        case KOp::CxRe: n->fn = cxreFn; break;
+        case KOp::CxIm: n->fn = cximFn; break;
+        case KOp::CxAbs: n->fn = cxabsFn; break;
+        case KOp::CxConj: n->fn = cxconjFn; break;
+        case KOp::CxNeg: n->fn = cxnegFn; break;
+        case KOp::CxTimesI: n->fn = cxtimesiFn; break;
+        case KOp::CxTruth: n->fn = cxtruthFn; break;
+        case KOp::CxFn: n->fn = cxfnFn; break;
+        case KOp::CxCis: n->fn = cxcisFn; break;
+        case KOp::SCx: n->sfn = scxFn; break;
+        case KOp::CXGet: n->fn = cxgetFn; break;
+        case KOp::CXSet: n->fn = cxsetFn; break;
+        case KOp::CXPush: n->fn = cxpushFn; break;
+        case KOp::CXPop: n->fn = cxpopFn; break;
+        case KOp::CxAdd: n->fn = cxbinFn<KOp::CxAdd>; break;
+        case KOp::CxSub: n->fn = cxbinFn<KOp::CxSub>; break;
+        case KOp::CxMul: n->fn = cxbinFn<KOp::CxMul>; break;
+        case KOp::CxDiv: n->fn = cxbinFn<KOp::CxDiv>; break;
+        case KOp::CxAddR: n->fn = cxbinFn<KOp::CxAddR>; break;
+        case KOp::CxSubR: n->fn = cxbinFn<KOp::CxSubR>; break;
+        case KOp::CxRSub: n->fn = cxbinFn<KOp::CxRSub>; break;
+        case KOp::CxMulR: n->fn = cxbinFn<KOp::CxMulR>; break;
+        case KOp::CxDivR: n->fn = cxbinFn<KOp::CxDivR>; break;
+        case KOp::CxPow: n->fn = cxbinFn<KOp::CxPow>; break;
+        case KOp::CxPowR: n->fn = cxbinFn<KOp::CxPowR>; break;
+        case KOp::CxEq: n->fn = cxbinFn<KOp::CxEq>; break;
+        case KOp::CxNe: n->fn = cxbinFn<KOp::CxNe>; break;
+        case KOp::CxAddTo: n->fn = cxstoreFn<KOp::CxAddTo>; break;
+        case KOp::CxSubTo: n->fn = cxstoreFn<KOp::CxSubTo>; break;
+        case KOp::CxMulTo: n->fn = cxstoreFn<KOp::CxMulTo>; break;
+        case KOp::CxDivTo: n->fn = cxstoreFn<KOp::CxDivTo>; break;
+        case KOp::CxAddRTo: n->fn = cxstoreFn<KOp::CxAddRTo>; break;
+        case KOp::CxSubRTo: n->fn = cxstoreFn<KOp::CxSubRTo>; break;
+        case KOp::CxMulRTo: n->fn = cxstoreFn<KOp::CxMulRTo>; break;
+        case KOp::CxDivRTo: n->fn = cxstoreFn<KOp::CxDivRTo>; break;
+        case KOp::CXAddTo: n->fn = cxmodFn<KOp::CXAddTo>; break;
+        case KOp::CXSubTo: n->fn = cxmodFn<KOp::CXSubTo>; break;
+        case KOp::CXMulTo: n->fn = cxmodFn<KOp::CXMulTo>; break;
+        case KOp::CXDivTo: n->fn = cxmodFn<KOp::CXDivTo>; break;
+#if RAKUPP_HAS_INT128
         case KOp::XOfInt: n->fn = xofintFn; break;
         case KOp::XAdd: n->fn = xbinFn<KOp::XAdd>; break;
         case KOp::XSub: n->fn = xbinFn<KOp::XSub>; break;
@@ -5655,7 +6036,6 @@ void link(KNode* n) {
         case KOp::XGe: n->fn = xbinFn<KOp::XGe>; break;
         case KOp::XEq: n->fn = xbinFn<KOp::XEq>; break;
         case KOp::XNe: n->fn = xbinFn<KOp::XNe>; break;
-        case KOp::XSet: n->fn = xsetFn; break;
         case KOp::XAddTo: n->fn = xstoreFn<KOp::XAddTo>; break;
         case KOp::XSubTo: n->fn = xstoreFn<KOp::XSubTo>; break;
         case KOp::XMulTo: n->fn = xstoreFn<KOp::XMulTo>; break;
@@ -5668,6 +6048,7 @@ void link(KNode* n) {
         case KOp::SExact: n->sfn = sexactFn; break;
         case KOp::XNumer: n->fn = xnumerFn; break;
         case KOp::XDenom: n->fn = xdenomFn; break;
+        case KOp::XToNum: n->fn = xtonumFn; break;
 #else
         default: break;   // never built: no exact numbers without 128-bit integers
 #endif
@@ -5751,6 +6132,7 @@ struct LKernel {
     std::vector<std::string> binOps;
     bool usesPrefix = false;
     bool usesMethods = false;
+    std::vector<std::string> builtins;
     std::atomic<unsigned char> bails{0};
     // objects held as slots: the class names it resolved and the methods it
     // compiled in place, under the symbol generation it was compiled in
@@ -5805,7 +6187,7 @@ bool slotTypeDeclared(const EnvExtras& x, const std::string& name, KT t) {
     const Value& ty = ti != x.varDefaultType.end() ? ti->second : di->second;
     if (ty.t != VT::Type) return false;   // (the reset value matters not: no kernel stores Nil)
     const std::string_view n = ty.s.str();
-    return (t == KT::Int && n == "Int") || (t == KT::Num && n == "Num") || (t == KT::Str && n == "Str");
+    return (t == KT::Int && n == "Int") || (t == KT::Num && n == "Num") || (t == KT::Str && n == "Str") || (t == KT::Cx && n == "Complex");
 }
 
 bool writableCell(const Value& v, Env* owner, const std::string& name, KT t = KT::Void) {
@@ -6180,6 +6562,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
             lk2->binOps = cc.ops;
             lk2->usesPrefix = cc.prefix;
             lk2->usesMethods = cx.usesMethods;
+            lk2->builtins = std::move(cx.builtins);
             for (auto& d : cx.classes) {
                 bool have = false;
                 for (auto& n : lk2->classes) have = have || n.name == d.first->name;
@@ -6226,6 +6609,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
             return notEntered("a call that finds another routine:", kc.first);
     }
     if (!callsBound(*this, L->k.graph)) return notEntered("a sub it calls is wrapped or re-bound");
+    for (auto& b : L->builtins) if (builtinWrapped(b)) return notEntered("a wrapped built-in:", b);
     if (L->usesPrefix && g_userPrefixShadow.load(std::memory_order_relaxed))
         return notEntered("the program declares a prefix operator");
     if (L->usesMethods && touched(Touch::Ext)) return notEntered("a built-in type is augmented"); if (kernelTypeNameTaken()) return notEntered("a scope bound a core type's name");
@@ -6292,7 +6676,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
         if (o.nat ? !(o.t == KT::Int ? nativeInt64Value(*cell) : o.t == KT::Num ? nativeNum64Value(*cell) : plainStrValue(*cell))
             : o.t == KT::Int ? !plainIntValue(*cell) : o.t == KT::Num ? !plainNumValue(*cell)
             : o.t == KT::Exact ? !(plainIntValue(*cell) || plainRatValue(*cell))
-            : o.t == KT::Bool ? !plainBoolValue(*cell) : !plainStrValue(*cell))
+            : o.t == KT::Bool ? !plainBoolValue(*cell) : o.t == KT::Cx ? !plainCxValue(*cell) : !plainStrValue(*cell))
             return notEntered("a value of another type in", o.name);
         if (o.written && !writableCell(*cell, owner, o.name, o.nat ? KT::Void : o.t))
             return notEntered("a container a plain store would not honour:", o.name);
@@ -6411,6 +6795,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
         if (o.t == KT::Int) fr[o.slot] = cells[i]->i;
         else if (o.t == KT::Num) fr[o.slot] = dbits(cells[i]->n);
         else if (o.t == KT::Bool) fr[o.slot] = cells[i]->b ? 1 : 0;
+        else if (o.t == KT::Cx) { fr[o.slot] = dbits(cells[i]->n); fr[o.slot + 1] = dbits(cells[i]->im()); }
         else if (o.t == KT::Exact) {
             if (cells[i]->t == VT::Int) { fr[o.slot] = cells[i]->i; fr[o.slot + 1] = 0; }
             else { fr[o.slot] = cells[i]->ratN()->toLL(); fr[o.slot + 1] = cells[i]->ratD()->toLL(); }
@@ -6429,6 +6814,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
             if (a.t == KT::Int) fr[a.slot] = v.i;
             else if (a.t == KT::Num) fr[a.slot] = dbits(v.n);
             else if (a.t == KT::Bool) fr[a.slot] = v.b ? 1 : 0;
+            else if (a.t == KT::Cx) { fr[a.slot] = dbits(v.n); fr[a.slot + 1] = dbits(v.im()); }
             else if (a.t == KT::Exact) { fr[a.slot] = v.ratN()->toLL(); fr[a.slot + 1] = v.ratD()->toLL(); }
             else strs[a.slot] = v.s.str();
         }
@@ -6514,6 +6900,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
 #if RAKUPP_HAS_INT128
             if (a.t == KT::Exact && fr[a.slot + 1]) v = ratValue(fr[a.slot], fr[a.slot + 1]);
 #endif
+            if (a.t == KT::Cx) v = cxValue(fr[a.slot], fr[a.slot + 1]);
             Value pr = Value::pair(a.name, std::move(v));
             pr.namedArg = true;
             args.push_back(std::move(pr));
@@ -6529,6 +6916,7 @@ bool Interpreter::tryLoopKernel(Stmt* loop, const std::string& var, long long lo
         if (o.t == KT::Int) cells[i]->i = fr[o.slot];
         else if (o.t == KT::Num) cells[i]->n = bitsd(fr[o.slot]);
         else if (o.t == KT::Bool) cells[i]->b = fr[o.slot] != 0;
+        else if (o.t == KT::Cx) { cells[i]->n = bitsd(fr[o.slot]); cells[i]->imM() = bitsd(fr[o.slot + 1]); }
 #if RAKUPP_HAS_INT128
         else if (o.t == KT::Exact) {
             // an Int stays in place; anything else is a new value in the plain

@@ -78,6 +78,16 @@ void Interpreter::refuseCtorArgs(const Value& type, const ValueList& args) {
     if (n == "Pair" || n == "Range") { if (positional != 2 && !(n == "Pair" && !positional)) noMatch(); return; }
     if (n == "IntStr" || n == "NumStr" || n == "RatStr" || n == "ComplexStr") { if (positional != 2) arity(2); return; }
     if (!positional) return;
+    // …two defined Reals
+    if (n == "Complex") {
+        bool ok = positional == 2;
+        for (auto& a : args)
+            if (ok && !(a.t == VT::Pair && a.namedArg))
+                ok = a.t == VT::Int || a.t == VT::Num || a.t == VT::Rat || a.t == VT::Bool ||
+                     (a.t == VT::Object && typeOrSubsetMatches(a, "Real"));
+        if (!ok) noMatch();
+        return;
+    }
     // …one that is a date already, or the text of one
     if (n == "Date" && positional == 1) {
         const Value& a = *first;

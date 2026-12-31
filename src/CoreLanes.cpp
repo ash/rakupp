@@ -25,6 +25,7 @@
 #include "CoreLanes.h"
 #include "InterpreterParts.h"
 #include "Pristine.h"
+#include "ComplexOps.h"
 
 namespace rakupp {
 
@@ -292,6 +293,22 @@ static Value foldNums(size_t n, char how, bool native, At at) {
     else for (size_t k = 1; k < n; k++) acc += at(k);
     return Value::number(acc);
 }
+// …and of Complexes, which have a sum and a product
+static std::optional<Value> foldComplexes(const ValueList& a, char how) {
+    if (how == '<' || how == '>') return std::nullopt;
+    for (const Value& v : a) {
+        if (v.t != VT::Complex || !v.x_ || !v.hashKind.empty() || !v.enumName().empty() || !v.enumType().empty()) return std::nullopt;
+        const ValueExt& x = *v.x_;
+        if (x.big || x.pairKey || x.cont || x.seqTok || x.holdsCells) return std::nullopt;
+    }
+    Cx acc{a[0].n, a[0].im()};
+    if (how == 's') acc = cxAddR(acc, 0.0);
+    for (size_t k = 1; k < a.size(); k++) {
+        const Cx z{a[k].n, a[k].im()};
+        acc = how == '*' ? cxMul(acc, z) : cxAdd(acc, z);
+    }
+    return Value::complex(acc.re, acc.im);
+}
 std::optional<Value> numericFold(const Value& list, char how, bool reduction) {
     if (list.t != VT::Array) return std::nullopt;
     const bool native = !reduction && (list.ofType() == "num" || list.ofType() == "num64" || list.ofType() == "num32");
@@ -307,8 +324,9 @@ std::optional<Value> numericFold(const Value& list, char how, bool reduction) {
     if (!list.noWords() || !list.arr() || list.arr()->empty() || list.holdsContainers()) return std::nullopt;
     const ValueList& a = *list.arr();
     const VT t = a[0].t;
-    if (t != VT::Int && t != VT::Num) return std::nullopt;
+    if (t != VT::Int && t != VT::Num && t != VT::Complex) return std::nullopt;
     raceLen(&a, RaceAcc::Read);
+    if (t == VT::Complex) return foldComplexes(a, how);
     for (const Value& v : a)
         if (v.t != t || v.x_ || (t == VT::Int && v.big()) || !v.hashKind.empty() || !v.enumName().empty() || !v.enumType().empty()) return std::nullopt;
     if (t == VT::Int) return foldInts(a.size(), how, [&a](size_t k) { return (long long)a[k].i; });
