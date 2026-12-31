@@ -1090,7 +1090,9 @@ struct Codegen {
         return nullptr;
     }
     // (the key first where making it could move the container the base names)
-    std::string baseAndKey(Index* ix, const std::string& base) { const std::string b = "Value& __b = " + base + "; ", k = "Value __k = " + ex(ix->index.get()) + "; "; return calm(ix->base.get()) ? k + b : b + k; }
+    std::string baseAndKey(Index* ix, const std::string& base) { const std::string b = "Value& __b = " + base + "; ", k = "Value __k = " + keyExpr(ix) + "; "; return calm(ix->base.get()) ? k + b : b + k; }
+    // A subscript's key. A `*` in it is the SUBSCRIPT's, a closure over the size (exArg): bare, `^(*-1)` made a range of the closure.
+    std::string keyExpr(Index* ix) { return !ix->isHash && hasStarLit(ix->index.get()) ? exArg(ix->index.get()) : ex(ix->index.get()); }
     std::string starKey(Index* ix, const std::string& k = "__k") { return hasStarLit(ix->index.get()) ? k + " = rtStarKey(__b, " + k + "); " : ""; }   // (`$b[*-1] = 3`)
     // …and whether a `for` over `e` may hand out a native array's elements,
     // by the same knowledge: an array declared plain here never does, nor does
@@ -1517,8 +1519,7 @@ struct Codegen {
 
     // Expression in value position: a `*`-bearing expression becomes a WhateverCode closure.
     std::string exArg(Expr* e) {
-        // A regex literal in argument position is the Regex object (not a $_
-        // match) — but `m//` is the match: `my $m = m/b/` stored the Regex
+        // A regex literal here is the Regex object, not a $_ match; `m//` is the match (`my $m = m/b/`)
         if (rxValueLit(e)) return rxValue(e);
         // A LONE `*` is the Whatever VALUE, not a curry: `my $w = *`, `f(*)` and
         // `@a[*]` all hand over the star itself, and Rakudo composes only when an
@@ -1526,8 +1527,7 @@ struct Codegen {
         // identity closure, so `$w.WHAT` said `(Sub)` and every `$x ~~ Whatever`
         // test a library makes answered False.
         if (e->kind == NK::Whatever) return ex(e);
-        // (the sequence op consumes `*` itself — hasWhatever already answers
-        // false for all four `...` forms, so no special case is needed here)
+        // (the sequence op consumes `*` itself: hasWhatever is false for all four)
         if (!hasWhatever(e)) return ex(e);
         if (const char* why = curriedSubscriptRefusal(e)) throw CodegenError{why, /*routineWide=*/false};
         wcDepth++; wcArity.push_back(0);
@@ -2857,7 +2857,7 @@ struct Codegen {
                                            ix->base->kind == NK::Whatever))                          // `*.[1]` reads as `{ $_[1] }`)
                     fn = ix->base->kind == NK::VarExpr && readonlyVars_.count(static_cast<VarExpr*>(ix->base.get())->name) ? "rtIndexGetB" : "rtIndexGetC";
                 return inOrder(fn + "(\1, \2, " + (ix->isHash ? "true" : "false") + ")",
-                               {exVal(ix->base.get()), ex(ix->index.get())});
+                               {exVal(ix->base.get()), fn == "RT.idxW" ? exArg(ix->index.get()) : ex(ix->index.get())});
             }
             case NK::NameTerm: {
                 const std::string& n = static_cast<NameTerm*>(e)->name; if (n == "NativeCall::Native") unsupported("a routine asked about NativeCall::Native");
@@ -4173,7 +4173,7 @@ struct Codegen {
     // emitted as before, with the key evaluated once
     std::string runtimeSlice(Assign* a) {
         auto* ix = static_cast<Index*>(a->target.get());
-        const std::string k = gensym("__sk"), key = ex(ix->index.get());
+        const std::string k = gensym("__sk"), key = keyExpr(ix);
         std::string one; HeldKeys was = held_; held_[ix->index.get()] = k; try { one = assignImpl(a); } catch (...) { held_ = std::move(was); throw; }
         held_ = std::move(was);
         const std::string base = ix->base->kind == NK::Call ? "__sb" : lvalueExpr(ix->base.get());
@@ -4926,12 +4926,12 @@ struct Codegen {
     std::string elemOp(Index* ix, const char* fn, const std::string& op, const std::string& rhs, const std::string& via = "") {
         if (const char* why = elemOpRefusal(ix)) unsupported(why);
         return elemOpText(ix, fn, cesc(op), cesc(elemName(ix)), rhs, via, {[this](Expr* e) { return lvalueExpr(e); }, [this](Index* i) { return derefPlace(i); },
-            [this](Index* i) { return !i->isHash && hasStarLit(i->index.get()) ? exArg(i->index.get()) : ex(i->index.get()); }, [this](const Expr* e) { noteIndexWrite(e); }});
+            [this](Index* i) { return keyExpr(i); }, [this](const Expr* e) { noteIndexWrite(e); }});
     }
     std::string elemPlace(Index* ix, const std::string& base, char use, const std::string& stepOp) {
         const bool star = !ix->isHash && hasStarLit(ix->index.get());
         if (star && !use) return "rtIndexRefW(" + base + ", " + exArg(ix->index.get()) + ")";
-        return elemCall(use, base, star ? exArg(ix->index.get()) : ex(ix->index.get()), ix->isHash, cesc(elemName(ix)), stepOp.empty() ? "" : cesc(stepOp), !calm(ix->index.get()) && calm(ix->base.get()));
+        return elemCall(use, base, keyExpr(ix), ix->isHash, cesc(elemName(ix)), stepOp.empty() ? "" : cesc(stepOp), !calm(ix->index.get()) && calm(ix->base.get()));
     }
     std::string receiverExpr(MethodCall* mc) { return mc->inv->kind == NK::MethodCall || mc->inv->kind == NK::Call ? ex(mc->inv.get()) : lvalueExpr(mc->inv.get()); }   // of an accessor store: a call only answers the object, and needs no place
     std::string lvalueExpr(Expr* e) {
@@ -5499,7 +5499,7 @@ struct Codegen {
                        starKey(nix) + "if (rtNatArr(RT, __b)) return rtElemStoreN(RT, __b, "
                        "__k, std::move(__v), '='); return rtElem(RT, __b, __k, false, " + cesc(elemName(nix)) + ") = std::move(__v); }())";
             return "([&]()->Value{ Value __v = " + coerceFor(tgt, rhs, a->value.get()) + "; return rtElemStoreN(RT, " +
-                   base + ", " + ex(nix->index.get()) + ", std::move(__v), '='); }())";
+                   base + ", " + keyExpr(nix) + ", std::move(__v), '='); }())";
         }
         if (a->op == "=" && tgt->kind == NK::MethodCall && !moduleMode_) {   // (the interpreter's own store: rtAccessorAssign)
             auto* mc = static_cast<MethodCall*>(tgt);
@@ -5549,7 +5549,7 @@ struct Codegen {
                     ? "t_keptItem = {}; RtElemRw __w(RT, __b, __ek, false, " + cesc(elemName(nix)) + "); Value& __r = __w.r; RtKept __k(__r); " + op +
                       " __k.check(RT, __r); return __r;"
                     : "RtElemRw __w(RT, __b, __ek, false, " + cesc(elemName(nix)) + "); Value& __r = __w.r; " + op + " return __w.done();";
-                return "([&]()->Value{ " + take + "Value& __b = " + base + "; Value __ek = " + ex(nix->index.get()) + "; " + starKey(nix, "__ek") +
+                return "([&]()->Value{ " + take + "Value& __b = " + base + "; Value __ek = " + keyExpr(nix) + "; " + starKey(nix, "__ek") +
                        (ask ? "if (rtNatArr(RT, __b)) { " + native + " } " + other : native) + " }())";
             }
             const std::string ref = rwPlace(tgt, "__r");

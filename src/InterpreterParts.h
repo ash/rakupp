@@ -1977,7 +1977,7 @@ static inline std::string privMixinKey(const std::string& name) { return "\x01" 
 // Code has no numeric value: `+&f` and `&f + 1` find no Numeric candidate
 [[noreturn]] static inline void throwCodeNumeric(const Value& v) {
     const Callable* c = v.code();
-    std::string t = c && c->ci().isWhateverCode ? "WhateverCode" : c && c->ci().isMethod ? "Method"
+    std::string t = v.t == VT::Whatever ? "Whatever" : c && c->ci().isWhateverCode ? "WhateverCode" : c && c->ci().isMethod ? "Method"
                   : c && c->ci().isBlock ? "Block" : "Sub";
     throw RakuError{Value::typeObj("X::Multi::NoMatch"),
                     "Cannot resolve caller Numeric(" + t + ":D: ); none of these signatures matches:\n"

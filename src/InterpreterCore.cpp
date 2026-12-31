@@ -24731,6 +24731,7 @@ static signed char unaryPath(const std::string& op) {
 // prefix `+^` and `^` on a value: evalUnary's arms, which --exe's compiled
 // prefixes call too (a non-numeric string is X::Str::Numeric, not 0).
 Value rtPrefixBitNot(const Value& v) {
+    if (v.t == VT::Code || v.t == VT::Whatever) throwCodeNumeric(v);
     // bitwise NOT: -(x+1), exact at any width (SHA-512's Ch reads +^ of a
     // top-bit-set 64-bit word — ~strictInt saturated it to LLONG_MIN and the
     // digest was garbage)
@@ -24742,6 +24743,7 @@ Value rtPrefixBitNot(const Value& v) {
     return Value::integer(~strictInt(v));
 }
 Value rtPrefixUpto(const Value& v) {
+    if (v.t == VT::Code || v.t == VT::Whatever) throwCodeNumeric(v);   // (`my $w = *; ^$w`: only a written `*` curries)
     // `^5.5` is `0 ..^ 5.5`, NOT `0 ..^ 5` — the upper bound keeps its own
     // type, so the range holds six integers and reports 5.5 as its max.
     if (v.t == VT::Num || v.t == VT::Rat) {
@@ -25996,14 +25998,16 @@ Value Interpreter::evalUnary(Unary* u) {
           // (a sigilless `\p` holding one is a VALUE too, like a `$p`)
           !(u->operand && (u->operand->kind == NK::VarExpr || u->operand->kind == NK::NameTerm)))) &&
         (opEq(u->op, "~") || opEq(u->op, "-") || opEq(u->op, "+") || opEq(u->op, "?") || opEq(u->op, "!") ||
-         opEq(u->op, "so") || opEq(u->op, "not") || opEq(u->op, "+^") || opEq(u->op, "^") || opEq(u->op, "|") ||
+         opEq(u->op, "so") || opEq(u->op, "not") || opEq(u->op, "+^") || opEq(u->op, "?^") || opEq(u->op, "^") || opEq(u->op, "|") ||
          (u->postfix && opEq(u->op, "i")))) {   // …and postfix `*i`, as Rakudo curries it
         Value inner = v; std::string op = u->op;
         Value code; code.t = VT::Code; code.setCode(makePayload<Callable>()); code.code()->ciM().isWhateverCode = true;
-        code.code()->ciM().builtin = [inner, op](Interpreter& I, ValueList& a) -> Value {
-            Value arg = a.empty() ? Value::any() : a[0];
-            Value b = arg;
-            if (inner.t == VT::Code && inner.code() && inner.code()->ci().isWhateverCode) b = I.callCallable(inner, ValueList{arg});
+        // (`-(* + *)` takes what the operand under it does)
+        const long long stars = inner.t == VT::Code ? inner.code()->ci().whateverArity : 1;
+        if (stars > 1) code.code()->ciM().whateverArity = stars;
+        code.code()->ciM().builtin = [inner, op, stars](Interpreter& I, ValueList& a) -> Value {
+            Value b = a.empty() ? Value::any() : a[0];
+            if (inner.t == VT::Code) b = I.callCallable(inner, stars > 1 ? a : ValueList{b});
             // strOf / boolify, not the raw conversions: the curried form must
             // do what `~$x` and `?$x` do, which is honour a user `method Str`
             // and a user `method Bool`. `.map(~*)` over Text::CSV's CSV::Field

@@ -186,6 +186,18 @@ here.*
 
   `^$f` and `+^$f` of a Failure die too; they were `^2` and -3. `-« (0e0,)` is
   `(-0e0)`, as `-0e0` is.
+- **A prefix operator on a `*` expression in a compiled subscript** counts from
+  the end, as it did interpreted. `@c[^(*-1)]` was empty:
+
+      sub but-last(@c) { @c[^(*-1)] }
+      say but-last(<a b c d>);    # compiled: (a b c), was ()
+
+  `@c[^*]` was empty too, and `@c[+(*-1)]` and `@c[-(1-*)]` were the first
+  element, to read or to write. A compiled program that takes words apart this way gave
+  wrong answers in every release that compiled them; the compiled time of
+  Trie-creation in Anton's benchmarks was the time of a much smaller trie.
+- **`+$k`, `-$k`, `^$k` and `+^$k` of a stored WhateverCode** die, as in Rakudo:
+  `my $k = * - 1; say ^$k` was `^0`. `^` and `+^` of a routine die too.
 - **`.squish(:with)` of a Supply** compares each value with the one just before
   it, as `.squish` of a list does. It compared with the last one it had kept.
 
@@ -214,6 +226,8 @@ here.*
   A `QUIT` phaser hears of it too. What came out before is kept, and a tap with
   no quit handler still gets the exception. An unhandled Failure in a `.sort`,
   `.collate` or `.minmax` of a Supply does the same.
+- **A prefix operator over two stars** takes two arguments: `.map(-(* + *))`
+  died interpreted. `?^*` curries too.
 - **A base over 36 named inside a string** is an error: `:10(":40<11>")` was 41.
 - **A body that ends in `CATCH` or `CONTROL` answers with the value before
   it**, as Rakudo 2026.12 does. It was Nil, as in Rakudo 2026.11:

@@ -783,8 +783,8 @@ Value Interpreter::prefixNumeric(const std::string& op, const Value& v) {
     if (v.t == VT::Hash && (op == "+" || op == "-") && v.hash() && !v.hashKind.empty() && quantValueType(v.hashKind.str()))
         return prefixNumeric(op, quantTotal(v));   // (a Set, a Bag, a Mix: its weights, added up exactly)
     if (v.t == VT::Array) { v.seqTouch(); raceOn(&v, std::string()); }   // `+$s` is its count: a Seq is cached (SeqToken)
-    if ((op == "+" || op == "-") && v.t == VT::Code && v.code() && !v.code()->ci().isWhateverCode &&
-        !v.code()->ci().isBlock)
+    // (…a WhateverCode a variable holds included: `my $k = * - 1; +$k`)
+    if ((op == "+" || op == "-") && (v.t == VT::Whatever || (v.t == VT::Code && v.code() && !v.code()->ci().isBlock)))
         throwCodeNumeric(v);
     // `+Mu` / `-Mu`: Mu is below Any, and the prefix has no candidate for it
     if ((op == "+" || op == "-") && v.t == VT::Type && v.s == "Mu")
