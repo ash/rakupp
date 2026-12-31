@@ -36,7 +36,7 @@ here.*
   | | before | now | Rakudo |
   |---|--:|--:|--:|
   | `(3**80000).base(16)` | 3,239 | 0.80 | 14.7 |
-  | `expmod`, 2048-bit | 130 | 1.4 | 1.8 |
+  | `expmod`, 2048-bit | 130 | 1.2 | 1.8 |
   | `(2**1279 - 1).is-prime` | 480 | 0.61 | 21.5 |
 
   `%x`, `%o` and `%b` of a big Int gain as `.base` does.

@@ -190,6 +190,15 @@ In `src/NumTheory.cpp`. Best of 15 (3 turns of 5), interleaved, load about 3;
   accepts a bare `.method` on the loop's topic, `.abs` and `.sqrt` included.
 - **`--target=js`** has the same bases and the Lucas test now.
 
+**`expmod` again, 2026-12-31.** How far ahead 2048 bits were depended on the
+modulus: 0.88 of Rakudo's time on two random ones, 1.07 on `2**2048 - 1942289`,
+which is `perf-guard`'s. A word product took 1.3 cycles where the M4's
+multiplier allows 1.0: its three carry instructions and the loop's counter want
+the flags, which fits a core with three units that set them. The products of a column now go four to a
+turn. That is 1.2 ms a call, 0.67 to 0.69 on six random moduli and 0.90 to 0.92
+on the kernel. Products in fixed blocks of 4 and 8 words were tried first and were
+12 to 14% slower at 2048 bits.
+
 **Still behind Rakudo:** `is-prime($i)`, called as a function in a loop: 26 ms
 over 1..200,000 against 14 (83 before). What is left there is the call.
 

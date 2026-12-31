@@ -178,6 +178,21 @@ struct Column {
         lo += p;
         hi += lo < p;
     }
+    // a[0]·b[0] + a[1]·b[-1] + … , count products. Four to a turn: the counter
+    // of the loop needs the processor's flags as the carries do, and with one
+    // product to a turn it cost a third as much as the product.
+    inline void addAll(const Word* a, const Word* b, std::size_t count) {
+        std::ptrdiff_t j = 0;
+        const std::ptrdiff_t n = (std::ptrdiff_t)count;
+        if (n & 1) { add(a[0], b[0]); j = 1; }
+        if (n & 2) { add(a[j], b[-j]); add(a[j + 1], b[-j - 1]); j += 2; }
+        for (; j < n; j += 4) {
+            add(a[j], b[-j]);
+            add(a[j + 1], b[-j - 1]);
+            add(a[j + 2], b[-j - 2]);
+            add(a[j + 3], b[-j - 3]);
+        }
+    }
     inline void twice() {
         hi = (Word)(hi << 1 | (Word)(lo >> (2 * WORD_BITS - 1)));
         lo <<= 1;
@@ -236,9 +251,10 @@ public:
         Word* const m = m_.data();
         Column c;
         for (std::size_t i = 0; i < k; i++) {
-            Column q;
-            for (std::size_t j = 0; j < i; j++) { c.add(a[j], b[i - j]); q.add(m[j], N[i - j]); }
-            c.add(a[i], b[0]);
+            Column p, q;
+            p.addAll(a, b + i, i + 1);
+            q.addAll(m, N + i, i);
+            c.add(p);
             c.add(q);
             m[i] = (Word)c.lo * ninv;
             c.add(m[i], N[0]);
@@ -246,8 +262,11 @@ public:
         }
         // r[i - k] is written after the last read of a, b and m at that index
         for (std::size_t i = k; i < 2 * k; i++) {
-            Column q;
-            for (std::size_t j = i - k + 1; j < k; j++) { c.add(a[j], b[i - j]); q.add(m[j], N[i - j]); }
+            const std::size_t from = i - k + 1;
+            Column p, q;
+            p.addAll(a + from, b + k - 1, k - from);
+            q.addAll(m + from, N + k - 1, k - from);
+            c.add(p);
             c.add(q);
             r[i - k] = c.next();
         }
@@ -260,23 +279,26 @@ public:
         Word* const m = m_.data();
         Column c;
         for (std::size_t i = 0; i < k; i++) {
-            Column s;
-            for (std::size_t j = 0; j < (i + 1) / 2; j++) s.add(a[j], a[i - j]);
+            Column s, q;
+            s.addAll(a, a + i, (i + 1) / 2);
             s.twice();
             if (i % 2 == 0) s.add(a[i / 2], a[i / 2]);
+            q.addAll(m, N + i, i);
             c.add(s);
-            for (std::size_t j = 0; j < i; j++) c.add(m[j], N[i - j]);
+            c.add(q);
             m[i] = (Word)c.lo * ninv;
             c.add(m[i], N[0]);
             c.next();
         }
         for (std::size_t i = k; i < 2 * k; i++) {
-            Column s;
-            for (std::size_t j = i - k + 1; j < (i + 1) / 2; j++) s.add(a[j], a[i - j]);
+            const std::size_t from = i - k + 1;
+            Column s, q;
+            s.addAll(a + from, a + k - 1, (i + 1) / 2 - from);
             s.twice();
             if (i % 2 == 0) s.add(a[i / 2], a[i / 2]);
+            q.addAll(m + from, N + k - 1, k - from);
             c.add(s);
-            for (std::size_t j = i - k + 1; j < k; j++) c.add(m[j], N[i - j]);
+            c.add(q);
             r[i - k] = c.next();
         }
         settle(r, (Word)c.lo);
@@ -341,7 +363,7 @@ public:
     void mul(Word* r, const Word* a, const Word* b) {
         Column c;
         for (std::size_t i = 0; i < k; i++) {
-            for (std::size_t j = 0; j <= i; j++) c.add(a[j], b[i - j]);
+            c.addAll(a, b + i, i + 1);
             t[i] = c.next();
         }
         std::copy(t.begin(), t.end(), r);

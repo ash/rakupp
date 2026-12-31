@@ -75,6 +75,17 @@ for @mod -> $n {
     }
 }
 check 'exponents add, for every kind of modulus', @bad.List, ();
+# every length from 2 to 40 words: products are summed four at a time, and what
+# is left over differs from length to length
+my @long;
+for 2 .. 40 -> $words {
+    for 2**(64 * $words) - 59, 2**(64 * $words - 1) + 9, 3**(40 * $words) -> $n {
+        my $a = 7**(23 * $words) + $words;
+        @long.push: $words unless expmod($a, 5, $n) == $a ** 5 % $n
+                               && expmod($n - 1, 2**70 + 1, $n) == $n - 1;
+    }
+}
+check 'a modulus of 2 to 40 words', @long.List, ();
 check 'exponent 0 and 1', (expmod(5, 0, 1), expmod(5, 0, 2**70), expmod(2**70 + 3, 1, 2**70), expmod(5, 3, 1)), (1, 1, 3, 0);
 check 'expmod takes a Str, a Rat and a Num whole',
       (expmod($m.Str, 3, 1000003), expmod(3, $m.Str, 1000003), expmod($m / 1, 2, 1000003), expmod(1e30, 3, 1000003)),

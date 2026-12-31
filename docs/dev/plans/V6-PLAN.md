@@ -71,6 +71,15 @@ at 3 to 6. `multiwhere-steady`, which run-bench has and perf-guard has not,
 is 0.04. The first column is the earlier measurement of the same day; a dash
 is a kernel that was timed then at its shipped size only.
 
+**Measured again on 2026-12-31**, against Rakudo 2026.12, with the release build
+of 33bf4669, six rounds, a load of 3 to 6. perf-guard has 30 kernels now. 29 were
+ahead, `exprnext` (0.76) and `junction` (0.70) the nearest; one of the three new
+ones, `expmod`, was not, at 1.04 to 1.10. With its products summed four to a turn
+([NUMERIC-KERNELS-PLAN.md](NUMERIC-KERNELS-PLAN.md)) it is at 0.90 to 0.92, and
+all 30 are ahead. The other new ones are `primes` 0.38 and `bigdiv` 0.36. The
+second and third numbers hold too: the #47 driver 0.49, and every row of the
+memory table below Rakudo's, objects the highest at 0.76.
+
 The six that stood above 2 had one cause: the loop kernels declined the loop,
 so each call ran on the walk. The kernels now take a private method, a multi
 whose candidate the argument types decide, a sub with `Str`, native or `is rw`
