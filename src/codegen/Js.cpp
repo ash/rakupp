@@ -714,7 +714,7 @@ struct JsGen {
             // `* + 1` is: `@a.map(* => True)` pairs each element with True. Left
             // out here, the pair kept a literal Whatever as its key and `map` was
             // handed a Pair where it wanted a callable.
-            case NK::Pair: { auto* p = static_cast<PairExpr*>(e); return hasWhatever(p->keyExpr.get()) || hasWhatever(p->value.get()); }
+            case NK::Pair: { auto* p = static_cast<PairExpr*>(e); return p->keyExpr && (hasWhatever(p->keyExpr.get()) || hasWhatever(p->value.get())); }   // (`a => * + 1` holds one)
             case NK::MethodCall: {
                 auto* m = static_cast<MethodCall*>(e);
                 if (!hasWhatever(m->inv.get())) return false;

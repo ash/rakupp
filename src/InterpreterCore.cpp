@@ -24338,7 +24338,8 @@ Value Interpreter::evalBinary(Binary* b) {
             bool res = jc.verdict();
             return Value::boolean(opEq(op, "~~") ? res : !res);
         }
-        if (isJunction(r)) {
+        const bool codeRhs = r.t == VT::Code && lTopic.t == VT::Whatever && b->lhs->kind == NK::Whatever && !b->lhs->inParens;   // `* ~~ &f`
+        if (isJunction(r) || codeRhs) {
             // …but a WHATEVER topic CURRIES first: `* !~~ (Iterable:D | CArray:D)`
             // is the matcher WhateverCode a `where` clause wants, not a collapsed
             // Bool. Threading before currying evaluated the junction against the

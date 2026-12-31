@@ -9595,7 +9595,7 @@ ExprPtr Parser::parsePrimary() {
                         t.text == "loop" || t.text == "repeat");
             };
             bool loopPrefix = (name == "hyper" || name == "race" || name == "eager" ||
-                               name == "lazy") &&
+                               name == "lazy" || name == "sink") &&
                               (loopWord(peek()) ||
                                // …a LABELED loop too: `eager MOO: for …`
                                (peek().kind == Tok::Ident && peek(2).kind == Tok::Op &&
@@ -9652,6 +9652,11 @@ ExprPtr Parser::parsePrimary() {
                     // JSON::Fast's test builds a list (`List.new(|do … for 10 ... 1)`).
                     // Without this the `for` ended the argument and the parse died.
                     u->operand = applyExprModifiers(std::move(u->operand), /*leaveRest=*/true);
+                }
+                if (loopPrefix && name == "sink") {   // `(sink for …)` runs it and is Nil
+                    auto c = std::make_unique<Call>();
+                    c->name = kwNamedSubs_.count(name) ? "CORE::" + name : name; c->args.push_back(std::move(u));
+                    return c;
                 }
                 return u;
             }
@@ -10401,6 +10406,12 @@ ExprPtr Parser::parsePrimary() {
                 };
                 if (whateverListops.count(name)) listopOk = true;
             }
+            // A routine of the setting wants a term, so a spaced `*` after its name is
+            // the Whatever: `say *<a>`, `say *+1`, `say * => 1`. (Any other name may
+            // be a term the program multiplies: `width * 2`.)
+            if (!listopOk && cur().kind == Tok::Op && (cur().text == "*" || cur().text == "**") && cur().spaceBefore &&
+                !declaredSubNames_.count(name) && !usedSubNames_.count(name) && coreRoutineName(name))
+                listopOk = true;
             // A ROUTINE wants a term, so Rakudo reads `say + (…)`, `abs - $x`,
             // Test's `ok - $m ~~ …` and `f - 5` (f a declared sub) as a prefix on
             // the argument: any routine of the setting, not a chosen few. An

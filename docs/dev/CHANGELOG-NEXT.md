@@ -289,6 +289,15 @@ here.*
   `my $k = * - 1; say ^$k` was `^0`. `^` and `+^` of a routine die too.
 - **`.squish(:with)` of a Supply** compares each value with the one just before
   it, as `.squish` of a list does. It compared with the last one it had kept.
+- **`say *<a>` and `say *+1` print the closure.** After the name of a built-in
+  routine and a space, `*` was multiplication in most forms, so nothing was
+  printed.
+- **`* ~~ &f` is a closure.** With a `*` on the left and code on the right the
+  match ran at once, on the star:
+
+      sub f($x) { $x eq "b" }
+      say <a b>.grep(* ~~ &f);                         # (b), died before
+
 - `--target=js` gives the left star of `* R- *` the first argument, and
   `%(a => * + 1)` is a Hash there.
 
@@ -356,6 +365,7 @@ here.*
 
 - **The metaclasses lost their `Perl6::`**, as in Rakudo 2026.12:
   `5.HOW.^name` is `Metamodel::ClassHOW`.
+- `(sink for … { … })` in parentheses parses; it runs the loop and is Nil.
 
 ### Platforms and packaging
 
