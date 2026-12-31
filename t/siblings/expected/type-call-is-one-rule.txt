@@ -1112,11 +1112,11 @@
 | $t(1, 2) => died X::AdHoc
 | $t() => died X::AdHoc
 | T.(5) => died X::AdHoc
-| T() $x => died X::AdHoc
-| T(Str) $x => died X::AdHoc
-| my T() $v => died X::AdHoc
-| --> T() => died X::AdHoc
-| T().^coerce => died X::AdHoc
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Junction': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'Junction': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Junction': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Junction': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'Junction': no acceptable coercion method found
 [exit 0]
 === Code
 | T(5) => died X::AdHoc
@@ -1179,24 +1179,24 @@
 | T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'int': method int returned an instance of BOOTInt
 [exit 0]
 === num
-| T(5) => died X::AdHoc
-| T("7") => died X::AdHoc
-| T(1, 2) => died X::AdHoc
-| T(|@two) => died X::AdHoc
+| T(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': no acceptable coercion method found
+| T("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'num': no acceptable coercion method found
+| T(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'num': no acceptable coercion method found
+| T(|@two) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'num': no acceptable coercion method found
 | T(|@none) => died X::Method::NotFound
 | T(5, :x) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': named arguments passed
 | T(:x) => died X::Method::NotFound
 | T(Any) => num(Any) undef
-| $t(5) => died X::AdHoc
-| $t("7") => died X::AdHoc
-| $t(1, 2) => died X::AdHoc
+| $t(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': no acceptable coercion method found
+| $t("7") => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'num': no acceptable coercion method found
+| $t(1, 2) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'num': no acceptable coercion method found
 | $t() => died X::Method::NotFound
-| T.(5) => died X::AdHoc
-| T() $x => died X::AdHoc
-| T(Str) $x => died X::AdHoc
-| my T() $v => died X::AdHoc
-| --> T() => died X::AdHoc
-| T().^coerce => died X::AdHoc
+| T.(5) => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': no acceptable coercion method found
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': no acceptable coercion method found
+| T(Str) $x => died X::Coerce::Impossible: Impossible coercion from 'Str' into 'num': no acceptable coercion method found
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': no acceptable coercion method found
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': no acceptable coercion method found
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Int' into 'num': no acceptable coercion method found
 [exit 0]
 === str
 | T(5) => died X::AdHoc
@@ -1964,13 +1964,13 @@
 [exit 0]
 === arg-has-a-fallback
 | --- Target
-| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Target': method Target returned an instance of Str
 | T(Fallback.new, Fallback.new) => Target Target.new(v => "COERCE"
-| $t(Fallback.new) => died X::AdHoc
-| T() $x => died X::AdHoc
-| my T() $v => died X::AdHoc
-| --> T() => died X::AdHoc
-| T().^coerce => died X::AdHoc
+| $t(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Target': method Target returned an instance of Str
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Target': method Target returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Target': method Target returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Target': method Target returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Target': method Target returned an instance of Str
 | --- Int
 | T(Fallback.new) => died X::Multi::NoMatch
 | T(Fallback.new, Fallback.new) => Int 2
@@ -1988,13 +1988,13 @@
 | --> T() => Str Fallback<ID>
 | T().^coerce => Str Fallback<ID>
 | --- Date
-| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Date': method Date returned an instance of Str
 | T(Fallback.new, Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'List' into 'Date': no acceptable coercion method found
-| $t(Fallback.new) => died X::AdHoc
-| T() $x => died X::AdHoc
-| my T() $v => died X::AdHoc
-| --> T() => died X::AdHoc
-| T().^coerce => died X::AdHoc
+| $t(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Date': method Date returned an instance of Str
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Date': method Date returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Date': method Date returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Date': method Date returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Date': method Date returned an instance of Str
 | --- List
 | T(Fallback.new) => List (Fallback.new)
 | T(Fallback.new, Fallback.new) => List (Fallback.new Fallback.n
@@ -2012,13 +2012,13 @@
 | --> T() => died X::Hash::Store::OddNumber
 | T().^coerce => died X::Hash::Store::OddNumber
 | --- Version
-| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Version': method Version returned an instance of Str
 | T(Fallback.new, Fallback.new) => Version vFallback.ID.Fallback.ID
-| $t(Fallback.new) => died X::AdHoc
-| T() $x => died X::AdHoc
-| my T() $v => died X::AdHoc
-| --> T() => died X::AdHoc
-| T().^coerce => died X::AdHoc
+| $t(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Version': method Version returned an instance of Str
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Version': method Version returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Version': method Version returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Version': method Version returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Version': method Version returned an instance of Str
 | --- Set
 | T(Fallback.new) => Set Set(Fallback.new)
 | T(Fallback.new, Fallback.new) => Set Set(Fallback.new Fallbac
@@ -2028,21 +2028,21 @@
 | --> T() => Set Set(Fallback.new)
 | T().^coerce => Set Set(Fallback.new)
 | --- Blob
-| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Blob': method Blob returned an instance of Str
 | T(Fallback.new, Fallback.new) => died X::TypeCheck
-| $t(Fallback.new) => died X::TypeCheck
-| T() $x => died X::TypeCheck
-| my T() $v => died X::TypeCheck
-| --> T() => died X::TypeCheck
-| T().^coerce => died X::TypeCheck
+| $t(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Blob': method Blob returned an instance of Str
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Blob': method Blob returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Blob': method Blob returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Blob': method Blob returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Blob': method Blob returned an instance of Str
 | --- Num
-| T(Fallback.new) => died X::AdHoc
+| T(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Num': method Num returned an instance of Str
 | T(Fallback.new, Fallback.new) => Num 2
-| $t(Fallback.new) => died X::AdHoc
-| T() $x => died X::AdHoc
-| my T() $v => died X::AdHoc
-| --> T() => died X::AdHoc
-| T().^coerce => died X::AdHoc
+| $t(Fallback.new) => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Num': method Num returned an instance of Str
+| T() $x => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Num': method Num returned an instance of Str
+| my T() $v => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Num': method Num returned an instance of Str
+| --> T() => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Num': method Num returned an instance of Str
+| T().^coerce => died X::Coerce::Impossible: Impossible coercion from 'Fallback' into 'Num': method Num returned an instance of Str
 [exit 0]
 === arg-a-type-object
 | --- Target

@@ -39,9 +39,7 @@
 | X::OutOfRange 10 0..3 Start argument to substr
 [exit 0]
 === splice-type-check
-| X::TypeCheck::Splice splice (Str) [1 2 3]
-| splice [a b]
-[exit 0]
+[exit 1 X::Method::NotFound]
 === numeric-variable-what
 | X::Syntax::Variable::Numeric variable
 | parameter

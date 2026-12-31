@@ -23,11 +23,11 @@
 === unexported-code-var
 [exit 1 X::Undeclared::Symbols]
 === unexported-class
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === my-class
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === unexported-constant
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === exported-constant-ok
 | Syntax OK
 [exit 0]
@@ -73,12 +73,12 @@
 === no-module-undeclared-sub
 [exit 1 X::Undeclared::Symbols]
 === no-module-undeclared-class
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === no-module-undeclared-bare-term
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === module-present-name-nowhere
 [exit 1 X::Undeclared::Symbols]
 === module-present-class-nowhere
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === run-not-c-unexported-sub
 [exit 1 X::Undeclared::Symbols]

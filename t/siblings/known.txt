@@ -83,7 +83,6 @@ exe-nested/own-str-in-aggregates
 exe-nested/pair-and-hash-str-with-own-str-minimal
 exe-nested/smartmatch-topic-forms
 exe-nested/smartmatch-topic-with-regex-ish-and-assignment
-exe-nested/whatever-forms
 found-on-the-way/x-comma-eq
 found-on-the-way/x-decode-cp1252
 found-on-the-way/x-encode-empty
@@ -149,7 +148,6 @@ paren-statements/pointy-and-signature-forms-as-paren-heads
 paren-statements/repeat-in-contextualizers-and-brackets
 paren-statements/repeat-value-in-parens
 paren-statements/repeat-value-outside-parens-control
-paren-statements/signature-argument-defaults-containing-blocks
 paren-statements/slip-item-other-prefixes-with-parens
 paren-statements/while-loop-unless-as-paren-heads
 path-methods/call-me-handles-delegation
@@ -229,8 +227,6 @@ shadow-class/Str-class-sig
 shadow-class/Str-my-class-sig
 shadow-class/Version-class-sig
 shadow-class/Version-my-class-sig
-shadow-class/Whatever-class-isa
-shadow-class/Whatever-my-class-isa
 shadow-constant/Nil
 shadow-enum/Nil
 shadow-lexsub/Block
@@ -246,7 +242,6 @@ shadow-package/Bool
 shadow-package/Nil
 shadow-role/Nil
 shadow-scope/Junction
-shadow-scope/Whatever
 shadow-subset/Nil
 shortcut-guards/augmented-accepts
 shortcut-guards/big-int-index
@@ -265,7 +260,6 @@ smartmatch-meta/enc-u32
 smartmatch-meta/enc-utf32
 smartmatch-meta/enc-ws
 smartmatch-meta/grep-zeroarity
-smartmatch-meta/h10
 smartmatch-meta/ra-stash-pragma
 start-return/mainline-last-blockvar
 start-return/mainline-next
@@ -425,7 +419,6 @@ type-call-is-one-rule/Signal
 type-call-is-one-rule/Supply
 type-call-is-one-rule/Uni
 type-call-is-one-rule/arg-a-type-object
-type-call-is-one-rule/arg-has-a-fallback
 type-call-is-one-rule/arg-has-the-method
 type-call-is-one-rule/blob16
 type-call-is-one-rule/buf8

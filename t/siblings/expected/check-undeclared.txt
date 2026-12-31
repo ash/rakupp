@@ -23,7 +23,7 @@
 === c12
 [exit 1 X::Undeclared::Symbols]
 === c13
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === c14
 | Syntax OK
 [exit 0]
@@ -38,7 +38,7 @@
 === c19
 [exit 1 X::Undeclared::Symbols]
 === c20
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === c21
 | Syntax OK
 [exit 0]

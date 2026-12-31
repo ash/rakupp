@@ -82,7 +82,9 @@
 | (1, (2, 3))
 [exit 0]
 === signature-argument-defaults-containing-blocks
-[exit 1 ?]
+| 7
+| 3
+[exit 0]
 === comment-and-unspace-after-closing-brace
 [exit 1 X::Syntax::Confused]
 === heredoc-and-quoted-braces
@@ -119,7 +121,17 @@
 | (2)
 [exit 0]
 === statement-modifiers-and-prefixes-inside-parens
-[exit 1 X::AdHoc]
+| (0, 1)
+| (0, 1)
+| (0, 1)
+| 2
+| 2
+| Nil
+| (0, 1)
+| (0, 1)
+| (0, 1).Seq
+| (0, 1)
+[exit 0]
 === labels-and-nested-control
 [exit 1 ?]
 === when-default-catch-inside-parens

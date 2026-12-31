@@ -103,7 +103,7 @@
 === require-import-list-then-own-sub-same-name
 [exit 1 X::Redeclaration]
 === static-class-short-name-after-bare-require
-[exit 1 ?]
+[exit 1 X::Undeclared::Symbols]
 === dynamic-short-names-after-bare-require
 | Klass died X::NoSuchSymbol
 | Colour died X::NoSuchSymbol

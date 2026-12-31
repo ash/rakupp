@@ -116,7 +116,7 @@
 | Kernel Distro VM Raku Compiler Raku
 | TrueTrueTrueTrueTrueTrue
 | TrueTrueTrue
-| Perl6::Metamodel::ClassHOW Perl6::Metamodel::ClassHOW Perl6::Metamodel::ClassHOW
+| Metamodel::ClassHOW Metamodel::ClassHOW Metamodel::ClassHOW
 [exit 0]
 === any-mu-methods-on-raku-and-compiler
 | $*RAKU.defined Bool::True
@@ -138,8 +138,8 @@
 | compiler.Bool Bool::True
 | compiler.elems 1
 | compiler.keys $((0,).Seq)
-| compiler.values $(Compiler.new(id => "55B
-| compiler.list $(Compiler.new(id => "55B
+| compiler.values $(Compiler.new(id => "B99
+| compiler.list $(Compiler.new(id => "B99
 | compiler.lc died X::Method::NotFound
 | compiler.Numeric died X::Multi::NoMatch
 | compiler.Int died X::Multi::NoMatch

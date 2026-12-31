@@ -356,25 +356,25 @@
 | is tag<x> is tag<y> => Regex t "x"; Regex t "y"
 [exit 0]
 === sub-after-trait
-| is tag => Sub f Bool::True
-| is tag<x> => Sub f "x"
-| is tag<x y> => Sub f $("x", "y")
-| is tag<1> => Sub f IntStr.new(1, "1")
-| is tag< sp > => Sub f "sp"
-| is tag<=s> => Sub f "=s"
-| is tag<!> => Sub f "!"
-| is tag<a|b> => Sub f "a|b"
-| is tag<<a "b c">> => Sub f $("a", "b c")
-| is tag«c d» => Sub f $("c", "d")
-| is tag("p") => Sub f "p"
-| is tag("p", 2) => Sub f $("p", 2)
-| is tag(:k) => Sub f :k
-| is tag() => Sub f $( )
-| is tag(1 + 2) => Sub f 3
-| is tag["q", 1] => Sub f $["q", 1]
-| is tag{ 1 } => Sub f Block answering 1
-| is tag{ a => 1 } => Sub f ${:a(1)}
-| is tag<x> is tag<y> => Sub f "x"; Sub f "y"
+| is tag => Sub f1 Bool::True
+| is tag<x> => Sub f2 "x"
+| is tag<x y> => Sub f3 $("x", "y")
+| is tag<1> => Sub f4 IntStr.new(1, "1")
+| is tag< sp > => Sub f5 "sp"
+| is tag<=s> => Sub f6 "=s"
+| is tag<!> => Sub f7 "!"
+| is tag<a|b> => Sub f8 "a|b"
+| is tag<<a "b c">> => Sub f9 $("a", "b c")
+| is tag«c d» => Sub f10 $("c", "d")
+| is tag("p") => Sub f11 "p"
+| is tag("p", 2) => Sub f12 $("p", 2)
+| is tag(:k) => Sub f13 :k
+| is tag() => Sub f14 $( )
+| is tag(1 + 2) => Sub f15 3
+| is tag["q", 1] => Sub f16 $["q", 1]
+| is tag{ 1 } => Sub f17 Block answering 1
+| is tag{ a => 1 } => Sub f18 ${:a(1)}
+| is tag<x> is tag<y> => Sub f19 "x"; Sub f19 "y"
 [exit 0]
 === my-scalar
 | is tag => Variable $a Bool::True

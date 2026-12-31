@@ -22,7 +22,7 @@
 | 4
 | True
 | True
-| Perl6::Metamodel::EnumHOW
+| Metamodel::EnumHOW
 | ("a", "b", "c", "d").Seq
 | (:a(0), :b(1), :c(2), :d(3)).Seq
 | 4
@@ -152,11 +152,11 @@
 | False
 [exit 0]
 === how
-| Perl6::Metamodel::EnumHOW
-| Perl6::Metamodel::EnumHOW
-| Perl6::Metamodel::EnumHOW
-| Perl6::Metamodel::EnumHOW
-| Perl6::Metamodel::EnumHOW
+| Metamodel::EnumHOW
+| Metamodel::EnumHOW
+| Metamodel::EnumHOW
+| Metamodel::EnumHOW
+| Metamodel::EnumHOW
 | True
 [exit 0]
 === name-and-shortname

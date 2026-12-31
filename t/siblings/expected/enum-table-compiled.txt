@@ -235,7 +235,7 @@
 === enum-meta
 | (:a(0), :b(1), :c(2)).Seq
 | (E::a, E::b, E::c)
-| Perl6::Metamodel::EnumHOW
+| Metamodel::EnumHOW
 | 3
 [exit 0]
 === enum-as-a-role-of-a-value

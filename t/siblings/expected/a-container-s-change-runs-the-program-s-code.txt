@@ -65,7 +65,7 @@
 | []
 [exit 0]
 === splice-refused-changes-nothing
-| [1 2 3] X::TypeCheck::Splice
+| [1 2 3] X::TypeCheck::Assignment
 | [1 2 3] X::OutOfRange
 | [1 2 3] X::OutOfRange
 | [1 2] [7 8 9 3]

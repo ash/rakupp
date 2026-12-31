@@ -31,7 +31,7 @@
 [exit 0]
 === ra-bare
 | RakuAST
-| Perl6::Metamodel::PackageHOW
+| Metamodel::PackageHOW
 [exit 0]
 === ra-smiley
 | RakuAST::IntLiteral

@@ -115,7 +115,7 @@
 | 1
 | 0
 | q
-| Perl6::Metamodel::ClassHOW
+| Metamodel::ClassHOW
 | M
 | any()
 [exit 0]

@@ -1,5 +1,5 @@
 === x-hyper-sm
-| (True True True)
+| (1, 2, 3) »~~» *.so
 [exit 0]
 === x-encode-empty
 | X::Encoding::Unknown

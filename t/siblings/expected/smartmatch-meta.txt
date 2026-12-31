@@ -14,7 +14,7 @@
 | True
 [exit 0]
 === sm-hyper-list-code
-| (False True True)
+| (1, 2, 3) »~~» (* > 1)
 [exit 0]
 === sm-R
 | True
@@ -140,10 +140,10 @@
 | (False True True)
 [exit 0]
 === hyper-sm-wc-noparen
-| (True True True)
+| (1, 2, 3) »~~» *.so
 [exit 0]
 === X-sm-wc-paren
-| (False True)
+| (1, 2) X~~ (* > 1)
 [exit 0]
 === plain-zeroarity
 | True
@@ -178,7 +178,7 @@
 === enc-int
 [skip timeout]
 === h1
-| True
+| 1 »~~» *.so
 [exit 0]
 === h2
 | True
@@ -190,7 +190,7 @@
 | (True True)
 [exit 0]
 === h5
-| (False True True)
+| (1, 2, 3) «~~» (* > 1)
 [exit 0]
 === h6
 | (False True True)
@@ -202,7 +202,7 @@
 | (True False False)
 [exit 0]
 === h9
-| (True True True)
+| (1, 2, 3) >>~~>> *.so
 [exit 0]
 === h10
 | (1, 2, 3) »+» *

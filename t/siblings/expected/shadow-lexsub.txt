@@ -91,6 +91,7 @@
 === Whatever
 [exit 1 X::Coerce::Impossible]
 === Nil
-[exit 1 X::AdHoc]
+| Nil
+[exit 0]
 === Instant
 [exit 1 X::Cannot::New]
