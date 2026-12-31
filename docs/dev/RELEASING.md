@@ -938,6 +938,14 @@ minor's patch.
    after it. Nothing about the release page showed this; the asset timestamps
    were the only tell.
 
+   **Do it on a branch, and move `main` after the release is public.** The README
+   and INSTALL.md on `main` are what people read, so if `main` already says
+   vX.Y.Z they look for downloads that do not exist for another hour or more.
+   Commit the bump and the documents on `release-X.Y.Z`, start the four runs with
+   `--ref release-X.Y.Z`, tag that commit, and fast-forward `main` to it when
+   `what users install` is green. No `/` in the branch's name: a run by hand puts
+   the name into the names of the Raku.js zips.
+
    **Never move a tag that has already been published.** Cut a new patch
    version instead.
 

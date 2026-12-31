@@ -19,7 +19,9 @@ machine before any batch is judged against them.*
 
 ---
 
-## What v6.0.0 waits for (decided 2026-12-24)
+## What v6.0.0 waited for (decided 2026-12-24)
+
+*v6.0.0 is this plan with its first three numbers met. The rest is still open.*
 
 **Only the first number below, speed parity with Rakudo, holds the release.**
 The second and third are met. The others, native coverage under `--exe`,

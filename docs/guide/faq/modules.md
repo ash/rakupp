@@ -53,7 +53,7 @@ and find the dependencies already on the machine. One that is nowhere is named
 in a warning, and the install goes on.
 
 `RAKUPP_INSTALL_NO_DEPS=1` does the same for every `rakupp install` in a
-build. Both are new after v5.13.0.
+build. Both are new in v6.0.0.
 [CLI.md](../CLI.md#without-the-dependencies) has the details.
 
 ## A program printed `installed Foo… for app.raku`. Where did that come from?

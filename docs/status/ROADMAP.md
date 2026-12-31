@@ -52,7 +52,7 @@ compiler, validated against Roast and tracked with `tools/run-roast.raku`.
 ## Landed since the MVP
 
 All of the original "next" list has landed; the interpreter now covers whole
-synopses rather than isolated features. Current standing, at v5.13.0: **100.00%
+synopses rather than isolated features. Current standing, at v6.0.0: **100.00%
 of Roast's tests pass** (219,402 / 219,402 with skip and todo left out), and
 **all 1,425 files** of `spectest.data` pass completely — run the harness for
 live numbers; definitions in [COUNTING.md](COUNTING.md).
@@ -155,10 +155,11 @@ Roast at 100.00%, the work that is planned is:
   battery's `use` smoke, every program `--cpp` accepts building); the silent
   wrong answers the survey found; the ecosystem failure clusters; and compiled
   backends that never disagree with the interpreter.
-- **Speed — [V6-PLAN.md](../dev/plans/V6-PLAN.md).** Every perf-guard kernel at
-  or below Rakudo's time at steady state, memory per value, `--exe` compiling
-  at least 90% of the fully passing Roast files natively, compile and load time
-  halved, and modules in the web editions (#83).
+- **What v6.0.0 left open — [V6-PLAN.md](../dev/plans/V6-PLAN.md).** `--exe`
+  compiling at least 90% of the fully passing Roast files natively (41% now),
+  compile and load time halved, and modules in the web editions (#83).
+- **v7 — [VERSIONS.md](../dev/plans/VERSIONS.md).** Raku's own operations using
+  all the machine's cores without a change to the program.
 - **The ecosystem.** Distributions passing their own suites, measured against
   the 1,791 that Rakudo passes on the same machine through the same harness
   ([raku.online/modules/ecosystem](https://raku.online/modules/ecosystem/)).

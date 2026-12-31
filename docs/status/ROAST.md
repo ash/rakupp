@@ -12,13 +12,17 @@ two ever disagree.
 
 **Headline: 100.00% of Roast's tests pass** — 219,402 of 219,402 with the tests Roast marks skip or todo left out, and all declared tests (221,040 / 221,040) with those counted as passes, as TAP counts them. **Every one of the 1,425 files passes.**
 
-Measured 2026-12-24 for v5.13.0, on `c71445f3` (the tag less the release's
+Measured 2027-01-01 for v6.0.0, on `0a948e82` (the tag less the release's
 own documents), on an Apple M4, against Roast `f0516eb8a` (2026-11-27) and
 the 1,425 files its `spectest.data` lists: one run, with the same file list as
-v5.12.0's.
+v5.13.0's. It gave each file 30 seconds. At the usual 10, `S17-procasync/stress.t`
+ran out of time after 23 of its 24 tests, in six runs of six, on a machine that
+was slow to start processes that night; v5.13.0 did the same beside it, and two
+of the runs, on a loaded machine, lost one or two other process tests too.
 
-Roast moved between the two releases, from `cf28a323c` (2026-10-13), and
-declares six more tests in all. v5.12.0 was measured on 2026-12-09, on `6a1dd90f`: it
+v5.13.0 was measured on 2026-12-24, on `c71445f3`, at the same Roast revision
+and with the same figures. Roast had moved since v5.12.0, from `cf28a323c`
+(2026-10-13), and declares six more tests in all. v5.12.0 was measured on 2026-12-09, on `6a1dd90f`: it
 passes all 1,425 files and 219,395 / 219,395 tests at `cf28a323c`, and 1,421
 files and 219,396 of 219,402 tests at `f0516eb8a`. The other four files fail
 there on tests added since `cf28a323c`, and pass in v5.13.0:

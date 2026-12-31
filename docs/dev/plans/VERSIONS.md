@@ -456,9 +456,9 @@ instruments) has landed; B1–B6 are open in [TODO.md](TODO.md).
   M4, because the M3 machine of record was out of reach, so compare ratios
   with earlier releases, not milliseconds.
 
-## v6.0.0 — Raku that is even faster (planned 2026-09-26)
+## v6.0.0 — Raku that is even faster (planned 2026-09-26, released 2027-01-01)
 
-Chosen with v5, and starting after it is tagged. **v6 is about speed** in four
+Chosen with v5, and started after it was tagged. **v6 is about speed** in four
 senses:
 
 - time on the workloads where Rakudo still leads
@@ -469,12 +469,16 @@ senses:
 Beside them, one feature: `use` in the web editions (issue #83). The plan is
 [V6-PLAN.md](V6-PLAN.md).
 
-**Decided 2026-12-24:** v6.0.0 waits for the first number below only, speed
+**Decided 2026-12-24:** v6.0.0 waited for the first number below only, speed
 parity with Rakudo, which the perf-guard kernels met the same day. Issue #47
 and memory are met; native coverage, compile and load time, and issue #83 are
 postponed to after v6.0.0 or to v7.
 
-**The numbers:**
+**Shipped:** speed parity on all 30 perf-guard kernels, issue #47 at 0.49 of
+Rakudo's time, and every row of the memory table below Rakudo's, all on an Apple
+M4 and none timed on x86-64.
+
+**The numbers, as set in September:**
 
 - Every perf-guard kernel at or below Rakudo's time at steady state. `objects`
   reads 2.93× and `multiwhere` 4.8× once Rakudo's startup is out of the
@@ -493,7 +497,7 @@ postponed to after v6.0.0 or to v7.
 
 **Raku's own operations use all the machine's cores without a line of the
 program changing, and give the same answers.** The user's own loops and blocks
-still run in order unless they ask for `.hyper`, `.race` or `start`. It starts
+still run in order unless they ask for `.hyper`, `.race` or `start`. It comes
 after v6. Three pillars are decided and written, and
 the rest of the list is open.
 

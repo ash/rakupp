@@ -50,8 +50,8 @@ The user-facing documentation is one level up, in [../](../README.md).
   complexity estimate for each (2026-10-15).
 - **[plans/VERSIONS.md](plans/VERSIONS.md)** — the single per-version plan
   index: what each major release set out to do, where its plan lived, and
-  what it shipped — v1.0.0 through v5.0.0 and its minor releases to v5.5.0,
-  with v6.0.0 planned and v7.0.0 (many cores by default) forming.
+  what it shipped — v1.0.0 through v6.0.0,
+  with v7.0.0 (many cores by default) forming.
 
 Next up:
 
@@ -71,7 +71,9 @@ Next up:
   Raku++ gets wrong, then the laws both break, after checking the law. The bugs
   are in [findings/laws/](findings/laws/README.md). Three decisions open.
 - **[plans/V6-PLAN.md](plans/V6-PLAN.md)** — **v6.0.0, Raku that is even faster**
-  (planned 2026-09-26). Covers the steady-state kernels where Rakudo leads
+  (planned 2026-09-26, released 2027-01-01 on its first number, speed parity with
+  Rakudo; `--exe` coverage, compile and load time and issue #83 are still open).
+  Covers the steady-state kernels where Rakudo leads
   (`objects` 2.93×, `multiwhere` 4.8×), a multi-dispatch cache for issue #47,
   the bytes-per-element table, compile and load time, and `--exe` coverage
   (65% of fully passing `spectest.data` files). It also lists what was measured and not

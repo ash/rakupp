@@ -44,7 +44,7 @@ The long-term goal, in order:
 ## Status
 
 Against the 1,425 files of Roast's `spectest.data` (Rakudo's own run list, at
-Roast `f0516eb8a`), as of v5.13.0:
+Roast `f0516eb8a`), as of v6.0.0:
 
 | Files | Count | Share of suite |
 |---|---:|---:|

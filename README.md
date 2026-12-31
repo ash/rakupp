@@ -13,13 +13,13 @@ WebAssembly, no server required. It is not a fork of Rakudo and shares no code
 with it; it targets the *language*, measured against
 [**Roast**](https://github.com/Raku/roast), the official Raku test suite.
 
-**Status:** the current release is **v5.13.0** (2026-12-24).
+**Status:** the current release is **v6.0.0** (2027-01-01).
 
-| | v5.13.0 | Measured on |
+| | v6.0.0 | Measured on |
 |---|---:|---|
-| Roast files fully passing, of 1,425* | **1,425** | v5.13.0 |
-| Roast tests, skip and todo left out* | **219,402 of 219,402** | v5.13.0 |
-| Local regression suite | **2,553** | v5.13.0 |
+| Roast files fully passing, of 1,425* | **1,425** | v6.0.0 |
+| Roast tests, skip and todo left out* | **219,402 of 219,402** | v6.0.0 |
+| Local regression suite | **2,628** | v6.0.0 |
 | Official documentation examples byte-identical on both engines | **1,006** | v5.0.0 |
 | Module battery, each against its own suite | **44 of 59** | v5.3.0 |
 | [Ecosystem](https://raku.online/modules/ecosystem/) distributions passing their own tests | **1,322 of 2,629** | main, 2026-12-26 |
@@ -27,9 +27,18 @@ with it; it targets the *language*, measured against
 \* At Roast `f0516eb8a` (2026-11-27). What is new in this release is in the
 [CHANGELOG](CHANGELOG.md).
 
+**v6 is about speed.** On an Apple M4, whole sets of small programs, v6.0.0
+against v5.0.0 and v5.13.0 ([every program](docs/dev/findings/V5-TO-V6-2026-12-31.md)):
+
+| | than v5.0.0 | than v5.13.0 |
+|---|---:|---:|
+| Calls, classes, text and small loops | **36×** faster | **3.9×** |
+| Numbers | **25×** faster | **5.7×** |
+| The standard programs of `tools/bench` | **7.7×** faster | **1.3×** |
+
 See also [how the tests are counted](docs/status/COUNTING.md) and the
-[performance charts](https://raku.online/spec/dashboard/). Next is v6, which is
-about speed ([plan](docs/dev/plans/V6-PLAN.md)).
+[performance charts](https://raku.online/spec/dashboard/). Next is v7,
+many cores by default ([plan](docs/dev/plans/VERSIONS.md)).
 
 ## Install
 

@@ -71,6 +71,7 @@ Every figure here is measured, not projected; the methodology is in
 | 2026-11-23 | **v5.11.0** | `--exe` compiles a class declared in a routine or block, allomorph literals and seven more constructs (577 of Roast's 1,425 files native, from 545) and gives the interpreter's answer in more than a dozen more places; `is export` names are JavaScript globals; `Duration(120)` and the other built-in coercer calls — Roast 1,425 / 1,425 files and 219,395 / 219,395 tests, one run |
 | 2026-12-09 | **v5.12.0** | `rakupp deps` and `rakupp info`; `--rat` runs a program on Nums or keeps it exact; big Ints multiplied by number-theoretic transform (`[*] 1..1_000_000` in 0.12 s); `map`, `grep` and their views run as they are read; work on 39 reported issues; release archives with the version in their names — Roast 1,425 / 1,425 files and 219,395 / 219,395 tests at `cf28a323c`, one run |
 | 2026-12-24 | **v5.13.0** | macOS and Linux downloads built with a profile (seven ordinary programs 18–22% faster); calls, methods, regexes and compiled objects in fewer instructions; the compiled grammar matcher by default; `rakupp install --to=site` for every user of a machine; `--jit` removed; answers corrected from RakuLaws and 36 reported issues — Roast 1,425 / 1,425 files and 219,402 / 219,402 tests at `f0516eb8a`, one run |
+| 2027-01-01 | **v6.0.0** | All 30 performance-gate kernels under Rakudo 2026.12's time on an Apple M4; loops with method, multi and sub calls compiled whole (13–35× faster than v5.13.0); big-number division, bases, `expmod` and `is-prime` on fast algorithms; Num and Complex loops on machine numbers; typed places checked whatever stores into them; 24 modules that v5.12.0 and v5.13.0 had broken work again; a release is public only when every file is there — Roast 1,425 / 1,425 files and 219,402 / 219,402 tests at `f0516eb8a`, one run with 30 seconds a file |
 
 **By the numbers:** v0.1.0 → v2.0.0 in 36 days (2026-07-02 to 2026-08-07).
 
@@ -395,6 +396,13 @@ zef populates (see [MODULES.md](../guide/MODULES.md)); the goal is breadth and d
   Roast's tests as laws, led to more than seventy commits of fixes. Roast
   passes all 1,425 files and all 219,402 tests, on a newer revision than
   v5.12.0's.
+- **Jan 1 — v6.0.0.** The release about speed: every kernel of the performance
+  gate takes less time than on Rakudo 2026.12. Loops that call methods, multis
+  and subs are compiled whole, big numbers use fast algorithms, and loops over
+  Nums and Complexes run on machine numbers. Small programs are 8 to 36 times
+  faster than in v5.0.0, by set. Native coverage of `--exe`, compile and load
+  time and modules in the web editions are left for later. Roast passes all 1,425
+  files and all 219,402 tests.
 
 Beyond the interpreter, the same source feeds a small constellation —
 [raku.online](https://raku.online/) (playground),

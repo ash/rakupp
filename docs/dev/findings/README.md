@@ -382,6 +382,10 @@ logs and the reviews. This page is the complete list.
   - gfortran's `matmul` intrinsic is 18× Raku's loop.
   - The store undo log now copies the arrays at 1/16 of their size: compiled
     axpy 26.4 → 13.8 ms.
+- **[V5-TO-V6-2026-12-31.md](V5-TO-V6-2026-12-31.md)** *(2026-12-31, on 0a948e82)*
+  — 96 programs on v5.0.0, v5.13.0 and v6.0.0, taking turns. By set, v6 is 8 to 36
+  times faster than v5.0.0 and 1.3 to 5.7 than v5.13.0; six kernels are 6 to 18%
+  slower than in v5.13.0.
 - **[NUMERIC-PARALLEL-BASELINE-2026-12-30.md](NUMERIC-PARALLEL-BASELINE-2026-12-30.md)**
   *(2026-12-30, on 5.13.0-97)* — 53 whole-array forms over ten million numbers,
   against C and Rakudo, with the memory and the unpacked arrays of each: the
