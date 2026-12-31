@@ -1,0 +1,101 @@
+=== reported
+| 0.8584073464102069
+| all(True, True)
+| 0.8584073464102069
+| all(True, True)
+| 2
+| 1.8584073464102069
+| {a => 1}
+[exit 0]
+=== literals
+| 2.06343634308191 1.5634363430819098 2.725666117691862 0.3333333333333333 0.7168146928204138 0.7168146928204138 0.7168146928204138 0.7168146928204138 all(Inf, 3.141592653589793) all(0+9i, 2.718281828459045)
+[exit 0]
+=== variables
+| 111all(9, 4)233
+| 1
+| 11
+[exit 0]
+=== subscripts
+| 111111
+| 111
+| 3
+[exit 0]
+=== names
+| 33all(7, 4)411
+| 0.423310825130748 all(2.718281828459045, 3.141592653589793) TrueTrue
+[exit 0]
+=== calls
+| 111all(9, 4)
+| 1all(9, 4)
+| 11all(2, 4)
+| 1
+[exit 0]
+=== attributes-and-private-methods
+| (1 1 1 1 all(9, 4))
+[exit 0]
+=== whatever
+| (1 2 3 0 1 2 3 0 1)
+| (1 2 3 0 1 2 3 0 1)
+| (4 8)
+| 21
+[exit 0]
+=== neighbours
+| FalseTrueTrueTrueany(all(3, 4), 5)1..1
+| 1
+| 3
+| 22-3
+[exit 0]
+=== in-strings-and-regexes
+| 0.8584073464102069 1 9%y a%y b&y
+| %y
+| 0.8584073464102069
+| 3
+| 2
+[exit 0]
+=== still-a-listop-s-argument
+| {a => 1}
+| a	1
+| 1
+| 5
+| 21
+| True
+| 1True
+| 1
+| x
+| {a => 1}
+[exit 0]
+=== still-a-typed-variable
+| {a => 1}{}000{a => p}00
+[exit 0]
+=== still-a-statement
+| 4
+| f
+| 5
+[exit 0]
+=== still-a-reduction-s-operand
+[exit 1 X::Undeclared::Symbols]
+=== an-array-and-a-subscript-are-terms
+| 101122
+| 2
+| 1
+| 0
+[exit 0]
+=== still-a-term-behind-a-backslash-or-a-bar
+| 0
+| 1
+| 2
+| 1
+| 4
+[exit 0]
+=== still-a-slurpy-in-a-pointy-argument
+| (1 2)
+| (1 2)
+| [3 4]
+[exit 0]
+=== declared-types-and-postfixes
+| 1
+| 1
+| 0
+| 1
+| 1
+[exit 0]

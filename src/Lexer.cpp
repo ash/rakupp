@@ -4137,12 +4137,12 @@ bool Lexer::tryRuleDecl(std::vector<Token>& out, bool spaced) {
 // tell the `is` TRAIT from Test's `is` sub, which are spelled the same and take
 // opposite things next. A header is short by construction, so the walk back is
 // bounded rather than running to the top of the file.
+static const std::set<std::string> declarator = {
+    "class", "role", "grammar", "module", "package", "subset", "enum",
+    "sub", "method", "submethod", "multi", "proto", "macro",
+    "token", "rule", "regex", "my", "our", "has", "state", "anon", "constant",
+};
 static bool inDeclHeader(const std::vector<Token>& out) {
-    static const std::set<std::string> declarator = {
-        "class", "role", "grammar", "module", "package", "subset", "enum",
-        "sub", "method", "submethod", "multi", "proto", "macro",
-        "token", "rule", "regex", "my", "our", "has", "state", "anon", "constant",
-    };
     size_t lim = out.size() > 48 ? out.size() - 48 : 0;
     for (size_t i = out.size(); i-- > lim;) {
         const Token& t = out[i];
@@ -4318,6 +4318,21 @@ bool Lexer::postfixRun(const std::string& t) const {
     return false;
 }
 
+// Words that are a term by themselves, and what stands before a method's name
+static const std::set<std::string> termWords = {
+    "True", "False", "Nil", "Inf", "NaN", "self", "now", "time", "rand",
+    "pi", "e", "tau", "\xCF\x80", "\xCF\x84"};
+static const std::set<std::string> methodDot = {".", ".^", ".?", ".&", ".=", "!", ".*", ".+"};
+bool isWordInfixName(std::string_view n);   // InterpreterCalls.cpp: the word infixes' one list
+
+// `%h<<k>>` comes as one token behind its container, spelled as a hyper of `k`
+static bool angleKeyToken(const std::vector<Token>& out, size_t i) {
+    const std::string& t = out[i].text;
+    return i > 0 && out[i].kind == Tok::Op && !out[i].spaceBefore && t.size() > 4 && t.compare(0, 2, "<<") == 0 &&
+           t.compare(t.size() - 2, 2, ">>") == 0 && (ascii::isalnum((unsigned char)t[2]) || t[2] == '_') &&
+           (out[i - 1].kind == Tok::Var || out[i - 1].kind == Tok::RBracket || out[i - 1].kind == Tok::RBrace || angleKeyToken(out, i - 1));
+}
+
 bool Lexer::regexContext(const std::vector<Token>& out) {
     if (out.empty()) return true;
     const Token& pv = out.back();
@@ -4349,7 +4364,8 @@ bool Lexer::regexContext(const std::vector<Token>& out) {
                    pv.text != ">=" && pv.text != "<=" &&
                    pv.text != "*" && // Whatever term: `* / 2` is a WhateverCode DIVISION
                    pv.text != "\xE2\x88\x9E" && // ∞ is a TERM lexed as an Op: `∞ / ∞` is DIVISION
-                   pv.text != "\xC2\xAB" && pv.text != "\xC2\xBB"; // « »
+                   pv.text != "\xC2\xAB" && pv.text != "\xC2\xBB" && // « »
+                   !angleKeyToken(out, out.size() - 1);
         case Tok::LParen: case Tok::LBrace: case Tok::LBracket:
         case Tok::Comma: case Tok::Semicolon: case Tok::FatArrow:
             return true;
@@ -4370,9 +4386,6 @@ bool Lexer::regexContext(const std::vector<Token>& out) {
                                            pp.text == ".=" || pp.text == ".&" || pp.text == "!"))
                     return false;
             }
-            static const std::set<std::string> termWords = {
-                "True", "False", "Nil", "Inf", "NaN", "self", "now", "time", "rand",
-                "pi", "e", "tau", "\xCF\x80", "\xCF\x84"};
             if (pv.text.empty() || termWords.count(pv.text)) return false;
             if (!(pv.text[0] >= 'a' && pv.text[0] <= 'z')) return false;
             if (pos_ == 0 || !(src_[pos_ - 1] == ' ' || src_[pos_ - 1] == '\t')) return false;
@@ -4750,6 +4763,130 @@ static bool prevIsClearTerm(const std::vector<Token>& out) {
     }
 }
 
+// A `%` or `&` in front of a name is a sigil where a term may start, and the
+// operator where one has just ended: `4%π`, `$a%y`, `True&True`, `f() &g`
+// (issue #410). Asked of a name alone: `5%3` never looks like a variable.
+// Where it could be either, the sigil stands: a listop's first argument
+// (`say %h`, `f &g`), and a parameter or a declared variable behind its type
+// (`Str() %h`, `Array[Int] %h`, `my Bool %seen`).
+bool Lexer::infixAfterTerm(const std::vector<Token>& out, bool spaced) {
+    if (out.empty()) return false;
+    size_t e = out.size() - 1;
+    const auto op = [&](size_t i, const char* s) { return out[i].kind == Tok::Op && out[i].text == s; };
+    const auto tight = [&](size_t i) { return i > 0 && !out[i].spaceBefore; };
+    // `$b++%y`: the postfix, or one this file declares, belongs to the term before it
+    while (e > 0 && tight(e) && out[e].kind == Tok::Op && (op(e, "++") || op(e, "--") || postfixRun(out[e].text))) e--;
+    const Token& pv = out[e];
+    // a type in front of what it types, spaced off from it: `Int()`, `Array[Int]`, `Array[Int]()`
+    const auto typed = [&] {
+        if (!spaced) return false;
+        int depth = 0;
+        for (size_t i = e + 1; i-- > 0; ) {
+            if (out[i].kind == Tok::RParen || out[i].kind == Tok::RBracket) depth++;
+            else if ((out[i].kind == Tok::LParen || out[i].kind == Tok::LBracket) && --depth == 0) {
+                if (!tight(i)) return false;
+                if (out[i - 1].kind == Tok::RBracket) continue;
+                return out[i - 1].kind == Tok::Ident && !out[i - 1].text.empty() &&
+                       ascii::isupper((unsigned char)out[i - 1].text[0]);
+            }
+        }
+        return false;
+    };
+    // A constant or a sigilless name of this file. isTermName alone also knows
+    // types (`my point %h`) and what only follows a `\` or a `|` (`|keys %h`,
+    // `\my %h`), or stands in a word list (`<my constant if else>`); a declaration
+    // goes on with something else than a term.
+    const auto declaredTerm = [&](const std::string& n) {
+        refreshTermNames(out);
+        if (!isTermName(n)) return false;
+        for (size_t i = out.size() - 1; i-- > 1; ) {
+            if (out[i].kind != Tok::Ident || out[i].text != n) continue;
+            if (!op(i - 1, "\\") && !(out[i - 1].kind == Tok::Ident && out[i - 1].text == "constant")) continue;
+            const Token& nx = out[i + 1];
+            if (nx.kind == Tok::Comma || nx.kind == Tok::RParen || nx.kind == Tok::LBrace || nx.kind == Tok::Semicolon ||
+                nx.kind == Tok::RBracket || (nx.kind == Tok::Ident && (nx.text == "where" || nx.text == "is")) ||
+                (nx.kind == Tok::Op && (nx.text == "=" || nx.text == ":=" || nx.text == "::=" || nx.text == "-->" || nx.text == "?")))
+                return true;
+        }
+        return false;
+    };
+    switch (pv.kind) {
+        case Tok::IntLit: case Tok::NumLit: case Tok::StrLit: case Tok::StrInterp:
+        case Tok::QwList: case Tok::Var: case Tok::RegexLit:
+            return true;
+        case Tok::RParen: return !typed();
+        case Tok::RBracket: {
+            if (typed()) return false;
+            // `[+] %h`, `[max] %h`, `[[&f]] %h`: a reduction, which takes a term;
+            // a subscript and an array hold something else than an operator
+            int depth = 0;
+            bool oper = true, any = false;
+            for (size_t i = e + 1; i-- > 0; ) {
+                if (out[i].kind == Tok::RBracket) { depth++; continue; }
+                if (out[i].kind == Tok::LBracket) {
+                    if (--depth > 0) continue;
+                    const bool subscript = tight(i) && prevIsClearTerm(std::vector<Token>(out.begin() + (i > 8 ? i - 8 : 0), out.begin() + i));
+                    return subscript || !oper || !any;
+                }
+                any = true;
+                if (out[i].kind == Tok::Var ? out[i].text != "%" && out[i].text != "&" && !(depth > 1 && out[i].text[0] == '&')
+                    : out[i].kind == Tok::Ident ? declaredTerm(out[i].text)
+                    : out[i].kind != Tok::Op && out[i].kind != Tok::Comma) oper = false;
+            }
+            return true;
+        }
+        case Tok::RBrace: {   // (a block's ends a statement, a subscript's a term)
+            if (!spaced) return true;
+            int depth = 0;
+            for (size_t i = e + 1; i-- > 0; ) {
+                if (out[i].kind == Tok::RBrace) depth++;
+                else if (out[i].kind == Tok::LBrace && --depth == 0)
+                    return tight(i) && (out[i - 1].kind == Tok::Var || out[i - 1].kind == Tok::RBracket || out[i - 1].kind == Tok::RBrace);
+            }
+            return false;
+        }
+        case Tok::Op: {
+            if (pv.text == "\xE2\x88\x9E" || angleKeyToken(out, e)) return true;   // ∞, `%h<<k>>`
+            // the closer of a word list or a subscript: `<7>`, `%h<a>`, `%h<<a>>`, `%h«a»`
+            const char* open = pv.text == ">" ? "<" : pv.text == ">>" ? "<<" : pv.text == "\xC2\xBB" ? "\xC2\xAB" : nullptr;
+            if (open && tight(e))
+                for (size_t i = e; i-- > 0; ) {
+                    if (op(i, open)) return true;
+                    if (out[i].kind != Tok::Ident && out[i].kind != Tok::IntLit && out[i].kind != Tok::NumLit) return false;
+                }
+            // the `*` of `.map(*%e)`, an argument (in a signature `*%e` is a slurpy)
+            if (pv.text != "*" || e == 0) return false;
+            size_t i = e - 1;
+            if (out[i].kind == Tok::Comma)
+                for (int depth = 0; i > 0; i--) {
+                    if (op(i, "->") || op(i, "<->")) return false;   // `.map(-> $a, *%o { })`
+                    if (out[i].kind == Tok::RParen) depth++;
+                    else if (out[i].kind == Tok::LParen && --depth < 0) break;
+                }
+            return out[i].kind == Tok::LParen && tight(i) && i >= 2 && out[i - 1].kind == Tok::Ident && op(i - 2, ".");
+        }
+        case Tok::Ident: {
+            if (pv.text.empty()) return false;
+            if (e >= 1 && out[e - 1].kind == Tok::Op && !pv.spaceBefore) {
+                const bool priv = out[e - 1].text == "!";
+                if (!priv && methodDot.count(out[e - 1].text)) return true;   // a method's name
+                if (priv && e >= 2 && tight(e - 1) &&
+                    (out[e - 2].kind == Tok::Var || (out[e - 2].kind == Tok::Ident && out[e - 2].text == "self")))
+                    return true;                                  // `self!priv`
+            }
+            const bool declared = e >= 1 && out[e - 1].kind == Tok::Ident &&
+                (out[e - 1].text == "my" || out[e - 1].text == "our" || out[e - 1].text == "has" || out[e - 1].text == "state");
+            if (termWords.count(pv.text) || pv.text == "i" || pv.text == "\xF0\x9D\x91\x92") return !(declared && spaced);   // 𝑒
+            if (!(spaced && (declared || ascii::isupper((unsigned char)pv.text[0]))) && declaredTerm(pv.text)) return true;
+            if (kTermAfterIdent.count(pv.text) || declarator.count(pv.text) || isWordInfixName(pv.text) ||
+                infixWordsInSrc_.count(pv.text) || pv.text == "o" || pv.text == "ff" || pv.text == "fff" ||
+                pv.text == "do" || pv.text == "try" || pv.text == "return-rw" || pv.text == "take-rw") return false;
+            return !spaced;   // `f%g`: no argument list without a space
+        }
+        default: return false;
+    }
+}
+
 static bool angleTermContext(const std::vector<Token>& out) {
     if (out.empty()) return true;
     const Token& pv = out.back();
@@ -4784,7 +4921,6 @@ static bool angleTermContext(const std::vector<Token>& out) {
             // quote (Crypt::Random's range checks read exactly this way).
             if (out.size() >= 2) {
                 const Token& pp = out[out.size() - 2];
-                static const std::set<std::string> methodDot = {".", ".^", ".?", ".&", ".=", "!", ".*", ".+"};
                 if (pp.kind == Tok::Op && methodDot.count(pp.text) && !pv.spaceBefore) return false;
             }
             if (kTermAfterIdent.count(pv.text) > 0) return true;
@@ -5317,6 +5453,9 @@ void Lexer::tokenizeImpl(std::vector<Token>& out) {
             bool capHash = c == '%' && !inAngle && regexContext(out) && peek(1) == '<' &&
                            (isIdentStart(peek(2)) || unicodeLetterAt(2));
             if (!anonHash && !hashContext && !capHash && (c == '%' || c == '&') &&
+                !inAngle && infixAfterTerm(out, spaced)) {
+                t = lexOperator(true);
+            } else if (!anonHash && !hashContext && !capHash && (c == '%' || c == '&') &&
                 !(isIdentStart(peek(1)) || unicodeLetterAt(1) || peek(1) == '*' || peek(1) == '.' ||
                   peek(1) == '!' ||
                   // `%^a` is a placeholder hash; `1%^^1` is modulo then `^^`

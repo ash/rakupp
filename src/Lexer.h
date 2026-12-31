@@ -232,6 +232,7 @@ private:
     bool isTermName(const std::string& n) const;
     bool trySetOp(Token& out);     // (|) (&) (elem) ... ASCII set operators
     bool regexContext(const std::vector<Token>& out); // is a bare / a regex here?
+    bool infixAfterTerm(const std::vector<Token>& out, bool spaced); // is a `%` or `&` before a name the operator? (`4%π`)
     bool tryRuleDecl(std::vector<Token>& out, bool spaced); // token/rule/regex NAME { ... }
     void processHeredocs(std::vector<Token>& out);          // fill q:to/MARKER/ bodies at line end
     // pending heredocs: (marker, token index in out, interpolating?)

@@ -1,0 +1,42 @@
+# src/Lexer.cpp infixAfterTerm.
+# The class: `%` or `&` in front of a name is the infix operator where a term has just ended, tight or not, and the sigil where a term may start: after an operator, a listop or a type.
+# Issue #410: `4%π` was "Variable '%π' is not declared" and `True&True` "Undefined routine 'True'".
+=== reported
+say 4%π; say True&True; say 4 %π; say True &True; say 5%3; my %π = a => 1; say 5%π; say %π;
+=== literals
+say 7.5%e, ' ', 7e0%e, ' ', 0x1F%π, ' ', 1/3%π, ' ', "7"%π, ' ', '7'%π, ' ', <7>%π, ' ', <7 8>[0]%π, ' ', ∞&π, ' ', 9i&e;
+=== variables
+my $a = 9; my $b = 4; my \y = 4; my @a = 7, 8; say $a%y, $a %y, $a%$b, $a&$b, @a%y, @a[0]%y, @a[0] %y; $_ = 9; say $_%y; say $a++%y, --$a%y;
+=== subscripts
+my \y = 4; my %h = k => 9; my $h = {k => {j => 9}}; say %h<k>%y, %h<k> %y, %h{'k'}%y, %h{'k'} %y, %h<<k>>%y, %h«k»%y; say $h<k><j>%y, $h{'k'}{'j'} %y, $h<<k>><<j>>%y; say %h<<k>> / 3;
+=== names
+my \x = 7; my \y = 4; constant k = 5; say x%y, x %y, x&y, y%k, k %y, x%3; say π%e, ' ', e&π, ' ', time%π < 4, now %π < 4;
+=== calls
+sub f { 9 }; sub g { 4 }; my \y = 4; say f()%g(), f() %y, f%g, f&g; say (f)%y, (f) &y; say 9.Int%y, 9.Int %y, [1, 2].elems&y; sub t($x) { $x }; say 5.&t%y;
+=== attributes-and-private-methods
+class A { has $.x = 9; method !z { 9 }; method z { 9 }; method m { my \y = 4; ($!x%y, $.x%y, self!z%y, self.z%y, self.z&y) } }; say A.new.m;
+=== whatever
+my \y = 4; say (1..9).map(*%y); say (1..9).map(*.Int%y); say (1..9).grep(*%y == 0); sub f(*%h) { %h.elems }; sub g($a, *%y) { %y.elems }; say f(:a, :b), g(1, :a);
+=== neighbours
+my \y = 4; my \t = True; say 9%%y, 8 %%y, t&&t, 5&& t, 3&y|5, 1..9%y; my $x = 9; $x%=y; say $x; $x &&= 3; say $x; say 1+9%y, 9%y*2, 9%-y;
+=== in-strings-and-regexes
+my \y = 4; my $x = 9; say "{4%π} {$x%y} $x%y a%y b&y"; say '%y'; 'x7' ~~ /x { say 4%π } (\d)/; say $0%y; say $/.chars%y;
+=== still-a-listop-s-argument
+my %h = a => 1; my &c = { 5 }; sub f(%x) { %x.elems }; sub g(&x) { x() }; say %h; print %h, "\n"; say f %h; say g &c; say (%h, %h).elems, [%h].elems; say so %h; say +%h, ?%h; say 1 if %h; say 'x' x %h; say 5 max %h;
+=== still-a-typed-variable
+my Int %h; %h<a> = 1; my Int() %g; my Array[Int] %i; my Bool %seen; sub f(Str() %x, Int:D() $y) { %x.elems }; sub g(Array[Int] %x, Int &c?) { %x.elems }; subset S of Int; my S %s; enum E <p q>; my E %e; %e<a> = p; class K { has Str %.a; has Int &.c }; say %h, %g, %i.elems, %seen.elems, %s.elems, %e, g(%i), K.new.a.elems;
+=== still-a-statement
+my %h = a => 1; my @a = 1, 2; for @a { %h{$_} = 1 }
+%h<z> = 3; say %h.elems; if 1 { }
+%h<y> = 1; sub f { %h }
+&f.name.say; say f().elems;
+=== still-a-reduction-s-operand
+my %h = a => 3, b => 4; my &f = { $^a * 10 + $^b }; say [+] %h.values; say [+]%h.values; say [-] %h<b a>; say [\+] %h<a b>; say [max] %h.values; say [~] %h<a b>; say [%] %h<b a>; say [&&] %h<a b>; say [R-] %h<a b>; say [[&f]] %h<a b>; say ([+] %h.values) %4, (1, [+] %h.values);
+=== an-array-and-a-subscript-are-terms
+my \y = 4; my @a = 9, 8; my @i = 0, 1; constant k = 0; say @a[0] %y, @a[*-1] %y, [9][0] %y, [y]%y, [9, 8] %y, [@a] %y; say @a[@i] %y; say @a[k] %y; say @a.sort[k] %y;
+=== still-a-term-behind-a-backslash-or-a-bar
+my $a = (\my %h)<a>; say %h.elems; sub f(|c) { c.elems }; my %g = a => 1; say f(|keys %g); say f(1, |keys %g); constant W = <my constant if else>; my $n = 'a'; say 1 if %g{$n}; say W.elems;
+=== still-a-slurpy-in-a-pointy-argument
+say (1, 2).map(-> $a, *%o { %o.elems + $a }); say (2, 1).sort(-> $a, $b, *%o { $a <=> $b }); my @f = (1, 2).map(-> $n { my &g = -> $a, *%o { $a + $n + %o.elems }; g(1, :x) }); say @f;
+=== declared-types-and-postfixes
+class point { has $.x }; my point %h; %h<a> = point.new; say %h.elems; sub f(point %x) { %x.elems }; say f(%h); my Array[Int]() %i; say %i.elems; sub postfix:<!!!>($x) { $x * 3 }; my \y = 4; say 3!!!%y; say 3!!! %y;

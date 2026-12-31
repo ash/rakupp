@@ -275,6 +275,16 @@ here.*
   calls another, and with `$/.make(…)`. What a lookahead or an interpolated
   `$rx` makes no longer reaches the match, and `$<k>=$rx` and `$<k>=<$rx>` keep
   the captures and the `.made` of `$rx`.
+- **`%` and `&` tight before a name are operators after a term** (issue #410).
+  They were read as the sigil of a variable:
+
+      say 4%π;                         # 0.8584073464102069, was: %π is not declared
+      say True&True;                   # all(True, True), was: Undefined routine 'True'
+      my %π = a => 1; say 5%π;         # 1.8584073464102069, was 5
+
+  So are `$a%y`, `f()%g()`, `@a[0] %y`, `$_.Int%π` and `.map(*%e)`. A listop's
+  argument (`say %h`, `f &g`) and a typed declaration (`Str() %h`) are as they
+  were. `%h<<k>> / 3` divides; it was a regex without an end.
 - **`+$k`, `-$k`, `^$k` and `+^$k` of a stored WhateverCode** die, as in Rakudo:
   `my $k = * - 1; say ^$k` was `^0`. `^` and `+^` of a routine die too.
 - **`.squish(:with)` of a Supply** compares each value with the one just before
