@@ -1,0 +1,127 @@
+=== placed
+| 3(1 ti 2)
+| (3 lo 7)
+| (3 de 3)
+| 5(1 eq2 2)
+| (6 eq2 4)
+[exit 0]
+=== placed-among-the-looser-ones
+| (3 tz 7)
+| (1 lm 3)
+| (3 tq 3)
+| (5 loor 6)
+[exit 0]
+=== placed-by-another
+| (1 aa (2 bb 3))
+| ((1 aa 2) cc 3)
+| (1 cc ((2 bb 3) aa 4))
+| (1 bb (2 dd 3))
+[exit 0]
+=== associativity
+| (1 rt (2 rt 3))
+| ((1 lt2 2) lt2 3)
+| <1 2 3>
+| False
+| True
+| (1 nn 2)
+| X::Syntax::NonAssociative
+[exit 0]
+=== prefix-and-postfix
+| neg(3)
+| tig(2)3
+| pl(np(3))
+| np(3)4
+[exit 0]
+=== the-declaration-in-scope
+| 2(3 ov 4)
+| (23 OV 4)
+| 2(3 ov 4)
+| (1 fo (2 fo 3))
+| (1 fo (2 fo 3))
+[exit 0]
+=== over-a-built-in
+| 7
+| 5
+| True
+| 5
+[exit 0]
+=== a-multi
+| 14
+| a-bc
+| 14
+[exit 0]
+=== in-other-code
+| ｢1｣
+|  0 => ｢1｣
+| 4
+| 4
+| 4
+| 4
+| 4
+| (3 3.5 4)
+[exit 0]
+=== under-a-metaoperator
+| (2 3)
+| (1 rt (2 rt 3))
+| 4
+| (2 3)
+| 7
+[exit 0]
+=== a-multi-in-the-file
+| 2(3 ma 4)
+| (23 mb 4)
+| 2(3 mc 4)
+| (1 md (2 md-i 3))
+| 2(3 ma 4)
+| 2(3 in 4)
+[exit 0]
+=== a-multi-of-a-word-built-in
+| 5
+| 6
+| True
+| abbb
+| V2
+| (6 L 4)
+| 1(3 L 4)
+| 12
+[exit 0]
+=== a-block-s-own
+| ((1 SA 2) SA 3)
+| 1(2 SA 3)
+| (1 sa (2 sa 3))
+| (12 sa 3)
+| (1 sb 2)
+| ((1 sb2 2) sb2 3)
+| <1 2 3>
+| ((1 sc 2) sc 3)
+[exit 0]
+=== in-a-string
+| (1 rt (2 rt 3))
+| <1 2 3>
+| False
+| [True&2]
+| a(1 rt (2 rt 3))
+| a(1 rt (2 rt 3))c
+| a(1 rt (2 rt 3))c
+[exit 0]
+=== in-a-grammar
+| 4
+| 7
+| False
+| 4
+| 77
+| [1.5 2 2.5]
+[exit 0]
+=== in-a-grammar-of-its-own
+| 4
+| 3|4
+| 9
+| 4
+| 4
+[exit 0]
+=== the-other-kinds-in-a-grammar
+| 1⊕2
+| 5
+| 3
+| 25
+[exit 0]

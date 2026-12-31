@@ -49,7 +49,7 @@ struct KeptCode {
     bool self = false, lax = false;
     const void* selfClass = nullptr;                          // …that has the private methods it calls
     std::vector<std::pair<std::string, signed char>> names;   // whether each of its words is a sub there (1), a name (2)
-    std::vector<std::pair<std::string, signed char>> ops;     // …each user operator whose spelling is in the text
+    std::vector<std::pair<std::string, std::string>> ops;     // …how each user operator spelled in the text parses there (opParseKey)
     int opCount = 0;
     size_t marks = 0;                                         // …and the terms spelled with such characters
     std::vector<std::string> outer;                           // variables it does not declare itself

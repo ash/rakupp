@@ -2755,27 +2755,7 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
     if (const std::string* pre = rakuppPreparsedFor(src)) deserializeAst(*pre, *prog);
     else {
         Lexer lexer(src);
-        // the caller's operator spellings, so `EVAL '"a" (C) "b"'` lexes `(C)` whole
-        for (Env* e = tctx().cur.get(); e; e = e->parent.get())
-            for (auto& kv : e->vars) {
-                const std::string& n = kv.first;
-                size_t lt = n.find(":<");
-                if (n.size() > 1 && n[0] == '&' && lt != std::string::npos && n.back() == '>') {
-                    std::string kind = n.substr(1, lt - 1);
-                    std::string opn = n.substr(lt + 2, n.size() - lt - 3);
-                    if (kind == "infix" || kind == "prefix" || kind == "postfix") {
-                        lexer.noteUserOp(opn, false);
-                        if (kind == "postfix") lexer.userPostfixOps_.insert(opn);
-                    }
-                    else if ((kind == "circumfix" || kind == "postcircumfix") && opn.find(' ') != std::string::npos) {
-                        lexer.noteUserOp(opn.substr(0, opn.find(' ')), false);
-                        lexer.noteUserOp(opn.substr(opn.find(' ') + 1), false);
-                    }
-                }
-                // …and its sigilless TERMS that are no plain word (`my \term:<ℵ₀>`)
-                else if (!n.empty() && !std::strchr("$@%&", n[0]) && (unsigned char)n.back() >= 0x80)
-                    lexer.noteUserOp(n, true);
-            }
+        noteScopeOps(*this, lexer);   // the caller's operator spellings (OperatorProps.cpp)
         try {
             lexer.tolerant_ = true;
             auto etoks = lexer.tokenize();
@@ -2787,28 +2767,7 @@ Value Interpreter::evalString(const std::string& srcIn, bool mainlinePH, bool* i
             parser.libPaths_ = libPaths_;  // …and resolves it (and any operator scan) on the interpreter's own search path
             parser.strictSep_ = true; // EVAL snippets get "two terms in a row" strictness
             parser.evalSelfInScope_ = tctx().cur && tctx().cur->findSelf();   // the code runs inside a method
-            // seed user-defined operators (sub infix:<…>) so EVAL'd custom operators parse
-            // — and the plain routines in scope, which parse as LISTOPS (so a `?? f !!`
-            // in the snippet is the same gobbled `!!` it would be in the file)
-            for (Env* e = tctx().cur.get(); e; e = e->parent.get())
-                for (auto& kv : e->vars) {
-                    const std::string& n = kv.first; // e.g. "&infix:<fromplus>"
-                    if (n.size() > 1 && n[0] == '&' && n.find(':') == std::string::npos &&
-                        (nameLetterAt(n, 1) || n[1] == '_') &&
-                        kv.second.t == VT::Code && kv.second.code() && !kv.second.code()->ci().builtin)
-                        parser.declareKnownSub(n.substr(1));
-                    size_t lt = n.find(":<");
-                    if (n.size() > 1 && n[0] == '&' && lt != std::string::npos && n.back() == '>') {
-                        std::string kind = n.substr(1, lt - 1);
-                        if (kind == "infix" || kind == "prefix" || kind == "postfix" ||
-                            kind == "circumfix" || kind == "postcircumfix") {
-                            parser.declareUserOp(kind, n.substr(lt + 2, n.size() - lt - 3));
-                            if (kind == "infix" && kv.second.t == VT::Code && kv.second.code() &&
-                                kv.second.code()->ci().assocNon)
-                                parser.declareUserOp("infix-non", n.substr(lt + 2, n.size() - lt - 3));
-                        }
-                    }
-                }
+            seedScopeOps(*this, parser);   // the operators and routines in scope (OperatorProps.cpp)
             *prog = parser.parseProgram();
             refuseGobbledBlocks(parser.gobbleSites_, *prog);   // `CATCH { when X::Y {} }`
             // `EVAL 'return 1; self!typo()'` in a method: a private method the class

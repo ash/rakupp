@@ -166,6 +166,11 @@ public:
         }
     }
 
+    // …with the precedence and associativity its declaration gave it: `prec` as
+    // `.prec` answers it (`t@=` is tighter than `+`), `assoc` the word an `is
+    // assoc` said or "", `own` for a `sub` that gave a built-in spelling traits.
+    void seedUserOp(const std::string& kind, const std::string& name, const std::string& prec, const std::string& assoc, bool own);
+
     // The parse is done and the tokens are no longer read: a Parser kept
     // alive for the run (Runtime's) held them all — a 150k-line program sat at
     // 1,108 MB resident while it ran, and at 873 MB once they were let go.
@@ -558,6 +563,28 @@ private:
         opUndo_.push_back({t, n, it != m.end(), 0, it != m.end() ? it->second : ""});
         m[n] = close;
     }
+    // The associativity tables by tag, and one operator's place in one of them:
+    // journalled like the rest, so a block's own `infix:<x> is assoc<non>` says
+    // nothing about the `x` of the next.
+    std::set<std::string>* assocTable(char t) {
+        return t == 'r' ? &userInfixRight_ : t == 'n' ? &userInfixNon_ : t == 'h' ? &userInfixChain_
+             : t == 'l' ? &userInfixList_ : t == 't' ? &userInfixTraited_ : nullptr;
+    }
+    void regAssoc(char t, const std::string& n, bool on) {
+        std::set<std::string>& s = *assocTable(t);
+        const bool was = s.count(n) > 0;
+        if (was == on) return;
+        opUndo_.push_back({t, n, was, 0, ""});
+        if (on) s.insert(n); else s.erase(n);
+    }
+    // `infix:<x>` declared here: at the default precedence, whatever an outer
+    // `x` has, until its traits say more. A multi candidate adds to the operator
+    // there is, and leaves it where the others placed it.
+    void declareInfix(const std::string& n, bool multi, int bp) {
+        if (multi && userInfix_.count(n)) return;
+        regInfix(n, bp);
+        for (char t : {'r', 'n', 'h', 'l', 't'}) regAssoc(t, n, false);
+    }
     void opRollback(size_t mark) {
         while (opUndo_.size() > mark) {
             OpUndo& u = opUndo_.back();
@@ -566,7 +593,9 @@ private:
                 case 'p': if (!u.existed) userPrefix_.erase(u.name); break;
                 case 'b': if (u.existed) userPrefixBp_[u.name] = u.oldBp; else userPrefixBp_.erase(u.name); break;
                 case 'P': if (!u.existed) userPostfix_.erase(u.name); break;
-                case 'r': if (!u.existed) userInfixRight_.erase(u.name); break;
+                case 'r': case 'n': case 'h': case 'l': case 't':
+                    if (u.existed) assocTable(u.table)->insert(u.name); else assocTable(u.table)->erase(u.name);
+                    break;
                 case 'c': if (u.existed) userCircumfix_[u.name] = u.oldClose; else userCircumfix_.erase(u.name); break;
                 case 'C': if (u.existed) userPostcircumfix_[u.name] = u.oldClose; else userPostcircumfix_.erase(u.name); break;
             }

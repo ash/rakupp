@@ -3316,6 +3316,7 @@ public:
     struct CodeFacts snippetFacts(const std::string& src, bool rule = false);
     bool keptFits(const struct KeptCode& k);
     struct KeptCode* keptFor(const std::string& src, bool eval);
+    std::string ruleOpsKey(const std::string& src);
     void keepCode(const std::string& src, bool eval, const std::shared_ptr<Program>& prog, std::vector<std::string> outer);
     Value runKept(struct KeptCode& k);
     std::shared_ptr<Program> keptRuleCode(const std::string& src, struct CodeFacts& facts);

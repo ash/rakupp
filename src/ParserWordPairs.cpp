@@ -88,6 +88,11 @@ size_t colonPairEnd(const std::string& s, size_t i) {
 // operators, keywords and declarators as the enclosing parse does.
 void Parser::inheritSyntax(Parser& p) const {
     p.userInfix_ = userInfix_;
+    p.userInfixRight_ = userInfixRight_;   // …and how each groups: `"{ 1 rt 2 rt 3 }"`
+    p.userInfixNon_ = userInfixNon_;
+    p.userInfixChain_ = userInfixChain_;
+    p.userInfixList_ = userInfixList_;
+    p.userInfixTraited_ = userInfixTraited_;
     p.userPrefix_ = userPrefix_;
     p.userPrefixBp_ = userPrefixBp_;
     p.postfixLooserThanPrefix_ = postfixLooserThanPrefix_;

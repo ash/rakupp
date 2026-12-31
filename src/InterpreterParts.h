@@ -226,6 +226,12 @@ inline bool extremeTie(const std::string& op, const Value& a, const Value& b) {
 }
 void reduceArrayElems(const std::string& op, const Value& arr, ValueList& items);   // ONE Array operand's elements (InterpreterOperators.cpp)
 std::vector<std::string> opPropsFromTraits(Interpreter& I, const std::string& name, const std::vector<std::string>& traits);   // an operator's `.prec`, as its traits set it (OperatorProps.cpp)
+class Lexer;
+class Parser;
+void noteScopeOps(Interpreter& I, Lexer& lexer);
+std::string opParseKey(const Value* v);   // how a declared operator parses, for a kept EVAL
+bool opParsesAs(const Value* v, const std::string& key);
+void seedScopeOps(Interpreter& I, Parser& parser, bool routines = true);   // what an EVAL's parser is told of the operators around it
 std::vector<std::string> opPropsOfHash(const Value& h);   // …as `is prec(%p)` sets it
 std::optional<Value> codePrecMethod(Interpreter& I, const Value& inv, const std::string& m, const ValueList& args);   // …and `.prec`, `.precedence`, `.associative`, `.thunky`, `.iffy`
 const std::vector<std::string>* builtinExAttrOrder(const std::string& t);   // Rakudo's attribute order for a built-in exception (InterpreterOperators.cpp)

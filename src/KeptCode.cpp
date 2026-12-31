@@ -14,6 +14,7 @@
 // class, a phaser, a `use` — is always parsed (codeFacts).
 #include "KeptCode.h"
 #include "BuiltinsShared.h"
+#include "InterpreterParts.h"
 #include "Unicode.h"
 #include <cstring>
 
@@ -91,10 +92,6 @@ signed char nameIn(Env* e, const std::string& amp, bool terms) {
     if (terms && e->find(amp.substr(1))) r |= 2;
     return r;
 }
-signed char opIn(Env* e, const std::string& key) {
-    Value* v = e->find(key);
-    return !v ? 0 : v->t == VT::Code && v->code() && v->code()->ci().assocNon ? 2 : 1;
-}
 // is the operator bound as `&infix:<plus>` spelled anywhere in the text? (a
 // circumfix, with a space between its halves, when either half is)
 bool opSpelled(const std::string& text, const std::string& key) {
@@ -149,6 +146,22 @@ CodeFacts Interpreter::snippetFacts(const std::string& src, bool rule) {
     return codeFacts(src, nullptr);
 }
 
+// Does each user operator spelled in the text parse here as it did where the
+// tree was made? (false too when there are more of them than are listed)
+static bool opsFit(Env* e, const KeptCode& k) {
+    for (auto& o : k.ops) if (!opParsesAs(e->find(o.first), o.second)) return false;
+    const int ops = userOpCount();
+    if (ops < 0) return false;
+    for (int i = k.opCount; i < ops; i++)
+        if (opSpelled(k.text, userOpName(i)) && e->find(userOpName(i))) return false;
+    return true;
+}
+static void noteOps(Env* e, KeptCode& k) {
+    k.opCount = userOpCount();
+    for (int i = 0; i < k.opCount; i++)
+        if (const std::string& op = userOpName(i); opSpelled(k.text, op)) k.ops.emplace_back(op, opParseKey(e->find(op)));
+}
+
 // Would parsing this text here give the tree that was kept?
 bool Interpreter::keptFits(const KeptCode& k) {
     Env* e = tctx().cur.get();
@@ -157,11 +170,7 @@ bool Interpreter::keptFits(const KeptCode& k) {
     if (k.facts.priv && classOfSelf(e) != k.selfClass) return false;
     const bool eval = k.kind == KeptCode::Eval;
     for (auto& n : k.names) if (nameIn(e, n.first, eval) != n.second) return false;
-    for (auto& o : k.ops) if (opIn(e, o.first) != o.second) return false;
-    const int ops = userOpCount();
-    if (ops < 0) return false;   // (more of them than are listed)
-    for (int i = k.opCount; i < ops; i++)
-        if (opSpelled(k.text, userOpName(i)) && opIn(e, userOpName(i))) return false;
+    if (!opsFit(e, k)) return false;
     if (k.facts.marks && markTerms(e, k.text) != k.marks) return false;
     if (eval) {
         if (noStrictHere() != k.lax) return false;
@@ -198,9 +207,7 @@ void Interpreter::keepCode(const std::string& src, bool eval, const std::shared_
         k.self = e->findSelf() != nullptr; k.lax = eval && noStrictHere();
         if (k.facts.priv) k.selfClass = classOfSelf(e);
         for (auto& w : words) { std::string amp = "&" + w; const signed char is = nameIn(e, amp, eval); k.names.emplace_back(std::move(amp), is); }
-        k.opCount = userOpCount();
-        for (int i = 0; i < k.opCount; i++)
-            if (const std::string& op = userOpName(i); opSpelled(src, op)) k.ops.emplace_back(op, opIn(e, op));
+        noteOps(e, k);
         if (k.facts.marks) k.marks = markTerms(e, src);
         k.outer = std::move(outer);
     }
@@ -251,22 +258,34 @@ Value Interpreter::runKept(KeptCode& k) {
     return last;
 }
 
-// The tree of a grammar's code. Nothing of the scope goes into that parse, and
-// a text that cannot be kept is parsed once per `.parse`, by the caller.
+// The tree of a grammar's code. Of the scope only the operators go into that
+// parse, and a text that cannot be kept is parsed once per `.parse`, by the
+// caller, for each way they parse (ruleOpsKey).
+std::string Interpreter::ruleOpsKey(const std::string& src) {
+    std::string key;
+    Env* e = tctx().cur.get();
+    if (userOpCount() < 0) return "?";
+    for (int i = 0, n = e ? userOpCount() : 0; i < n; i++)
+        if (const std::string& op = userOpName(i); opSpelled(src, op))
+            if (Value* v = e->find(op)) key += op + opParseKey(v) + '\n';
+    return key;
+}
 std::shared_ptr<Program> Interpreter::keptRuleCode(const std::string& src, CodeFacts& facts) {
     KeptCode* way = keptWay(src, KeptCode::Rule);
     for (int i = 0; i < 2; i++)
-        if (isText(way[i], src, KeptCode::Rule) && way[i].langRev == langRev_) { facts = way[i].facts; return way[i].prog; }
+        if (isText(way[i], src, KeptCode::Rule) && way[i].langRev == langRev_ && tctx().cur && opsFit(tctx().cur.get(), way[i])) { facts = way[i].facts; return way[i].prog; }
     facts = codeFacts(src, nullptr);
     return nullptr;
 }
 void Interpreter::keepRuleCode(const std::string& src, const CodeFacts& facts, const std::shared_ptr<Program>& prog) {
     KeptCode* way = keptWay(src, KeptCode::Rule);
-    if (isText(way[0], src, KeptCode::Rule) && way[0].langRev == langRev_) return;
+    if (!tctx().cur || userOpCount() < 0) return;
+    if (isText(way[0], src, KeptCode::Rule) && way[0].langRev == langRev_ && opsFit(tctx().cur.get(), way[0])) return;
     if (way[0].kind != KeptCode::None) way[1] = std::move(way[0]);
     KeptCode k;
     k.kind = KeptCode::Rule; k.text = src; k.facts = facts; k.langRev = langRev_;
     if (facts.keep) k.prog = prog;
+    noteOps(tctx().cur.get(), k);
     way[0] = std::move(k);
 }
 

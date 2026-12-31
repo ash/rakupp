@@ -3048,20 +3048,28 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     auto parseCode = [this, codeCache](const std::string& code) -> RuleCode {
         RuleCode rc;
         if ((rc.prog = keptRuleCode(code, rc.facts))) return rc;
-        auto it = codeCache->find(code);
+        // (it sees the program's operators: `{ make 1 + 2 avg 4 }`)
+        const std::string ops = ruleOpsKey(code), key = ops.empty() ? code : code + '\0' + ops;
+        auto it = codeCache->find(key);
         if (it != codeCache->end()) return it->second;
         auto prog = std::make_shared<Program>();
         // FeatureNotBuilt must escape: under --slim=-eval the Lexer IS the
         // stub, and caching nullptr here would turn every code block into a
         // silent permanent no-op (measured). Ordinary parse trouble stays
         // lenient, as before.
-        try { Lexer lx(code); Parser ps(lx.tokenize()); *prog = ps.parseProgram(); }
+        try {
+            Lexer lx(code);
+            if (!ops.empty()) noteScopeOps(*this, lx);
+            Parser ps(lx.tokenize());
+            if (!ops.empty()) seedScopeOps(*this, ps, /*routines=*/false);
+            *prog = ps.parseProgram();
+        }
         catch (FeatureNotBuilt&) { throw; }
-        catch (...) { (*codeCache)[code] = rc; return rc; }
+        catch (...) { (*codeCache)[key] = rc; return rc; }
         { std::unique_lock<std::mutex> kl(sharedMut_, std::defer_lock); if (parallelMode_) kl.lock(); keptPrograms_.push_back(prog); }
         keepRuleCode(code, rc.facts, prog);
         rc.prog = prog;
-        (*codeCache)[code] = rc;
+        (*codeCache)[key] = rc;
         return rc;
     };
     // Every Match this parse hands out — the finished tree, the `$/` a code
@@ -3190,13 +3198,13 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
     auto runCode = [this, runStmts, &input, &gm, cursorAt, homes, argTab, parseCode, states, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
                                              const NamedMap& named, const ParamMap& params,
                                              const std::vector<std::pair<long, long>>* caps = nullptr,
-                                             const RxCursorCaps* cc = nullptr) -> Value {
-        const RuleCode rc = parseCode(code);
-        if (!rc.prog) return Value::any();
+                                             const RxCursorCaps* cc = nullptr, bool* parses = nullptr) -> Value {
         // the rule running this code was written somewhere else (a role's
         // file): its names resolve there for the block's duration
         RuleHomeSwap homeSwap;
         if (homes->any) homeSwap.enter(homes->eff, gm.currentHome(), homes->matchScope, tctx());
+        const RuleCode rc = parseCode(code);   // (there too: the operators it is written with are that file's)
+        if (!rc.prog) { if (parses) *parses = false; return Value::any(); }
         // build $/ over [from..to] with the named sub-captures attached
         Value m;
         if (cc && cc->children) {
@@ -3299,23 +3307,26 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         if (Value* s2 = matchVarSlot()) *s2 = savedSlash;
         return last;
     };
-    gm.hooks.assertPass = [runCode, parseCode](const std::string& code, long from, long to, const NamedMap& nm, const ParamMap& pm) -> bool {
-        if (!parseCode(code).prog) return true; // unparseable assertion → lenient pass
-        return runCode(code, from, to, nm, pm).truthy();
+    gm.hooks.assertPass = [runCode](const std::string& code, long from, long to, const NamedMap& nm, const ParamMap& pm) -> bool {
+        bool parses = true;   // unparseable assertion → lenient pass
+        const Value v = runCode(code, from, to, nm, pm, nullptr, nullptr, &parses);
+        return !parses || v.truthy();
     };
-    gm.hooks.assertPassCaps = [runCode, parseCode](const std::string& code, long from, long to, const NamedMap& nm,
+    gm.hooks.assertPassCaps = [runCode](const std::string& code, long from, long to, const NamedMap& nm,
                                                    const std::vector<std::pair<long, long>>& caps,
                                                    const ParamMap& pm) -> bool {
-        if (!parseCode(code).prog) return true; // unparseable assertion → lenient pass
-        return runCode(code, from, to, nm, pm, &caps).truthy();
+        bool parses = true;   // unparseable assertion → lenient pass
+        const Value v = runCode(code, from, to, nm, pm, &caps, nullptr, &parses);
+        return !parses || v.truthy();
     };
     // …and with the cursor's capture records, so the assertion's `$<al>` is the
     // whole capture — `$<al><s>` included — as a block's is (issue #139).
-    gm.hooks.assertPassCursor = [runCode, parseCode](const std::string& code, long from, long to, const NamedMap& nm,
+    gm.hooks.assertPassCursor = [runCode](const std::string& code, long from, long to, const NamedMap& nm,
                                                      const std::vector<std::pair<long, long>>& caps,
                                                      const RxCursorCaps& cc, const ParamMap& pm) -> bool {
-        if (!parseCode(code).prog) return true; // unparseable assertion → lenient pass
-        return runCode(code, from, to, nm, pm, &caps, &cc).truthy();
+        bool parses = true;   // unparseable assertion → lenient pass
+        const Value v = runCode(code, from, to, nm, pm, &caps, &cc, &parses);
+        return !parses || v.truthy();
     };
     gm.hooks.run = [runCode, pendingMakeCode](const std::string& code, long from, long to, const NamedMap& nm, const ParamMap& pm) {
         // a `make` block is deferred to build() (it may reference children's .made);

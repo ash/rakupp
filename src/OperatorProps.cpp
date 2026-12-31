@@ -6,6 +6,8 @@
 // properties here, once, as Rakudo does at compile time (opPropsFromTraits);
 // the routine answers from them (codePrecMethod).
 #include "BuiltinsParts.h"
+#include "Lexer.h"
+#include "Parser.h"
 
 namespace rakupp {
 
@@ -226,6 +228,112 @@ std::vector<std::string> opPropsFromTraits(Interpreter& I, const std::string& na
     std::vector<std::string> flat;
     for (auto& kv : p) { flat.push_back(kv.first); flat.push_back(kv.second); }
     return flat;
+}
+
+// What a declared operator's own traits said, flat, or its first traited
+// candidate's; null when no trait placed it.
+static const std::vector<std::string>* traitedProps(const Value& v) {
+    const auto& cold = v.code()->cold();
+    if (!cold.opProps.empty()) return &cold.opProps;
+    for (auto& c : cold.candidates)
+        if (c.t == VT::Code && c.code() && !c.code()->cold().opProps.empty()) return &c.code()->cold().opProps;
+    return nullptr;
+}
+static const std::string& flatProp(const std::vector<std::string>& flat, const char* key) {
+    static const std::string none;
+    for (size_t i = 0; i + 1 < flat.size(); i += 2) if (flat[i] == key) return flat[i + 1];
+    return none;
+}
+
+// How the operator bound to `v` parses, in a word: "" when nothing is bound,
+// else the routine's own name and what its traits said. A kept EVAL
+// (KeptCode.cpp) is parsed anew where the answer is another one, and asks
+// that at every run, without a string of its own.
+template <class F> static void opParseParts(const Value* v, F&& part) {
+    if (!v) return;
+    if (v->t != VT::Code || !v->code()) { part("a value"); return; }
+    part(v->code()->ci().name);
+    if (auto* t = traitedProps(*v)) {
+        part(v->code()->cold().opProps.empty() ? " multi " : " sub ");
+        part(flatProp(*t, "prec")); part(" "); part(flatProp(*t, "assoc"));
+    }
+}
+std::string opParseKey(const Value* v) {
+    std::string k;
+    opParseParts(v, [&](std::string_view s) { k += s; });
+    return k;
+}
+bool opParsesAs(const Value* v, const std::string& key) {
+    size_t at = 0;
+    bool same = true;
+    opParseParts(v, [&](std::string_view s) { same = same && key.compare(at, s.size(), s) == 0; at += s.size(); });
+    return same && at == key.size();
+}
+
+// The spellings of the operators in scope, for the lexer of an EVAL's text or a
+// grammar's code: `EVAL '"a" (C) "b"'` lexes `(C)` whole.
+void noteScopeOps(Interpreter& I, Lexer& lexer) {
+    for (Env* e = I.tctx().cur.get(); e; e = e->parent.get())
+        for (auto& kv : e->vars) {
+            const std::string& n = kv.first;
+            const size_t lt = n.find(":<");
+            if (n.size() > 1 && n[0] == '&' && lt != std::string::npos && n.back() == '>') {
+                const std::string kind = n.substr(1, lt - 1), opn = n.substr(lt + 2, n.size() - lt - 3);
+                if (kind == "infix" || kind == "prefix" || kind == "postfix") {
+                    lexer.noteUserOp(opn, false);
+                    if (kind == "postfix") lexer.userPostfixOps_.insert(opn);
+                    if (kind == "infix") lexer.noteWordInfix(opn);   // (`»avg«`)
+                }
+                else if ((kind == "circumfix" || kind == "postcircumfix") && opn.find(' ') != std::string::npos) {
+                    lexer.noteUserOp(opn.substr(0, opn.find(' ')), false);
+                    lexer.noteUserOp(opn.substr(opn.find(' ') + 1), false);
+                }
+            }
+            // …and the sigilless TERMS that are no plain word (`my \term:<ℵ₀>`)
+            else if (!n.empty() && !std::strchr("$@%&", n[0]) && (unsigned char)n.back() >= 0x80)
+                lexer.noteUserOp(n, true);
+        }
+}
+
+// The operators and the plain routines in scope, for the parser of an EVAL: the
+// innermost of each name, with what its traits said. By name alone they came at
+// the default precedence, so `EVAL '1 + 2 avg 4'` was `(1 + 2) avg 4` whatever
+// `is tighter` the program gave `avg`. (A routine name parses as a LISTOP, so a
+// `?? f !!` in the text is the same gobbled `!!` it would be in the file. A
+// grammar's code takes the operators alone.)
+void seedScopeOps(Interpreter& I, Parser& parser, bool routines) {
+    struct Op { std::string kind, sym; const Value* v; };
+    std::vector<Op> ops;
+    std::set<std::string> seen;
+    for (Env* e = I.tctx().cur.get(); e; e = e->parent.get())
+        for (auto& kv : e->vars) {
+            const std::string& n = kv.first;   // e.g. "&infix:<fromplus>"
+            if (n.size() < 2 || n[0] != '&') continue;
+            const size_t colon = n.find(':');
+            if (colon == std::string::npos) {
+                if (routines && (nameLetterAt(n, 1) || n[1] == '_') && kv.second.t == VT::Code && kv.second.code() && !kv.second.code()->ci().builtin)
+                    parser.declareKnownSub(n.substr(1));
+                continue;
+            }
+            if (colon + 2 >= n.size() || n[colon + 1] != '<' || n.back() != '>') continue;
+            Op op{n.substr(1, colon - 1), n.substr(colon + 2, n.size() - colon - 3), &kv.second};
+            if (op.kind != "infix" && op.kind != "prefix" && op.kind != "postfix" && op.kind != "circumfix" && op.kind != "postcircumfix") continue;
+            if (seen.insert(n).second) ops.push_back(std::move(op));
+        }
+    // (the prefixes first: a postfix may be looser than they are)
+    std::stable_sort(ops.begin(), ops.end(), [](const Op& a, const Op& b) { return (a.kind == "prefix") > (b.kind == "prefix"); });
+    for (auto& op : ops) {
+        const Value& v = *op.v;
+        // (`my &infix:<lx> = &max`: a variable declares an operator with no traits)
+        std::string cat, sym;
+        const bool declared = v.t == VT::Code && v.code() && splitOpName(v.code()->ci().name, cat, sym) && cat == op.kind && sym == op.sym;
+        if (!declared) { parser.declareUserOp(op.kind, op.sym); continue; }
+        static const std::string none;
+        if (auto* t = traitedProps(v))
+            parser.seedUserOp(op.kind, op.sym, flatProp(*t, "prec"), flatProp(*t, "assoc"), !v.code()->cold().opProps.empty());
+        else if (const Props* b = builtinProps(cat, sym)) parser.seedUserOp(op.kind, op.sym, b->at("prec"), none, false);
+        else parser.declareUserOp(op.kind, op.sym);
+    }
 }
 
 // `is prec(%p)`: the properties are the Hash's pairs, and only those

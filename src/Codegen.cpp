@@ -3289,11 +3289,9 @@ struct Codegen {
                     std::string R = matcher(b->rhs.get()); if (!tp) return inOrder("rtSmartmatch(RT, " + cesc(b->op) + ", \1, \2)", {L, R}); topics.pop_back();
                     return "[&](Value " + t + ") { return rtSmartmatch(RT, " + cesc(b->op) + ", " + t + ", " + R + "); }(" + L + ")";
                 }
-                // The short-circuit infixes pick a SIDE, so each side composes on
-                // its own: `* > 2 && *.abs > 10` is two closures and the `&&`
-                // hands back the second. Emitted as plain terms the method-call
-                // half ran against the Whatever itself, and the `&&` answered
-                // something that was not callable at all.
+                // The short-circuit infixes pick a SIDE, so each side composes on its own: `* > 2 && *.abs > 10`
+                // is two closures and the `&&` hands back the second. Emitted as plain terms the method-call half
+                // ran against the Whatever itself, and the `&&` answered something not callable at all.
                 if (b->op == "&&" || b->op == "and" || b->op == "||" || b->op == "or" || b->op == "//") {
                     std::string L = exArg(b->lhs.get()), R = exArg(b->rhs.get());
                     // a regex on the left holds by matching the topic (exValTruth)
@@ -3395,6 +3393,7 @@ struct Codegen {
                 if (!c->callee && (c->name.rfind("infix:<", 0) == 0 || c->name.rfind("postfix:<", 0) == 0))
                     for (auto& a : c->args)
                         if (hasStarLit(a.get())) unsupported("a Whatever-curry over " + c->name);
+                if (!c->callee && multiNames.count(c->name) && builtinWordInfix(c->name)) unsupported("a multi over the built-in " + c->name);   // (which takes what it has no candidate for)
                 if (!c->callee) refuseRwCall(rwSubNames_, c->name, c->args);
                 if (const char* why = nullptr; !c->callee && rwSubs.count(c->name))
                     if (const auto places = heldArgs(c, rwSubs.at(c->name), held_, why); !places.empty()) { if (why) unsupported(why); return holding(places, true, [&] { return ex(c); }); }
@@ -3817,12 +3816,13 @@ struct Codegen {
     // (or class-body) `my` is a C++ global that scope does not hold, so the
     // binary died "Variable '$x' is not declared" where the interpreter
     // matched. Refused into the bundling fallback instead, where the variable
-    // is the interpreter's own. Textual and conservative: a `$x` the rule
-    // declares itself, or one quoted as literal text, also refuses, which
-    // costs only the native compile.
-    // The same holds for the program's own SUBS, which compile to C++
-    // functions: `<?{ check() }>` and `<&check>` died "Undefined routine".
+    // is the interpreter's own. Textual and conservative: a `$x` the rule declares
+    // itself, or quoted as literal text, also refuses: only the native compile is lost.
+    // The same holds for the program's SUBS, C++ functions here: `<?{ check() }>` died
+    // "Undefined routine". And for its operators: `{ make 1 + 2 avg 4 }` parsed without them.
     void requireRuleSeesNoNativeVar(const std::string& pat, const std::string& what) {
+        const std::string op = opInCode(pat, userSubs, multiNames);
+        if (!op.empty()) unsupported(what + " that may use the program's operator " + op);
         auto start = [](char c) { return ascii::isalpha((unsigned char)c) || c == '_' || (unsigned char)c >= 0x80; };
         auto part  = [](char c) { return ascii::isalnum((unsigned char)c) || c == '_' || (unsigned char)c >= 0x80; };
         auto isSub = [&](const std::string& n) { return userSubs.count(n) || multiNames.count(n); };

@@ -74,6 +74,7 @@ public:
     // file, imported, or the caller's under EVAL. Tight behind a term, one ends
     // the term, so a `/` after `9!` divides instead of opening a regex.
     std::set<std::string> userPostfixOps_;
+    void noteWordInfix(const std::string& name) { userWordInfix_.insert(name); }   // …one declared around an EVAL
     bool postfixRun(const std::string& t) const;
     // Where a quote keyword is shadowed by a SUB of the same name — `sub tr`,
     // `sub q`, `sub s`. A declared routine beats the quote construct, as it does

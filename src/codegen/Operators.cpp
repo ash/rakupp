@@ -190,6 +190,34 @@ bool calmExpr(const Expr* e, const std::function<bool(const std::string&)>& decl
     }
 }
 
+std::string opInCode(const std::string& pat, const std::map<std::string, int>& subs, const std::set<std::string>& multis) {
+    if (pat.find('{') == std::string::npos) return "";
+    auto part = [&](size_t i) { return i < pat.size() && (std::isalnum((unsigned char)pat[i]) || pat[i] == '_' || pat[i] == '-'); };
+    auto used = [&](const std::string& name) -> std::string {
+        const size_t lt = name.find(":<");
+        if (lt == std::string::npos || name.back() != '>') return "";
+        const std::string kind = name.substr(0, lt);
+        if (kind != "infix" && kind != "prefix" && kind != "postfix" && kind != "circumfix" && kind != "postcircumfix") return "";
+        std::string op = name.substr(lt + 2, name.size() - lt - 3);
+        if (const size_t sp = op.find(' '); sp != std::string::npos) op.resize(sp);   // (a circumfix by its opener)
+        if (op.empty()) return "";
+        const bool word = std::isalpha((unsigned char)op[0]) != 0;
+        for (size_t at = pat.find(op); at != std::string::npos; at = pat.find(op, at + 1))
+            if (!word || !((at > 0 && part(at - 1)) || part(at + op.size()))) return op;
+        return "";
+    };
+    for (auto& s : subs) if (std::string op = used(s.first); !op.empty()) return op;
+    for (auto& m : multis) if (std::string op = used(m); !op.empty()) return op;
+    return "";
+}
+
+bool builtinWordInfix(const std::string& name) {
+    static const std::set<std::string> kWords = {
+        "x", "xx", "eq", "ne", "lt", "gt", "le", "ge", "cmp", "leg", "coll", "unicmp", "eqv", "min", "max", "minmax",
+        "div", "mod", "gcd", "lcm", "before", "after", "but", "does", "o", "and", "or", "xor", "andthen", "orelse", "notandthen"};
+    return name.size() > 8 && name.compare(0, 7, "infix:<") == 0 && kWords.count(name.substr(7, name.size() - 8)) > 0;
+}
+
 bool keyMayHoldList(const Expr* k, const std::set<std::string>& bound) {
     if (!k) return false;
     if (k->kind == NK::Ternary) {

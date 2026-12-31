@@ -68,6 +68,10 @@ bool calmExpr(const Expr* e, const std::function<bool(const std::string&)>& decl
 std::string inOrder(const std::string& call, const std::vector<std::string>& args, bool byValue = false);
 // …and `fn` with `n` arguments; `boxed` is their ValueList
 std::string inOrder(const std::string& fn, size_t n, const std::function<std::string(size_t)>& arg, const std::string& boxed);
+// The spelling of a program's own operator (`infix:<avg>` among the names of its
+// subs) that the code blocks of a pattern may use, or ""
+std::string opInCode(const std::string& pat, const std::map<std::string, int>& subs, const std::set<std::string>& multis);
+bool builtinWordInfix(const std::string& name);   // `infix:<gcd>`, `infix:<eq>`: the built-in ones spelled as words
 // A subscript's key that is a slice when it holds a list: a name that holds one
 // as itself (`$_`, a sigilless name, a `$` in `bound`), a ternary with such an arm
 bool keyMayHoldList(const Expr* k, const std::set<std::string>& bound);   // (codegen/Operators.cpp)

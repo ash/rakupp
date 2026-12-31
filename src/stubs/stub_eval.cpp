@@ -1,7 +1,7 @@
 // SLIM-PLAN P3: the stub half of the `eval` seam — linked in place of
 // librakupp_parse.a when --slim cuts the feature. The parser's entire
-// out-of-line surface is four functions and a flag (measured: linking rt without parse
-// leaves exactly these undefined), so a cut binary carries these four throws
+// out-of-line surface is five functions and a flag (measured: linking rt without parse
+// leaves exactly these undefined), so a cut binary carries these five throws
 // instead of the Lexer and Parser, and EVAL / require / a runtime-compiled
 // regex is the moment the program learns the feature is out.
 //
@@ -28,6 +28,9 @@ void Lexer::noteUserOp(const std::string&, bool) {
     featureMissing("eval", "EVAL/require/runtime-compiled regexes (the lexer)");
 }
 Parser::Parser(std::vector<Token>) {
+    featureMissing("eval", "EVAL/require/runtime-compiled regexes (the parser)");
+}
+void Parser::seedUserOp(const std::string&, const std::string&, const std::string&, const std::string&, bool) {
     featureMissing("eval", "EVAL/require/runtime-compiled regexes (the parser)");
 }
 Program Parser::parseProgram() {

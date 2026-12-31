@@ -243,6 +243,21 @@ here.*
       say @w;                          # [0 7 8 7 8 5], was [(7 8) 1 2 3 4 5]
 - **`xx` repeats the value, not the scalar it came from:** with `my $x = [1, 2]`,
   `($x xx 2).flat` has four elements. It had two.
+- **An operator keeps its precedence and associativity in an `EVAL`**, in a
+  grammar's code, in a regex's and in a string's:
+
+      sub infix:<avg>($a, $b) is tighter(&infix:<+>) { ($a + $b) / 2 }
+      say 1 + 2 avg 4;                 # 4
+      say EVAL '1 + 2 avg 4';          # 4, was 3.5
+      grammar G { token TOP { \d { make 1 + 2 avg 4 } } }
+      say G.parse('7').made;           # 4, was 3
+
+  A second `multi` without the trait took the operator's precedence away
+  (`2 * 3 mm 4` was 10, and is 14), and a program's own `multi infix:<gcd>` made
+  `1 + 12 gcd 8` 1 in place of 5. `is assoc<non>` in one block no longer makes
+  an error of the same operator in the next.
+  A program compiled with `--exe` gave the wrong answer in a grammar's code too,
+  and died where a program's `multi infix:<gcd>` left two Ints to the built-in.
 - **`+$k`, `-$k`, `^$k` and `+^$k` of a stored WhateverCode** die, as in Rakudo:
   `my $k = * - 1; say ^$k` was `^0`. `^` and `+^` of a routine die too.
 - **`.squish(:with)` of a Supply** compares each value with the one just before

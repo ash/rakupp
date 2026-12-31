@@ -763,17 +763,53 @@ int Parser::infixBpOf(const std::string& op) const {
 static std::string traitRefOp(std::string ref);
 void Parser::applyInfixTrait(const std::string& op, const std::string& trait, const std::string& arg, bool multi) {
     if (trait == "assoc") {
-        if (arg == "right") regSet('r', userInfixRight_, op);
-        else userInfixRight_.erase(op);
-        if (arg == "non") userInfixNon_.insert(op);
-        if (arg == "chain") userInfixChain_.insert(op);
-        if (arg == "list") userInfixList_.insert(op);
+        regAssoc('r', op, arg == "right");
+        regAssoc('n', op, arg == "non");
+        regAssoc('h', op, arg == "chain");
+        regAssoc('l', op, arg == "list");
     } else {
         const int refBp = infixBpOf(traitRefOp(arg));
         regInfix(op, trait == "equiv" ? refBp : trait == "tighter" ? refBp + 5 : refBp - 5);
     }
     Token t; t.text = op; t.kind = Tok::Op;
-    if (!multi && classifyInfix(t).valid) userInfixTraited_.insert(op);
+    if (!multi && classifyInfix(t).valid) regAssoc('t', op, true);
+}
+
+// An operator declared around an EVAL, by the precedence string its traits made
+// (OperatorProps.cpp): a letter a level, then `@` for each `is tighter` and `:`
+// for each `is looser`, which are the +5 and -5 applyInfixTrait gives them.
+// The tables end as the declaration's own file has them, so the text parses in
+// an EVAL as it does there.
+void Parser::seedUserOp(const std::string& kind, const std::string& name, const std::string& prec, const std::string& assoc, bool own) {
+    declareUserOp(kind, name);
+    if (prec.empty()) return;
+    static const std::map<char, int> kLevel = {
+        {'w', BP_POW}, {'u', BP_MUL}, {'t', BP_ADD}, {'s', BP_REPLICATE}, {'r', BP_CONCAT}, {'j', BP_TERNARY},
+        {'i', BP_ASSIGN}, {'g', BP_COMMA}, {'f', BP_ZIP}, {'d', BP_AND}, {'c', BP_OR}};
+    static const std::map<char, const char*> kNamed = {{'q', "&"}, {'p', "|"}, {'n', "cmp"}, {'m', "=="}, {'l', "&&"}, {'k', "||"}};
+    int bp = 0;
+    if (auto it = kLevel.find(prec[0]); it != kLevel.end()) bp = it->second;
+    else if (auto nm = kNamed.find(prec[0]); nm != kNamed.end()) {   // (the built-in's own, whatever the program made of `==`)
+        Token t; t.text = nm->second; t.kind = std::isalpha((unsigned char)t.text[0]) ? Tok::Ident : Tok::Op;
+        bp = classifyInfix(t).lbp;
+    }
+    char last = 0;
+    for (char c : prec) if (c == '@' || c == ':') { if (last) bp += last == '@' ? 5 : -5; last = c; }
+    if (kind == "infix") {
+        if (!bp) return;   // (placed by a prefix or a postfix: as the declaration reads it, the default)
+        userInfix_[name] = bp + (last == '@' ? 5 : last == ':' ? -5 : 0);
+        if (assoc == "right") userInfixRight_.insert(name);
+        if (assoc == "non") userInfixNon_.insert(name);
+        if (assoc == "chain") userInfixChain_.insert(name);
+        if (assoc == "list") userInfixList_.insert(name);
+        Token t; t.text = name; t.kind = Tok::Op;
+        if (own && classifyInfix(t).valid) userInfixTraited_.insert(name);
+    }
+    // (applyPrefixTrait's rule: how far the operand reaches)
+    else if (kind == "prefix" && bp) setPrefixBp(name, bp + (last == ':' || (!last && (prec[0] == 'w' || prec[0] == 'i')) ? 0 : 1));
+    // a postfix looser than the prefixes takes their whole result
+    else if (kind == "postfix" && (bp || (prec[0] == 'v' && last == ':')))
+        for (auto& p : userPrefix_) postfixLooserThanPrefix_[p].insert(name);
 }
 
 // The operator a precedence trait names, out of any of its spellings.
@@ -12996,7 +13032,12 @@ StmtPtr Parser::parseSub(bool isMulti, bool isProto, bool asMethod) {
             else regMap('C', userPostcircumfix_, w[0], w[1]);
         } else if (!opname.empty()) {
             s->name = cat + ":<" + opname + ">";
-            if (cat == "infix") { regInfix(opname, BP_ADD); declInfix = opname; } // default precedence; traits may adjust
+            if (cat == "infix") {   // (one named as a WORD built-in, `gcd`, is placed where that is)
+                Token w; w.text = opname; w.kind = Tok::Ident;
+                const InfixInfo word = classifyInfix(w);
+                declareInfix(opname, s->isMulti, word.valid ? word.lbp : BP_ADD);
+                declInfix = opname;
+            }
             else if (cat == "prefix") { regSet('p', userPrefix_, opname); declPrefix = opname; if (!s->isMulti) setPrefixBp(opname, 0); }
             else if (cat == "postfix") { regSet('P', userPostfix_, opname); declPostfix = opname; }
         }

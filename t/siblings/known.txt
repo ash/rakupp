@@ -504,7 +504,6 @@ whatever-key-value/dims-exists
 whatever-key-value/match-adverb
 grammar-parsed-again/param-role
 module-scanned-again/block-scope
-module-scanned-again/eval-again
 chained-import/inner-use
 chained-import/re-export-package
 buf-param-grown/assigned-is-shared
