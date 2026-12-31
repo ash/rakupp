@@ -1227,6 +1227,27 @@ for <exe-module-native-bodies exe-module-buf-and-bind-issues-160-161-200> -> $na
     try { for $mods.dir { .unlink }; $mods.rmdir; for $dir.dir { .unlink }; $dir.rmdir; }
 }
 
+# …and where EVAL is about, in the program or in the module, the modules' sources
+# go into the binary too. The C++ that registers them did not compile, and the
+# program was bundled: the right answer, with nothing native in it.
+{
+    my $dir = $*TMPDIR.add("rakupp-suite-evalmod-$*PID");
+    $dir.mkdir;
+    $dir.add('EvalMod.rakumod').spurt: "unit module EvalMod;\nsub plus1(\$x) is export \{ \$x + 1 \}\nsub ev(\$s) is export \{ EVAL \$s \}\n";
+    my %progs = program => "use EvalMod; use MONKEY-SEE-NO-EVAL;\nsay EVAL 'plus1(4)';\n",
+                module  => "use EvalMod;\nsay ev('2 + 3');\n";
+    for %progs.sort -> (:key($where), :value($text)) {
+        my $prog = $dir.add("$where.raku");
+        $prog.spurt: $text;
+        my $bin = $dir.add("{$where}-bin").Str;
+        my $c = run($*EXECUTABLE, '-I', $dir.Str, '--exe', $prog.Str, '-o', $bin, :out, :err);
+        my $said = $c.out.slurp(:close) ~ $c.err.slurp(:close);
+        ok($said.contains('Compiled (native)'), "--exe compiles a program natively with EVAL in the $where") or diag($said);
+        is(run($bin, :out, :err).out.slurp(:close), "5\n", "…and its answer is right (EVAL in the $where)");
+    }
+    try { for $dir.dir { .unlink }; $dir.rmdir; }
+}
+
 # ---- atomic operations in native code (--exe) ----------------------------
 # `$n⚛++` and `cas` are special forms on a container; native codegen used to
 # emit them as calls of routines that do not exist. The program checks itself

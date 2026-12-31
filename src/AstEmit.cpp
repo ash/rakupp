@@ -59,6 +59,10 @@ void emitModuleTable(const std::vector<BundledModule>& mods, std::ostream& decls
     if (mods.empty()) return;
     decls << "\n// Modules compiled into this binary: their parsed ASTs travel as bytes,\n"
              "// so the program needs neither their sources nor a precomp cache to run.\n";
+    // Declared here: a native program includes Interpreter.h, which does not have
+    // it (Parser.h does). std::size_t exactly, as the bundle's stub spells it (#80).
+    if (withSources)
+        decls << "namespace rakupp { void rakuppRegisterModuleSource(const std::string&, const char*, std::size_t); }\n";
     for (size_t i = 0; i < mods.size(); i++) {
         emitBytes(decls, "kMod" + std::to_string(i), mods[i].blob);
         calls << "  rakupp::rakuppRegisterModule(" << S(mods[i].name)

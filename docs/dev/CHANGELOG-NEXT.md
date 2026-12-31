@@ -95,6 +95,10 @@ here.*
   | 300,000 Nums, `{ $^a <=> $^b }` | 254 | 8.8 | 751 |
 - **`sin`, `cos`, `exp`, `log` and their like, called as subs,** and `pi`, `e`,
   `tau` and `i` no longer keep a loop out of a kernel.
+- **`--exe` of a program with a module and an `EVAL`**, in either, is native code
+  again. The C++ it wrote did not compile, so the program was bundled with the
+  interpreter: right answers, and nothing of the main program compiled.
+
 ### Fixed: silent wrong answers
 
 - **Two composites were called prime**, 318665857834031151167461 and
