@@ -52,6 +52,13 @@
 # marked installed (--no-test to skip). Dependencies install first, so a
 # dist's tests see its deps.
 
+# The engine this runs on: the name in messages, in the first line of what bin/
+# gets, and of the link beside it. Raku++ and RK (the compiler `rk`) carry this
+# same file; what an engine has built in is asked for by name (rakupp-sha1-hex,
+# rakupp-repo-lock), and the RAKUPP_… variables mean the same in both.
+my $ENGINE = $*RAKU.compiler.name eq 'rk' ?? 'rk' !! 'rakupp';
+my $OWNER  = $ENGINE eq 'rk' ?? 'rk or rakupp' !! 'rakupp';   # they share the list of what they installed
+
 my constant $INDEX-URL = 'https://360.zef.pm/index.json';
 my constant $REA-INDEX-URL = 'https://raw.githubusercontent.com/raku/REA/main/META.json';
 my constant $CACHE-TTL = 24 * 3600;
@@ -398,10 +405,10 @@ sub ensure-writable(Str $to, Bool :$site) {
     my $p = $to.IO;
     try $p.mkdir unless $p.d;
     return if $p.d && $p.w;
-    note "rakupp: cannot write to the store at $to";
+    note "{$ENGINE}: cannot write to the store at $to";
     note $site
-        ?? "  the site store is shared by every user of this rakupp, and writing it\n"
-         ~ "  takes the account that owns it:  sudo rakupp install --to=site Foo"
+        ?? "  the site store is shared by every user of this {$ENGINE}, and writing it\n"
+         ~ "  takes the account that owns it:  sudo {$ENGINE} install --to=site Foo"
         !! "  give a store you can write:  --to=PATH";
     exit 1;
 }
@@ -446,7 +453,7 @@ sub trace-start() {
             $f.rename($old.Str);
         }
         $TRACE-PATH = $f.Str;
-        $f.spurt("\n==== rakupp install trace | {DateTime.now.Str} ====\n", :append);
+        $f.spurt("\n==== {$ENGINE} install trace | {DateTime.now.Str} ====\n", :append);
         # the engine's own stamp — WHICH BUILD is the first question of every
         # report, and it is not knowable from inside the language, so ask the
         # binary the way a person would
@@ -506,7 +513,7 @@ my $VERBOSE = False;
 # decides whether a freshly installed command runs at all.
 sub rakupp-on-path(--> Bool) {
     my $sep = $*KERNEL.name.starts-with('win') ?? ';' !! ':';
-    ?((%*ENV<PATH> // '').split($sep).first({ $_ ne '' && .IO.add('rakupp').e }))
+    ?((%*ENV<PATH> // '').split($sep).first({ $_ ne '' && .IO.add($ENGINE).e }))
 }
 
 # A machine where `rakupp` is not on PATH (a build/ binary run by its path)
@@ -524,10 +531,10 @@ sub ensure-rakupp-name(Str $prefix) {
     $RAKUPP-NAME-DONE = True;
     return if $*KERNEL.name.starts-with('win');   # shebangs are a POSIX story
     if rakupp-on-path() {
-        trace("env: `rakupp` resolves on PATH — wrapper shebangs will run");
+        trace("env: `{$ENGINE}` resolves on PATH — wrapper shebangs will run");
         return;
     }
-    my $link = $prefix.IO.add('bin').add('rakupp');
+    my $link = $prefix.IO.add('bin').add($ENGINE);
     if $link.e {
         trace("env: {$link} already exists — leaving it");
         return;
@@ -538,11 +545,11 @@ sub ensure-rakupp-name(Str $prefix) {
     # file stays runnable under Rakudo either way
     my $p = try run 'ln', '-s', $target, $link.Str, :out, :err;
     if $p && $p.exitcode == 0 && $link.e {
-        progress("linked: {$link} -> $target (no `rakupp` was on PATH, and the bin wrappers' shebang needs one)");
+        progress("linked: {$link} -> $target (no `{$ENGINE}` was on PATH, and the bin wrappers' shebang needs one)");
         trace("env: linked {$link} -> $target");
     }
     else {
-        trace("env: no `rakupp` on PATH and linking {$link} failed — wrappers run as `/path/to/rakupp <wrapper>`");
+        trace("env: no `{$ENGINE}` on PATH and linking {$link} failed — wrappers run as `/path/to/{$ENGINE} <wrapper>`");
     }
 }
 
@@ -848,6 +855,19 @@ sub no-deps-env(--> Bool) {
     (%*ENV<RAKUPP_INSTALL_NO_DEPS> // '') ne '' | '0' ?? True !! False
 }
 
+# Does rakupp already ship this dist? The shadows (rakulib/NativeHelpers/*) are
+# compiled into the binary this installer runs in (cmake/EmbedTools.cmake), so
+# the answer no longer depends on a rakulib/ beside it — an installed rakupp
+# has none, and used to fetch the MoarVM-only original and fail its suite.
+# Keep in step with Interpreter::isShadowedModule. `Arduino`,
+# `Arduino::LEDMatrix` and `Arduino::WiFi` are the engine's simulated board
+# (ARDUINO-PLAN.md), and `MicroBit` its simulated micro:bit (MICROBIT-PLAN.md);
+# the ecosystem dists of those names are stubs that tell every other Raku the
+# program needs Raku++.
+# RK ships none of them.
+# (Above its first use: Rakudo refuses a constant that comes after it.)
+my %SHADOWED = $ENGINE eq 'rk' ?? () !! <NativeHelpers::Blob NativeHelpers::CStruct NativeHelpers::Pointer Arduino Arduino::LEDMatrix Arduino::WiFi MicroBit>.map({ $_ => True });
+
 # What --no-deps left out and nothing has: identity -> the plan's dists that
 # declare it. A package manager is trusted to bring the dependencies, and may
 # do it after this run, so this is said and never fatal. "Has" means a store
@@ -864,7 +884,7 @@ sub missing-deps(@plan, Str $prefix, Bool :$no-test --> Hash) {
             next if $id.starts-with('any(');   # an alternation: not ours to judge
             my %want = parse-identity($id);
             next if %want<from> ne '' | 'Raku' | 'Perl6';   # a system library, a tool, another language
-            next if builtin-module(%want<name>) || SHADOWED{%want<name>}
+            next if builtin-module(%want<name>) || %SHADOWED{%want<name>}
                  || engine-answers(%want<name>, %want<ver>);
             %want<auth> = '';
             next if candidates(@have, %want);
@@ -1158,7 +1178,7 @@ sub archive-url-arg(Str $url) {
     return %( urls => [$url], sub => '' ) if $url ~~ / [ '.tar.gz' | '.tgz' ] $ /;
     die "$url: not a distribution URL\n"
       ~ "  understood: a .tar.gz archive, or a github.com repo/tree page\n"
-      ~ "  (a name resolves through the ecosystem index: rakupp install Prompt::Hidden)";
+      ~ "  (a name resolves through the ecosystem index: {$ENGINE} install Prompt::Hidden)";
 }
 
 # Fetch a URL, unpack it, and hand back the same entry shape a directory on
@@ -1779,6 +1799,9 @@ sub child-env(Str $prefix --> Hash) {
     %env
 }
 
+# What `use` finds in RK itself, whatever a store holds: the originals are written in nqp.
+my %OWN = $ENGINE eq 'rk' ?? <JSON::Fast AttrX::Lazy>.map({ $_ => True }) !! ();
+
 sub run-dist-tests(%e, $root, Str $prefix) {
     my @tests = $root.IO.add('t').d
         ?? $root.IO.add('t').dir.grep({ .extension eq 't' | 'rakutest' }).sort
@@ -1850,22 +1873,12 @@ sub run-suite($root, Str $prefix, @tests, %env) {
     Nil
 }
 
-# Does rakupp already ship this dist? The shadows (rakulib/NativeHelpers/*) are
-# compiled into the binary this installer runs in (cmake/EmbedTools.cmake), so
-# the answer no longer depends on a rakulib/ beside it — an installed rakupp
-# has none, and used to fetch the MoarVM-only original and fail its suite.
-# Keep in step with Interpreter::isShadowedModule. `Arduino`,
-# `Arduino::LEDMatrix` and `Arduino::WiFi` are the engine's simulated board
-# (ARDUINO-PLAN.md), and `MicroBit` its simulated micro:bit (MICROBIT-PLAN.md);
-# the ecosystem dists of those names are stubs that tell every other Raku the
-# program needs Raku++.
-constant SHADOWED = set <NativeHelpers::Blob NativeHelpers::CStruct NativeHelpers::Pointer Arduino Arduino::LEDMatrix Arduino::WiFi MicroBit>;
 sub shadowed-by-rakulib(%e --> Bool) {
     # The DIST's own name is the question: NativeHelpers::Blob also provides
     # `MoarVM::Guts::REPRs`, which reads MoarVM's object headers and exists for
     # no other purpose — shadowing that would be a lie, and nothing that runs
     # here can want it.
-    ?SHADOWED{%e<name> // ''}
+    ?%SHADOWED{%e<name> // ''}
 }
 
 sub install-one(%e, Str $prefix, Bool :$no-test, Bool :$force, Bool :$test-only,
@@ -1942,11 +1955,15 @@ sub install-one(%e, Str $prefix, Bool :$no-test, Bool :$force, Bool :$test-only,
     # (no META6.json, no build protocol: a Build.rakumod among loose modules
     # is one of the modules)
     if !%e<loose> && !run-build-hook(%e, $root, $prefix) {
-        die "%e<name>: its build hook fails under rakupp — not installing";
+        die "%e<name>: its build hook fails under {$ENGINE} — not installing";
     }
 
-    if !$no-test && !run-dist-tests(%e, $root, $prefix) {
-        die "%e<name>: its own test suite fails under rakupp — not installing (--no-test to override)";
+    if !$no-test && !$test-only && %OWN{%e<name> // ''} {
+        progress("%e<name>: $ENGINE has its own; this one is stored for the other engines, and its suite is not run");
+        trace("tests: skipped, $ENGINE has its own %e<name>");
+    }
+    elsif !$no-test && !run-dist-tests(%e, $root, $prefix) {
+        die "%e<name>: its own test suite fails under {$ENGINE} — not installing (--no-test to override)";
     }
 
     # `rakupp test`: measurement, not installation — the suite verdict IS the
@@ -2070,7 +2087,7 @@ sub unreferenced-blobs(IO::Path $p, %dists, %referenced) {
             # The `rakupp` name is store infrastructure (ensure-rakupp-name
             # wrote it for the wrappers' shebang), owned by no dist and never
             # stale; `raku` is the same link from before the shebang said rakupp.
-            next if $sub eq 'bin' && $b.basename eq 'rakupp' | 'raku';
+            next if $sub eq 'bin' && $b.basename eq 'rakupp' | 'rk' | 'raku';
             if $sub eq 'bin' && $b.basename !~~ / ^ <[0..9 a..f A..F]> ** 40 $ / {
                 next if %dists.values.first({ (.<files> // {}){"bin/" ~ $b.basename}:exists });
             }
@@ -2175,7 +2192,7 @@ sub store-check(Str $prefix) {
     }
 
     my $foreign = %dists.keys.grep({ !%owned{$_} }).elems;
-    say "  $foreign distribution{$foreign == 1 ?? '' !! 's'} not installed by rakupp: "
+    say "  $foreign distribution{$foreign == 1 ?? '' !! 's'} not installed by {$ENGINE}: "
         ~ "blobs checked for presence, not content" if $foreign;
 
     my @unref = unreferenced-blobs($p, %dists, %referenced);
@@ -2208,7 +2225,7 @@ sub store-gc(Str $prefix, Bool :$dry) {
     }
     if $unreadable {
         note "store gc: $unreadable unreadable dist file{$unreadable == 1 ?? '' !! 's'} — "
-           ~ "refusing to sweep against an incomplete picture (`rakupp install --check` names them)";
+           ~ "refusing to sweep against an incomplete picture (`{$ENGINE} install --check` names them)";
         return 1;
     }
     if $p.add('short').d {
@@ -2269,10 +2286,10 @@ sub remove-one(Str $prefix, Str $dist-id, %meta, %dists,
     # says out loud. Plain uninstall (pure removal) keeps the hard refusal.
     if !$force && !is-owned($prefix, $dist-id) {
         if $for-reinstall {
-            note "warning: $identity was not installed by `rakupp install` — reinstalling anyway; it becomes rakupp-owned";
+            note "warning: $identity was not installed by `{$ENGINE} install` — reinstalling anyway; it becomes rakupp-owned";
         }
         else {
-            note "$identity was not installed by `rakupp install` — refusing (--force to override)";
+            note "$identity was not installed by `{$ENGINE} install` — refusing (--force to override)";
             trace("uninstall refused: $identity is not rakupp-owned");
             return False;
         }
@@ -2485,7 +2502,7 @@ sub list-installed(Str $prefix) {
         say "{%m<name>}:ver<{%m<version> // '?'}>:auth<{%m<auth> // ''}>  ({@mods.join(', ')})";
         # the identity line is the product; the rest is what -q drops
         next if $QUIET;
-        say "    installed by: {%owned{$f.basename} ?? 'rakupp' !! 'zef'}";
+        say "    installed by: {%owned{$f.basename} ?? $OWNER !! 'zef'}";
         my @rows;
         for @mods -> $mod {
             my $sha = provided-blob(%m, $mod);
@@ -2560,7 +2577,7 @@ sub info-from-index(Str $want-str, %want, Bool $first --> Bool) {
     $INFO-INDEX //= do {
         my $i = try load-index(False);
         unless $i.defined {
-            note "rakupp info: the ecosystem index could not be read: {$!.Str.lines[0] // 'unknown error'}";
+            note "{$ENGINE} info: the ecosystem index could not be read: {$!.Str.lines[0] // 'unknown error'}";
             trace("info: index unreadable: {$! // ''}");
         }
         $i // []
@@ -2621,10 +2638,10 @@ sub show-dist-info(Str $id, %m, %dists, Bool $ours, IO::Path $p, Str :$want-str,
         source-url     => $source,
         tags           => (%m<tags> // ()).list ?? (%m<tags> // ()).list.join(', ') !! Nil,
         |($indexed
-          ?? (installed => "no — `rakupp install $want-str` fetches it",
+          ?? (installed => "no — `{$ENGINE} install $want-str` fetches it",
               index    => "the newest of {$releases} release{$releases == 1 ?? '' !! 's'} in the ecosystem index",
               archive  => archive-url(%m))
-          !! ('installed by' => $ours ?? 'rakupp' !! 'zef',
+          !! ('installed by' => $ours ?? $OWNER !! 'zef',
               record         => $p.add('dist').add($id).absolute)),
     ).grep({ .value.defined && ~.value ne '' });
 
@@ -2705,7 +2722,7 @@ sub do-deps(@args, Str $prefix, Bool :$runtime, Bool :$reverse, Bool :$dot --> I
         $index //= do {
             my $i = try load-index(False);
             unless $i.defined {
-                note "rakupp deps: the ecosystem index could not be read: {$!.Str.lines[0] // 'unknown error'}";
+                note "{$ENGINE} deps: the ecosystem index could not be read: {$!.Str.lines[0] // 'unknown error'}";
                 trace("deps: index unreadable: {$! // ''}");
                 $index-failed = True;
             }
@@ -2727,7 +2744,7 @@ sub do-deps(@args, Str $prefix, Bool :$runtime, Bool :$reverse, Bool :$dot --> I
     my sub dist-node(%e, Bool $installed --> Str) {
         my $shadow = shadowed-by-rakulib(%e);
         add-node(identity-key(%e<name>, %e<version>, %e<auth>, %e<api>), dist-identity(%e),
-                 $shadow ?? 'provided by rakupp' !! $installed ?? '' !! 'not installed',
+                 $shadow ?? "provided by $ENGINE" !! $installed ?? '' !! 'not installed',
                  $installed ?? 'installed' !! $shadow ?? 'shadow' !! 'absent', %e)
     }
 
@@ -2739,7 +2756,7 @@ sub do-deps(@args, Str $prefix, Bool :$runtime, Bool :$reverse, Bool :$dot --> I
         return leaf($id, 'alternatives; install chooses none') if $id.starts-with('any(');
         return leaf($id, 'a system library')                   if %w<from> eq 'native';
         return leaf($id, 'a system command')                   if %w<from> eq 'bin';
-        return leaf($id, 'part of rakupp', 'core')             if %w<name> eq any(@CORE-NAMES);
+        return leaf($id, "part of $ENGINE", 'core')             if %w<name> eq any(@CORE-NAMES);
         my @have = candidates(@store, %w);
         return dist-node(@have[0], True)                       if @have;
         return leaf($id, 'not installed', 'miss')              if $reverse;   # the store is all it reads
@@ -2748,7 +2765,7 @@ sub do-deps(@args, Str $prefix, Bool :$runtime, Bool :$reverse, Bool :$dot --> I
         my $got = try resolve-one($idx, %w, ());
         return leaf($id, 'not installed; the archive index could not be read', 'miss') without $got;
         return dist-node($got<entry>, False)                   if $got<entry>;
-        return leaf(%w<name>, 'provided by rakupp')            if $got<engine>;
+        return leaf(%w<name>, "provided by $ENGINE")           if $got<engine>;
         leaf($id, $got<miss>, 'miss')
     }
     my sub want-node(Str $id --> Str) {
@@ -2800,7 +2817,7 @@ sub do-deps(@args, Str $prefix, Bool :$runtime, Bool :$reverse, Bool :$dot --> I
             if %node{$key}<kind> ne 'installed' {
                 my $guess = did-you-mean(parse-identity($name)<name>, entry-names(@store));
                 note %node{$key}<kind> eq 'core'
-                    ?? "$name is part of rakupp: no installed distribution has to declare it"
+                    ?? "$name is part of {$ENGINE}: no installed distribution has to declare it"
                     !! "not installed, so nothing installed depends on it: $name"
                        ~ ($guess ne '' ?? " — $guess" !! '');
                 $rc = 1;
@@ -3327,6 +3344,16 @@ sub auto-install(@missed, Str $for, Str $to --> Int) {
 # takes reads naturally on either side of the dist name; let both spellings work.
 my %*SUB-MAIN-OPTS = :named-anywhere;
 
+# The usage text says `rakupp`; what stands in its second column stays there under a shorter name.
+sub engine-usage(Str $text --> Str) {
+    my $less = 'rakupp'.chars - $ENGINE.chars;
+    $text.lines.map(-> $l {
+        my $n = $l.subst('rakupp ', "$ENGINE ", :g);
+        $n ne $l && $l.substr(34) ~~ /^ ' ' \S /
+            ?? $n.substr(0, 35 - $less) ~ ' ' x $less ~ $n.substr(35 - $less) !! $n
+    }).join("\n")
+}
+
 sub MAIN(
     *@modules,                 #= modules or dists to install (Foo, Foo:ver<1.2+>)
     Bool :$dry-run,            #= resolve and print the plan; write nothing
@@ -3358,7 +3385,7 @@ sub MAIN(
     # depends on would not. Only the option clashes: RAKUPP_INSTALL_NO_DEPS set
     # for a whole build leaves --auto as it is (RAKUPP_DEPS=0 turns that off).
     if $auto && $no-deps {
-        note "rakupp install: --auto and --no-deps pull in opposite directions — pick one";
+        note "{$ENGINE} install: --auto and --no-deps pull in opposite directions — pick one";
         exit 2;
     }
     if $auto {
@@ -3368,7 +3395,7 @@ sub MAIN(
         exit auto-install(@modules, $for, $to);
     }
     if $quiet && $verbose {
-        note "rakupp: -q and -v pull in opposite directions — pick one";
+        note "{$ENGINE}: -q and -v pull in opposite directions — pick one";
         exit 2;
     }
     $QUIET = ?$quiet;
@@ -3379,31 +3406,31 @@ sub MAIN(
     # `rakupp uninstall --list` is a mode mix, not a synonym for install
     # --list — refuse it rather than silently answering as a different command
     if ($uninstall || $reinstall || $test-only) && ($list || $check || $gc) {
-        note "rakupp {$uninstall ?? 'uninstall' !! $reinstall ?? 'reinstall' !! 'test'} "
+        note "{$ENGINE} {$uninstall ?? 'uninstall' !! $reinstall ?? 'reinstall' !! 'test'} "
            ~ "--{$list ?? 'list' !! $check ?? 'check' !! 'gc'}: --list/--check/--gc belong to "
-           ~ "`rakupp install` — pick one";
+           ~ "`{$ENGINE} install` — pick one";
         exit 2;
     }
     if $info && ($uninstall || $reinstall || $test-only || $list || $check || $gc) {
-        note "rakupp info only reads the store — it takes no --list/--check/--gc "
+        note "{$ENGINE} info only reads the store — it takes no --list/--check/--gc "
            ~ "and no uninstall/reinstall/test";
         exit 2;
     }
     if $deps && ($uninstall || $reinstall || $test-only || $list || $check || $gc || $info) {
-        note "rakupp deps only reads — it takes no --list/--check/--gc "
+        note "{$ENGINE} deps only reads — it takes no --list/--check/--gc "
            ~ "and no uninstall/reinstall/test/info";
         exit 2;
     }
     if !$deps && ($runtime || $reverse || $dot) {
-        note "--{$runtime ?? 'runtime' !! $reverse ?? 'reverse' !! 'dot'} belongs to `rakupp deps`";
+        note "--{$runtime ?? 'runtime' !! $reverse ?? 'reverse' !! 'dot'} belongs to `{$ENGINE} deps`";
         exit 2;
     }
     if 1 < ($list, $check, $gc).grep(?*).elems {
-        note "rakupp install: --list, --check and --gc each answer on their own — pick one";
+        note "{$ENGINE} install: --list, --check and --gc each answer on their own — pick one";
         exit 2;
     }
     if $test-only && !@modules {
-        note "usage: rakupp test Module ...";
+        note "usage: {$ENGINE} test Module ...";
         exit 2;
     }
     # Anything actionable from here on leaves its account in the trace log,
@@ -3427,7 +3454,7 @@ sub MAIN(
     }
     if $info {
         unless @modules {
-            note "usage: rakupp info Module ...";
+            note "usage: {$ENGINE} info Module ...";
             exit 2;
         }
         exit info-installed(@modules.map(-> $a {
@@ -3436,17 +3463,17 @@ sub MAIN(
     }
     if $deps {
         unless @modules {
-            note "usage: rakupp deps [--runtime] [--reverse] [--dot] Module|Path ...";
+            note "usage: {$ENGINE} deps [--runtime] [--reverse] [--dot] Module|Path ...";
             exit 2;
         }
         with @modules.first({ url-arg($_) }) -> $u {
-            note "rakupp deps: $u";
+            note "{$ENGINE} deps: $u";
             note "  a URL would have to be downloaded to be read. Give a name or a path:";
-            note "  rakupp deps Foo::Bar";
+            note "  {$ENGINE} deps Foo::Bar";
             exit 2;
         }
         with ($reverse ?? @modules.first({ is-path-arg($_) && program-arg($_) }) !! Nil) -> $p {
-            note "rakupp deps --reverse: $p is a program, and nothing depends on a program";
+            note "{$ENGINE} deps --reverse: $p is a program, and nothing depends on a program";
             exit 2;
         }
         exit do-deps(@modules, $to, :runtime(?$runtime), :reverse(?$reverse), :dot(?$dot));
@@ -3461,10 +3488,10 @@ sub MAIN(
     if $no-deps && !$uninstall && !$gc {
         with @modules.first({ program-url($_) || (is-path-arg($_) && program-arg($_)) }) -> $p {
             my $cmd = $test-only ?? 'test' !! $reinstall ?? 'reinstall' !! 'install';
-            note "rakupp $cmd --no-deps: $p is a program, and installing a program means";
+            note "{$ENGINE} $cmd --no-deps: $p is a program, and installing a program means";
             note "  installing the modules it uses, which --no-deps leaves out. Nothing was done.";
             note "  RAKUPP_INSTALL_NO_DEPS is set; --/no-deps overrides it for one run" if $no-deps-by-env;
-            note "  rakupp deps $p   lists what it uses" unless program-url($p);
+            note "  {$ENGINE} deps $p   lists what it uses" unless program-url($p);
             exit 2;
         }
     }
@@ -3481,10 +3508,10 @@ sub MAIN(
     # it would write
     if $uninstall {
         with @modules.first({ url-arg($_) }) -> $u {
-            note "rakupp uninstall: $u";
+            note "{$ENGINE} uninstall: $u";
             note "  the store knows distributions by NAME, and finding the name behind";
-            note "  a URL would mean downloading it. Give the name:  rakupp uninstall Foo::Bar";
-            note "  (`rakupp install --list` prints what is installed)";
+            note "  a URL would mean downloading it. Give the name:  {$ENGINE} uninstall Foo::Bar";
+            note "  (`{$ENGINE} install --list` prints what is installed)";
             exit 2;
         }
     }
@@ -3495,14 +3522,14 @@ sub MAIN(
     });
     if $uninstall {
         unless @modules {
-            note "usage: rakupp uninstall [--dry-run] [--force] Module ...";
+            note "usage: {$ENGINE} uninstall [--dry-run] [--force] Module ...";
             exit 2;
         }
         exit do-uninstall(@removal-names, $to, :force($force // False), :dry($dry-run // False));
     }
     if $reinstall {
         unless @modules {
-            note "usage: rakupp reinstall [--no-test] [--force] Module ...";
+            note "usage: {$ENGINE} reinstall [--no-test] [--force] Module ...";
             exit 2;
         }
         # the uninstall half; the normal install flow below is the other half
@@ -3526,7 +3553,7 @@ sub MAIN(
         return;
     }
     unless @modules {
-        note q:to/END/.trim;
+        note engine-usage q:to/END/.trim;
             usage: rakupp install [options] Module|Path|URL ...
                    rakupp install .            this directory's dist
                    rakupp install my-dist      a Path: a directory holding a META6.json, however
@@ -3693,7 +3720,7 @@ sub MAIN(
     if $no-deps {
         trace('no-deps: ' ~ ($no-deps-by-env ?? 'RAKUPP_INSTALL_NO_DEPS' !! 'the command line'));
         for missing-deps(@plan, $to, :$no-test) {
-            %notes{.key} = "{.value.join(', ')} needs it, and it is in no store rakupp searches (--no-deps)";
+            %notes{.key} = "{.value.join(', ')} needs it, and it is in no store {$ENGINE} searches (--no-deps)";
         }
     }
     trace("plan: {@plan.elems} — " ~ (@plan ?? @plan.map(-> %e { %e<dist> // %e<name> }).join(', ') !! '(empty)'));
@@ -3737,7 +3764,7 @@ sub MAIN(
         if $show-plan;
     for @plan -> %e {
         my $known = %have{identity-key(%e<name>, %e<version>, %e<auth>, %e<api>)};
-        my $note = shadowed-by-rakulib(%e) ?? '   (provided by rakupp, not fetched)'
+        my $note = shadowed-by-rakulib(%e) ?? "   (provided by $ENGINE, not fetched)"
                 !! $known ?? '   (already installed)'
                 !! %e<replace> ?? '   (replaces the copy in the store)' !! '';
         say "  {%e<dist> // %e<name>}   {archive-url(%e)}$note"
@@ -3773,7 +3800,7 @@ sub MAIN(
         # object headers — so it cannot run here (nor on JVM Rakudo), and its suite
         # cannot pass. Installing it would only put a broken copy behind the shadow.
         if !$is-target && shadowed-by-rakulib(%e) {
-            inform("provided by rakupp: {%e<dist> // %e<name>} — using the bundled shadow");
+            inform("provided by {$ENGINE}: {%e<dist> // %e<name>} — using the bundled shadow");
             trace("shadowed by rakulib: {%e<dist> // %e<name>} — skipped");
             next;
         }
@@ -3798,14 +3825,14 @@ sub MAIN(
             # needed it, that suite now fails with "Could not find …", which
             # names the real problem instead of this one.
             if $test-only-deps{%e<name>} && $!.Str.contains('its own test suite fails') {
-                note "{%e<name>}: its own test suite fails under rakupp — skipped "
+                note "{%e<name>}: its own test suite fails under {$ENGINE} — skipped "
                    ~ "(a test dependency; nothing depends on it at runtime)";
                 trace("test-dependency skipped: {%e<dist> // %e<name>} — suite fails here");
                 next;
             }
             trace("FAILED: {%e<dist> // %e<name>} — {$!.Str}");
             note $!.Str;
-            note "reinstall: the previous installation was already removed — `rakupp install {%e<name>}` (or --no-test) to restore"
+            note "reinstall: the previous installation was already removed — `{$ENGINE} install {%e<name>}` (or --no-test) to restore"
                 if $reinstall;
             trace-pointer();
             exit 1;
