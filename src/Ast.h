@@ -1641,7 +1641,10 @@ struct SubsetDecl : Stmt {
     SubsetDecl(): Stmt(NK::SubsetDecl) {}
 };
 
-struct WhateverExpr : Expr { bool hyper = false; bool curryClosed = false; WhateverExpr(): Expr(NK::Whatever) {} }; // hyper: `**` (HyperWhatever); curryClosed: `((*))` is a Whatever VALUE
+struct WhateverExpr : Expr { bool hyper = false; bool curryClosed = false; std::string src; WhateverExpr(): Expr(NK::Whatever) {} }; // hyper: `**` (HyperWhatever); curryClosed: `((*))` is a Whatever VALUE; src: the text of the curry it is in (CurryText.cpp)
+void stampCurryText(const Expr* e, const std::string& text);   // CurryText.cpp
+const std::string* curryTextOf(const Expr* e);
+bool isCurryExpr(const Expr* e);
 
 struct GivenStmt : Stmt {
     ExprPtr topic;

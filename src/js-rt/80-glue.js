@@ -4,7 +4,7 @@
 // a block with Raku arity/count metadata (map/sort/seqOp read it)
 function blk(f, arity, count) { f.arity = arity; f.count = count === undefined ? arity : count; return f; }
 // a WhateverCode: `* + 1`, `*.abs`
-function wc(f, arity) { f.arity = arity; f.count = arity; f.rtype = T.WhateverCode; return f; }
+function wc(f, arity, src) { f.arity = arity; f.count = arity; f.rtype = T.WhateverCode; f.src = src; return f; }
 function callCode(f, ...args) {
     if (typeof f === 'function') return f(...args);
     if (f instanceof RObj) { const m = f.ty.findUser('CALL-ME'); if (m) return m(f, ...args); }

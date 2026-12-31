@@ -106,6 +106,13 @@ bool codegenHasStarLit(Expr* e) {
     }
 }
 
+// The statement giving a WhateverCode `_c` the source text it prints as
+// (CurryText.cpp); "" for one that has none.
+std::string codegenCurryText(const Expr* e, std::string (*quote)(const std::string&)) {
+    const std::string* t = curryTextOf(e);
+    return t ? "static const std::string _s = " + quote(*t) + "; _c.code()->ciM().curryText = &_s; " : std::string();
+}
+
 // a subscript that names several places: `@a[0, 1]`, `[^3]`, `[1..*]`, `[*]`,
 // `[@idx]`, `<a b>`, `[0, 2 ... 8]`, `[1 xx 3]` (the JS emitter's isSliceIndex)
 bool codegenIsSliceSubscript(const Expr* i) {

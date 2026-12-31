@@ -2572,7 +2572,7 @@ std::string Interpreter::strOf(const Value& v) {
     // (.gist and .raku still show the routine; only .Str is empty.)
     if (v.t == VT::Code) {
         bool block = v.code() && v.code()->ci().isBlock;
-        std::string msg = std::string(block ? "Block" : "Sub") +
+        std::string msg = std::string(block ? "Block" : v.code() && v.code()->ci().isWhateverCode ? "WhateverCode" : "Sub") +
                           " object coerced to string (please use .gist or .raku to do that)";
         if (quietDepth_ == 0 && !runControlWarn(msg)) std::cerr << msg << "\n";
         // A NAMED routine still stringifies to its bare name (`~&infix:<+>` is

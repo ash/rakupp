@@ -833,6 +833,8 @@ private:
     std::set<const Expr*> wholeTargets_; // `@(…)`, `X[]`, `X{}`: as a target, the Array or the Hash, which takes a list
     std::set<const Expr*> parenned_; // nodes handed back from inside `( … )`          // full expr incl. commas/and/or
     ExprPtr parseExpr(int minbp);
+    void noteCurryText(const Expr* e, size_t startTok);   // (a `*` expression's source text)
+    unsigned starsSeen_ = 0;                              // `*` terms read so far
     ExprPtr curryCompoundAssign(std::unique_ptr<Assign> a); // `$n max= *.elems` is a closure
     ExprPtr keyBeforeValue(std::unique_ptr<Assign> a);      // `%h{~$i} = $i++` reads the key first
     ExprPtr parsePrefix(bool tight = false);

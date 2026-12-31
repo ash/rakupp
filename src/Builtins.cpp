@@ -8000,6 +8000,9 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
     if (m == "pairup" && (inv.t == VT::Any || inv.t == VT::Type || inv.t == VT::Nil)) {
         Value e = Value::array(); e.isList = true; e.s = "Seq"; return e; // :U invocant
     }
+    // …and a closure without a name warns and has none (`(* + 1).Str` is "", strOf)
+    if (inv.t == VT::Code && inv.code() && inv.code()->ci().name.empty() && args.empty() && (m == "Str" || m == "Stringy"))
+        return Value::str(strOf(inv));
     // `.Str` / `.gist` / `~` on a LIST goes through each element's own .Str, so a
     // list of objects with a user `method Str` renders as those strings (see strOf).
     if (inv.t == VT::Array && inv.arr() && inv.enumName().empty() &&

@@ -492,7 +492,7 @@ template <class IO> void visit(IO& io, BlockExpr& n){ ioParams(io, n.params); io
                                                           for (auto& t : n.userTraits) ioTrait(io, t);
                                                       } }
 template <class IO> void visit(IO&, SelfTerm&)      {}
-template <class IO> void visit(IO& io, WhateverExpr& n) { F(io, n.hyper); F(io, n.curryClosed); }
+template <class IO> void visit(IO& io, WhateverExpr& n) { F(io, n.hyper); F(io, n.curryClosed); F(io, n.src); }
 
 template <class IO> void visit(IO& io, ExprStmt& n) { ioExpr(io, n.e); }
 template <class IO> void visit(IO& io, NamedRegexDecl& n) { F(io, n.name); F(io, n.pattern); F(io, n.kind); }

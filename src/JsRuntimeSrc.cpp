@@ -994,7 +994,7 @@ function gist(v) {
     switch (typeof v) {
         case 'string': return v;
         case 'number': case 'bigint': case 'boolean': return str(v);
-        case 'function': if (v.rtype === T.WhateverCode) return 'WhateverCode.new';   // `(* + 1).gist`
+        case 'function': if (v.rtype === T.WhateverCode) return v.src || 'WhateverCode.new';   // `(* + 1).gist`
             return v.rname ? '&' + v.rname : '-> ;; $_? is raw = OUTER::<$_> { #`(Block|' + objId(v) + ') ... }';
         case 'object':
             if (v === null) return 'Nil';
@@ -1053,7 +1053,7 @@ function raku(v) {
         case 'number': return Number.isInteger(v) ? String(v) : numRaku(v);
         case 'bigint': return v.toString();
         case 'boolean': return v ? 'Bool::True' : 'Bool::False';
-        case 'function': if (v.rtype === T.WhateverCode) return 'WhateverCode.new';   // `(* + 1).raku`
+        case 'function': if (v.rtype === T.WhateverCode) return v.src || 'WhateverCode.new';   // `(* + 1).raku`
             return v.rname ? 'sub ' + v.rname + ' (…) { #`(Sub|' + objId(v) + ') ... }' : '-> ;; $_? is raw = OUTER::<$_> { #`(Block|' + objId(v) + ') ... }';
         case 'object':
             if (v === null) return 'Nil';
@@ -4562,7 +4562,7 @@ Object.assign(R, { host, dynVar, atEnd, runMain, registerEnumMember, main, modul
 // a block with Raku arity/count metadata (map/sort/seqOp read it)
 function blk(f, arity, count) { f.arity = arity; f.count = count === undefined ? arity : count; return f; }
 // a WhateverCode: `* + 1`, `*.abs`
-function wc(f, arity) { f.arity = arity; f.count = arity; f.rtype = T.WhateverCode; return f; }
+function wc(f, arity, src) { f.arity = arity; f.count = arity; f.rtype = T.WhateverCode; f.src = src; return f; }
 function callCode(f, ...args) {
     if (typeof f === 'function') return f(...args);
     if (f instanceof RObj) { const m = f.ty.findUser('CALL-ME'); if (m) return m(f, ...args); }
@@ -4713,9 +4713,9 @@ function userPrefix(f, builtin, a) {
     if (!(a instanceof RObj)) return builtin(a);
     try { return f(a); } catch (e) { if (e instanceof RakuError && e.type === 'X::Multi::NoMatch') return builtin(a); throw e; }
 }
-Object.assign(R, { userInfix, userInfixAssign, userPrefix });
 )RKJS",
-R"RKJS(Object.assign(R, { slurpyOne, atUnderArgs, vivArray, withOf, isAny, RSig, blk, wc, callCode, rwBox, throwCtl, xxThunk, namedFromHash, kvAdverb, pAdverb, mcSet, meta, coerce, dynGet, dynSet, approxEq, rangeIter, subset, slurpyFlat, factorial, isaSubset });
+R"RKJS(Object.assign(R, { userInfix, userInfixAssign, userPrefix });
+Object.assign(R, { slurpyOne, atUnderArgs, vivArray, withOf, isAny, RSig, blk, wc, callCode, rwBox, throwCtl, xxThunk, namedFromHash, kvAdverb, pAdverb, mcSet, meta, coerce, dynGet, dynSet, approxEq, rangeIter, subset, slurpyFlat, factorial, isaSubset });
 
 // ---- 85-js.js ----
 // JavaScript interop (`use JS`, TRANSPILE-PLAN P4). Values cross by copy,

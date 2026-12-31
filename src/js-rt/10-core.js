@@ -825,7 +825,7 @@ function gist(v) {
     switch (typeof v) {
         case 'string': return v;
         case 'number': case 'bigint': case 'boolean': return str(v);
-        case 'function': if (v.rtype === T.WhateverCode) return 'WhateverCode.new';   // `(* + 1).gist`
+        case 'function': if (v.rtype === T.WhateverCode) return v.src || 'WhateverCode.new';   // `(* + 1).gist`
             return v.rname ? '&' + v.rname : '-> ;; $_? is raw = OUTER::<$_> { #`(Block|' + objId(v) + ') ... }';
         case 'object':
             if (v === null) return 'Nil';
@@ -883,7 +883,7 @@ function raku(v) {
         case 'number': return Number.isInteger(v) ? String(v) : numRaku(v);
         case 'bigint': return v.toString();
         case 'boolean': return v ? 'Bool::True' : 'Bool::False';
-        case 'function': if (v.rtype === T.WhateverCode) return 'WhateverCode.new';   // `(* + 1).raku`
+        case 'function': if (v.rtype === T.WhateverCode) return v.src || 'WhateverCode.new';   // `(* + 1).raku`
             return v.rname ? 'sub ' + v.rname + ' (…) { #`(Sub|' + objId(v) + ') ... }' : '-> ;; $_? is raw = OUTER::<$_> { #`(Block|' + objId(v) + ') ... }';
         case 'object':
             if (v === null) return 'Nil';

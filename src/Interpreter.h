@@ -7553,7 +7553,7 @@ Value  rtElemSuits(Interpreter& I, const Value& home, bool isHash, const char* n
 void   rtAttrParam(Interpreter& I, const Value& self, const std::string& pname, const char* owner, const Value& v, bool passed); // `:$!attr` binds (codegen)
 Value  rtPairKeyed(const Value& key, Value value);             // `EXPR => v`: a non-Str key stays itself (codegen)
 Value  rtPairCurry(const Value& key, const Value& value, bool keyIsVar, bool valueIsVar); // `* => v` curries (Any if not)
-Value  rtPairOf(const Value& key, Value value, bool keyIsVar, bool valueIsVar);          // …the curry, else rtPairKeyed
+Value  rtPairOf(const Value& key, Value value, bool keyIsVar, bool valueIsVar, const std::string* curryText = nullptr);          // …the curry, else rtPairKeyed
 Value  rtPairRO(Value p);   // a Pair of a VALUE, not a container: `.value = …` refuses (markPairValueRO)
 bool   rtTypeMatch(const Value& v, const std::string& type);    // nominal type check for multi-dispatch (codegen)
 bool   objectIsA(const Value& v, const struct ClassInfo* want);   // (BindPlan.cpp) an instance of that class or of one below it

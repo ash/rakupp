@@ -14323,7 +14323,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // so capture the environment the curry was written in.
         auto scope = tctx().cur;
         Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
-        code.code()->ciM().isWhateverCode = true;
+        code.code()->ciM().isWhateverCode = true; setCurryText(code, a);
         code.code()->ciM().whateverArity = 1;
         code.code()->ciM().builtin = [op, rhsE, scope](Interpreter& I, ValueList& as) -> Value {
             Value cur = as.empty() ? Value::any() : as[0];
@@ -30035,7 +30035,7 @@ struct RatLitParts {
                     code.code()->ciM().isWhateverCode = true;
                     long long ar = (cF ? std::max(1LL, from.code()->ci().whateverArity) : 0)
                                  + (cT ? std::max(1LL, to.code()->ci().whateverArity)   : 0);
-                    code.code()->ciM().whateverArity = ar ? ar : 1;
+                    code.code()->ciM().whateverArity = ar ? ar : 1; setCurryText(code, e);
                     code.code()->ciM().builtin = [f2, t2, exF, exT, cF, cT](Interpreter& I, ValueList& as) -> Value {
                         size_t k = 0;
                         auto feed = [&](const Value& side, bool curried) -> Value {
@@ -30105,7 +30105,7 @@ struct RatLitParts {
                 auto fromVar = [](const Expr* x) { return x && x->kind == NK::VarExpr; };
                 if (Value code = rtPairCurry(kv, vv0, fromVar(p->keyExpr.get()), fromVar(p->value.get()));
                     code.t == VT::Code)
-                    return code;
+                    { setCurryText(code, e); return code; }
                 Value pr = Value::pair(kv.toStr(), vv0);
                 markPairValueRO(pr, p->value.get());
                 // `$k => $v` holds $v's CONTAINER: `$pair.value = 5` writes $v
@@ -30704,7 +30704,7 @@ Value Interpreter::eval(Expr* e) {
             return coerceHash(items, /*store=*/true);   // `%(1, 2, 3)` is the odd-number error
         }
         case NK::Assign: return evalAssign(static_cast<Assign*>(e));
-        case NK::Binary: return evalBinary(static_cast<Binary*>(e));
+        case NK::Binary: { Value r = evalBinary(static_cast<Binary*>(e)); if (RAKUPP_UNLIKELY(r.t == VT::Code)) setCurryText(r, e); return r; }
         case NK::ChainExpr: {
             auto* ch = static_cast<ChainExpr*>(e);
             // a Whatever operand curries the whole chain (`60 < * < 70`, and also
@@ -30749,7 +30749,7 @@ Value Interpreter::eval(Expr* e) {
                     }
                     arity.push_back(n); stars += n;
                 }
-                code.code()->ciM().whateverArity = stars;
+                code.code()->ciM().whateverArity = stars; setCurryText(code, e);
                 std::vector<std::string> cops = ch->ops;
                 code.code()->ciM().builtin = [cops, ops, isW, arity](Interpreter& I, ValueList& a) -> Value {
                     size_t ai = 0;
@@ -30809,7 +30809,7 @@ Value Interpreter::eval(Expr* e) {
         case NK::Unary: {
             // under `use fatal` (a `try` block's too) a prefix call's Failure
             // throws, as Rakudo's `prefix:<+>` call does: `try { my $x = +"a" }`
-            Value r = evalUnary(static_cast<Unary*>(e));
+            Value r = evalUnary(static_cast<Unary*>(e)); if (RAKUPP_UNLIKELY(r.t == VT::Code)) setCurryText(r, e);
             if (RAKUPP_UNLIKELY(r.t == VT::Hash && r.hashKind == "Failure") && fatalPrefix(static_cast<Unary*>(e)) && fatalHere())
                 failureDetonate(r);
             return r;
@@ -30820,7 +30820,7 @@ Value Interpreter::eval(Expr* e) {
             if (c->args.size() == 1 && c->name.size() == 7 && c->name == "defined") {
                 markFatalExempt(c->args[0].get());
             }
-            Value r = evalCall(c);
+            Value r = evalCall(c); if (RAKUPP_UNLIKELY(r.t == VT::Code)) setCurryText(r, e);
             // under `use fatal` a call that hands back a Failure throws it
             if (r.t == VT::Hash && r.hashKind == "Failure" && !c->fatalExempt && fatalHere())
                 failureDetonate(r);
@@ -30828,7 +30828,7 @@ Value Interpreter::eval(Expr* e) {
         }
         case NK::Index: {
             // …and so does a subscript's: `@a[-1]` is `postcircumfix:<[ ]>`'s Failure
-            Value r = evalIndex(static_cast<Index*>(e));
+            Value r = evalIndex(static_cast<Index*>(e)); if (RAKUPP_UNLIKELY(r.t == VT::Code)) setCurryText(r, e);
             if (RAKUPP_UNLIKELY(r.t == VT::Hash && r.hashKind == "Failure") && !static_cast<Index*>(e)->fatalExempt && fatalHere())
                 failureDetonate(r);
             return listOfContainersRead(*this, std::move(r), '$');
@@ -32286,7 +32286,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
                 ValueList margs = evalArgs(mc->args);
                 Value self = inv, fn = mv;
                 Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
-                code.code()->ciM().isWhateverCode = true;
+                code.code()->ciM().isWhateverCode = true; setCurryText(code, mc);
                 code.code()->ciM().builtin = [self, fn, margs](Interpreter& I, ValueList& a) -> Value {
                     Value arg = a.empty() ? Value::any() : a[0];
                     Value base = arg;
@@ -32825,7 +32825,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
                 a->kind != NK::RegexLit) { plain = false; break; }
         if (!plain) {
             Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
-            code.code()->ciM().isWhateverCode = true;
+            code.code()->ciM().isWhateverCode = true; setCurryText(code, mc);
             Value self = inv; auto env = tctx().cur; const MethodCall* mcp = mc;
             std::string method = mc->meta ? "^" + mc->method : mc->method;
             code.code()->ciM().builtin = [self, method, env, mcp](Interpreter& I, ValueList& a) -> Value {
@@ -32920,7 +32920,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
         (mc->meta || !kMetaMacros.count(mc->method)) &&
         exprHasWhateverLit(mc->inv.get())) {
         Value code; code.t = VT::Code; code.setCode(makePayload<Callable>());
-        code.code()->ciM().isWhateverCode = true;
+        code.code()->ciM().isWhateverCode = true; setCurryText(code, mc);
         // a method on a CURRY takes that curry's stars: `(* - *).abs` is a
         // two-argument WhateverCode (Rakudo: .arity 2), handing both on
         if (inv.t == VT::Code && inv.code() && inv.code()->ci().isWhateverCode && inv.code()->ci().whateverArity > 1)

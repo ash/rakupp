@@ -1691,8 +1691,9 @@ std::string Value::gist() const {
             };
             return mg(*this, 0);
         }
+        case VT::Whatever: return b ? "**" : "*";
         case VT::Code:
-            if (code() && code()->ci().isWhateverCode) return "WhateverCode.new"; // say (* > 2)
+            if (code() && code()->ci().isWhateverCode) return code()->ci().curryText ? *code()->ci().curryText : std::string("WhateverCode.new"); // say (* > 2)
             return toStr();
         default: return toStr();
     }

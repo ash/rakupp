@@ -4084,8 +4084,8 @@ Value rtPairCurry(const Value& kv, const Value& vv, bool kVar, bool vVar) {
     return code;
 }
 // …the whole of `EXPR => v` for native codegen: the curry, else the Pair.
-Value rtPairOf(const Value& kv, Value value, bool kVar, bool vVar) {
-    if (Value code = rtPairCurry(kv, value, kVar, vVar); code.t == VT::Code) return code;
+Value rtPairOf(const Value& kv, Value value, bool kVar, bool vVar, const std::string* curryText) {
+    if (Value code = rtPairCurry(kv, value, kVar, vVar); code.t == VT::Code) { code.code()->ciM().curryText = curryText; return code; }
     return rtPairKeyed(kv, std::move(value));
 }
 Value rtPairRO(Value p) { if (p.t == VT::Pair) p.pairValRO = true; return p; }

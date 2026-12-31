@@ -1,0 +1,40 @@
+# say * + 1 prints `* + 1`: a WhateverCode's .gist and .raku are its source text,
+# spaces and comments kept, the enclosing parentheses left out. It is the text of
+# the whole closure, not of the part it grew from; an argument, a side of `||` and
+# an item of a list are closures of their own. .Str is empty and warns.
+=== operators
+say * + 1; say (*  ~  'x'  ); say (* + (* * 2)); say 2 + (* + 1); say (((* + 1))); say -(* + 1); say (* mod 3 == 0); say 1 < * < 3;
+=== comments-and-lines
+say (* + # why
+ 1); my $x = * + 1 # not this
+; say $x; say (#`(nor this) * - 1);
+=== prefix-and-postfix
+say (-*); say (!!*); say (so *.a); say (not * == 1); say (++*); say (*²); say (^*); say (*i);
+=== methods
+say *.a; say *.a.b(1).c; say *.grep(* > 3).map: *.a; say (*.a).b; say *.?a; say *.'a'(); say *.^name; say *».abs; say *.&{ $_ + 1 };
+=== subscripts
+say *[0]; say *<a b>; say *{'x'}[1]; say *.[0]; say *[];
+=== ranges-and-pairs
+say (1 .. *-1); say (*..^*-1); say (* => 1); say (*.key => *.value); say (a => *.uc); say (:a(* + 1));
+=== each-its-own
+say (* + 1, * + 2); say [*.a, 1]; say %(a => * + 1); say (*.a || *.b); say (1 ?? * + 1 !! 2);
+=== smartmatch
+say (* ~~ /a/); say (* !~~ 1); say (1 ~~ *); say (* ~~ Int);
+=== metaoperators
+say ((1, 2) X~~ *.so); say (* R- 1); say ((1, 2)  »+»  *); say (* Z=> 1..2);
+=== assignment
+say (* *= 2); say (* += 1);
+=== user-operators
+sub infix:<pl>($a, $b) { $a }; sub postfix:<¡>($a) { $a }; say (* pl 2); say (*¡ + 1);
+=== stored-and-passed
+my &f = * + 1; say &f; class K { has $.c = * + 9 }; say K.new.c; say K.new; sub d($x = * + 3) { say $x }; d; d *.lc; constant C = * * 7; say C; my ($p, $q) = * + 1, *.uc; say $q;
+=== raku-and-in-containers
+my $w = * + 1; say $w.raku; say [$w, 1].raku; say (a => $w).raku; dd $w;
+=== str-is-empty
+my $w = * + 1; say $w.Str.raku; say "[$w]"; say ($w, $w).join('|');
+=== evaled
+say EVAL '*.a  + 1'; say EVAL "* +\n 2";
+=== not-ascii
+say ('é' ~ *); say (* ~ "日" ~ 'x'); say (*≤3); say (* ∈ (1, 2));
+=== a-star-right-after-a-routine-name
+say *<a>; say *.'a'(); say *+1; say *²; say * => 1; say *%%2; say * eq 'a'; say **; my \sum = 5; say sum * 2;

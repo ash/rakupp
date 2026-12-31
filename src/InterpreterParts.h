@@ -177,6 +177,7 @@ inline bool whateverish(const Value& v) {
 // named `name` — looked up where the curry is written, then where it runs —
 // takes the call. The two differ for `* × 2`: named `×`, built-in `*`
 // (uniOpWritten). InterpreterOperators.cpp.
+void setCurryText(Value& v, const Expr* e);   // a WhateverCode just made from `e` learns its source text (CurryText.cpp)
 Value whateverInfixCurry(const std::string& name, const std::string& op, const Value& l, const Value& r);
 
 // `Any` has two spellings inside the interpreter: an untyped slot with nothing

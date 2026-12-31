@@ -681,8 +681,8 @@ struct JsGen {
         string params;
         for (int i = 1; i <= std::max(1, n); i++) params += (i > 1 ? ", " : "") + string("_w") + std::to_string(i);
         string f = "((" + params + ") => " + body + ")";
-        if (n > 1) return "R.wc(" + f + ", " + std::to_string(n) + ")";
-        return "R.wc(" + f + ", 1)";
+        const string* text = curryTextOf(e);   // (what it prints as: `* + 1`)
+        return "R.wc(" + f + ", " + std::to_string(std::max(1, n)) + (text ? ", " + jsStr(*text) : string()) + ")";
     }
     std::vector<int> wcArity;
     // `$^a` / `$:x` → the plain variable name the body refers to
@@ -785,7 +785,7 @@ struct JsGen {
                 if (!pos.empty()) pos += ", ";
                 // `.map(|*)`: not a flattened argument but a WhateverCode that
                 // slips what it is given — `{ |$_ }`
-                if (op->kind == NK::Whatever && !static_cast<WhateverExpr*>(op)->hyper) { pos += "R.wc(((_w1) => R.slip(_w1)), 1)"; continue; }
+                if (op->kind == NK::Whatever && !static_cast<WhateverExpr*>(op)->hyper) { pos += "R.wc(((_w1) => R.slip(_w1)), 1, \"|*\")"; continue; }
                 pos += "..." + held(h, i, "R.spreadArgs(" + exCurry(op) + ")");
                 continue;
             }

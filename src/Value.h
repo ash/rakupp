@@ -948,6 +948,7 @@ struct CodeInfo : RefCounted {
                                                     // where the candidates are chosen
     bool isWhateverCode = false;                    // produced by * currying (composes further)
     long long whateverArity = 0;                    // # of `*` a WhateverCode consumes (`* + *` => 2)
+    const std::string* curryText = nullptr;         // …and its source text, borrowed from the AST (CurryText.cpp)
     bool isMethod = false;                          // when invoked via .() the 1st arg is the invocant
     // A plain SUB installed as a method (`.^add_method($name, &sub)`): Rakudo
     // hands such a routine the invocant as its FIRST POSITIONAL, which is why

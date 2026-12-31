@@ -1,0 +1,120 @@
+=== operators
+| * + 1
+| *  ~  'x'
+| * + (* * 2)
+| 2 + (* + 1)
+| * + 1
+| -(* + 1)
+| * mod 3 == 0
+| 1 < * < 3
+[exit 0]
+=== comments-and-lines
+| * + # why
+|  1
+| * + 1
+| * - 1
+[exit 0]
+=== prefix-and-postfix
+| -*
+| !!*
+| so *.a
+| not * == 1
+| ++*
+| *²
+| ^*
+| *i
+[exit 0]
+=== methods
+| *.a
+| *.a.b(1).c
+| *.grep(* > 3).map: *.a
+| (*.a).b
+| *.?a
+| *.'a'()
+| *.^name
+| *».abs
+| *.&{ $_ + 1 }
+[exit 0]
+=== subscripts
+| *[0]
+| *<a b>
+| *{'x'}[1]
+| *.[0]
+| *[]
+[exit 0]
+=== ranges-and-pairs
+| 1 .. *-1
+| *..^*-1
+| * => 1
+| *.key => *.value
+| a => *.uc
+| a => * + 1
+[exit 0]
+=== each-its-own
+| (* + 1 * + 2)
+| [*.a 1]
+| {a => * + 1}
+| *.a
+| * + 1
+[exit 0]
+=== smartmatch
+| * ~~ /a/
+| * !~~ 1
+| 1 ~~ *
+| * ~~ Int
+[exit 0]
+=== metaoperators
+| (1, 2) X~~ *.so
+| * R- 1
+| (1, 2)  »+»  *
+| * Z=> 1..2
+[exit 0]
+=== assignment
+| * *= 2
+| * += 1
+[exit 0]
+=== user-operators
+| * pl 2
+| *¡ + 1
+[exit 0]
+=== stored-and-passed
+| * + 1
+| * + 9
+| K.new(c => * + 9)
+| * + 3
+| *.lc
+| * * 7
+| *.uc
+[exit 0]
+=== raku-and-in-containers
+| * + 1
+| [* + 1, 1]
+| :a(* + 1)
+[exit 0]
+=== str-is-empty
+| ""
+| []
+| |
+[exit 0]
+=== evaled
+| *.a  + 1
+| * +
+|  2
+[exit 0]
+=== not-ascii
+| 'é' ~ *
+| * ~ "日" ~ 'x'
+| *≤3
+| * ∈ (1, 2)
+[exit 0]
+=== a-star-right-after-a-routine-name
+| *<a>
+| *.'a'()
+| *+1
+| *²
+| * => 1
+| *%%2
+| * eq 'a'
+| **
+| 10
+[exit 0]

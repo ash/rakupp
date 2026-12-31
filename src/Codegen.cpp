@@ -42,7 +42,7 @@ std::string nkName(NK k);   // a node kind as a fallback note names it (codegen/
 const char* sigillessSlurpyRefusal(const Program& prog); const char* pairCellRefusal(const Program&); bool exprNamesContainer(const Expr*); bool isTopicVar(const Expr*); const char* valueBindRefusal(const std::vector<StmtPtr>&); const char* shapedStoreRefusal(const std::vector<StmtPtr>&); const char* givenRefusal(const GivenStmt*, const std::function<bool(Stmt*)>&); const char* xxRefusal(const Binary*, const std::map<std::string, const Expr*>&); const char* reduceRefusal(const Unary*); const char* sunkTailRefusal(const std::vector<StmtPtr>&);   // codegen/Refusals.cpp
 bool exprHandsContainer(const Expr* e); bool codegenHasWhatever(Expr* e);   // InterpreterCore.cpp: does a statement's value arrive in a container; codegen/Whatever.cpp: does `e` curry over a `*` it holds
 void resolveTypeConsts(Program& prog, std::map<std::string, std::string>& consts, std::set<std::string>& unresolved);   // codegen/TypeConsts.cpp: `constant N = SomeType`
-bool codegenHasStarLit(Expr* e); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
+bool codegenHasStarLit(Expr* e); std::string codegenCurryText(const Expr* e, std::string (*quote)(const std::string&)); bool codegenOnlyReads(const std::string& method);   // …is a `*` WRITTEN in here; (Reread.cpp)
 bool codegenCtlOnPath(const Expr* e, int depth = 0); bool codegenCtlWord(const Expr* e); bool codegenIsSliceSubscript(const Expr* i);   // …a `next`/`last`/`return` an operand can lift; a subscript that names several places
 std::string codegenKernelBridge(Stmt* s, const std::string& range, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&), const Program* prog, const std::function<SubDecl*(const std::string&)>& twinSub);   // codegen/KernelBridge.cpp, as are:
 std::string codegenChainBridge(MethodCall* m, const std::function<bool(const std::string&)>& declared, std::string (*mangle)(const std::string&), std::string (*quote)(const std::string&)); void markEagerChains(Program& prog); bool codegenLoopReusesName(Stmt* s); std::string codegenBridgeUnlessFast(const Stmt* loop, const std::string& bridge, std::string (*mangle)(const std::string&), const std::function<bool(const Node*)>& laned); std::vector<Block*> modifierBodies(Stmt* s); bool declNamesItself(Expr* e, const char** why); std::vector<std::pair<std::string, std::string>> modifierDecls(Stmt* s, const char** why); bool declaresUnderModifier(Stmt* s); void collectHidingNames(const std::vector<StmtPtr>& body, bool fileLevel, std::set<std::string>& out); std::string codegenClassDecl(const ClassDecl* cd, std::string (*quote)(const std::string&)); std::string codegenSiteCall(const MethodCall* m, const std::string& name, std::string (*quote)(const std::string&)); std::string codegenMethodTwin(SubDecl* md, const std::string& cls, const std::function<bool(const std::string&)>& declared, std::string (*quote)(const std::string&));   // (ChainKernel.cpp); codegen/CallSites.cpp: a class's `decl`, a call's site; KernelBridge.cpp: a method's twin
@@ -1543,7 +1543,7 @@ struct Codegen {
         // multi-`*` form used to carry it, so `my $i = *-1; @a[$i]` read element
         // ONE and `(* < 1).WHAT` said `(Sub)`.
         return "([&]()->Value{ Value _c = " + mk + "; _c.code()->ciM().isWhateverCode = true; "
-               "_c.code()->ciM().whateverArity = " + std::to_string(arity < 1 ? 1 : arity) + "; return _c; }())";
+               "_c.code()->ciM().whateverArity = " + std::to_string(arity < 1 ? 1 : arity) + "; " + codegenCurryText(e, cesc) + "return _c; }())";
     }
 
     static bool isSlip(Expr* e) { return e->kind == NK::Unary && static_cast<Unary*>(e)->op == "|" && !static_cast<Unary*>(e)->postfix; }
@@ -3753,7 +3753,7 @@ struct Codegen {
                     auto isVar = [](Expr* x) { return x && x->kind == NK::VarExpr ? "true" : "false"; };
                     // (a regex key is the Regex: `.trans(/\s/ => '_')`, exVal)
                     return std::string(exprNamesContainer(p->value.get()) ? "(" : "rtPairRO(") + inOrder(std::string("rtPairOf(\1, \2, ") + isVar(p->keyExpr.get()) +
-                           ", " + isVar(p->value.get()) + ")", {exVal(p->keyExpr.get()), val}) + ")";
+                           ", " + isVar(p->value.get()) + (curryTextOf(e) ? ", []{ static const std::string s = " + cesc(*curryTextOf(e)) + "; return &s; }()" : "") + ")", {hasWhatever(p->keyExpr.get()) ? exArg(p->keyExpr.get()) : exVal(p->keyExpr.get()), val}) + ")";
                 }
                 return std::string(exprNamesContainer(p->value.get()) ? "(" : "rtPairRO(") + "Value::pair(" + cesc(p->key) + ", " + val + "))";   // (a value, not a container, refuses `.value = …`)
             }

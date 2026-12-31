@@ -2404,6 +2404,26 @@ struct ExprCtxScope {   // see Parser::exprCtx_
     ~ExprCtxScope() { v.pop_back(); }
 };
 
+// The source of the expression read from token `startTok` up to here, onto the
+// stars in it (CurryText.cpp). One in parentheses has its text already, without them.
+void Parser::noteCurryText(const Expr* e, size_t startTok) {
+    if (!e || e->inParens || !src_ || pos_ == 0 || pos_ > toks_.size() || startTok >= pos_) return;
+    size_t a = startTok ? toks_[startTok - 1].off : 0;
+    const size_t end = toks_[pos_ - 1].off;
+    if (end > src_->size()) return;
+    while (a < end) {   // (past the space and the comments before it)
+        const char c = (*src_)[a];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') { a++; continue; }
+        if (c != '#') break;
+        const char q = a + 2 < end && (*src_)[a + 1] == '`' ? (*src_)[a + 2] : 0;
+        const char close = q == '(' ? ')' : q == '[' ? ']' : q == '{' ? '}' : q == '<' ? '>' : 0;
+        const size_t to = src_->find(close ? close : '\n', a);
+        if (to == std::string::npos) return;
+        a = to + 1;
+    }
+    if (a < end) stampCurryText(e, src_->substr(a, end - a));
+}
+
 ExprPtr Parser::parseExpr(int minbp) {
     struct MinbpScope { int& r; int s; ~MinbpScope() { r = s; } } minbpScope{exprMinbp_, exprMinbp_};
     exprMinbp_ = minbp;
@@ -2415,8 +2435,14 @@ ExprPtr Parser::parseExpr(int minbp) {
     if (!leftCont) leftSigil_ = 0;
     const char entrySigil = leftSigil_;
     ExprCtxScope loopCtx{exprCtx_, 'E'};   // (a prefix's operand is part of the expression too)
-    ExprPtr lhs = presetLhs_ ? std::move(presetLhs_) : parsePrefix();
+    const bool preset = presetLhs_ != nullptr;
+    const size_t startTok = pos_;
+    const unsigned starsBefore = starsSeen_;
+    ExprPtr lhs = preset ? std::move(presetLhs_) : parsePrefix();
+    // a `*` expression keeps its source text as it grows (`say * + 1`)
+    const auto noteCurry = [&] { if (starsSeen_ != starsBefore && !preset) noteCurryText(lhs.get(), startTok); };
     for (;;) {
+        noteCurry();
         exprMinbp_ = minbp;   // (a nested parse in the operand reset it on its way out)
         // An operand of a tight operator that ENDS in a subscript adverb is done
         // there: the adverb goes to that operator (Rakudo applies it at the point
@@ -3730,6 +3756,7 @@ ExprPtr Parser::parseExpr(int minbp) {
             lhs = std::move(b);
         }
     }
+    noteCurry();
     return lhs;
 }
 
@@ -8917,8 +8944,8 @@ ExprPtr Parser::parsePrimary() {
                 advance(); // &
                 return parsePostfix(parsePrimary());
             }
-            if (t.text == "*") { advance(); return std::make_unique<WhateverExpr>(); }
-            if (t.text == "**") { advance(); auto w = std::make_unique<WhateverExpr>(); w->hyper = true; return w; } // HyperWhatever (e.g. %h{**})
+            if (t.text == "*") { advance(); starsSeen_++; return std::make_unique<WhateverExpr>(); }
+            if (t.text == "**") { advance(); starsSeen_++; auto w = std::make_unique<WhateverExpr>(); w->hyper = true; return w; } // HyperWhatever (e.g. %h{**})
             // slip-subscript `@a[|| @dims]` / `%h{|| @keys}`: navigate by a list
             // of indices/keys — but NOT `||(EXPR)` glued to a paren, which is the
             // orphaned-infix term handled further down (TOML::NQP).
