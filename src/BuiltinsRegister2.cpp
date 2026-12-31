@@ -49,13 +49,8 @@ void Interpreter::registerBuiltinsPart3() {
             }
             ValueList pos, named;
             for (auto& v : a) { if (v.t == VT::Pair && v.namedArg) named.push_back(v); else pos.push_back(v); }
-            // COMPARING candidates uses them, so a Failure among two or more
-            // detonates: `min +'a', +'a'` throws the X::Str::Numeric the coercion
-            // produced. A single candidate is never compared with anything, so it
-            // comes back as the Failure it is (`min +'a'` merely fails).
-            if (pos.size() >= 2)
-                for (auto& v : pos)
-                    if (v.t == VT::Hash && v.hashKind == "Failure") I.methodCall(v, "throw", {});
+            // A single candidate is never compared with anything, so a Failure
+            // comes back as it is (`min +'a'` merely fails; `min +'a', +'a'` throws).
             if (pos.size() == 1 && pos[0].t == VT::Hash && pos[0].hashKind == "Failure") return pos[0];
             // (…but an ITEMIZED one — `max($l)` for `my $l = (5, 7)` — is one
             // candidate, and the answer is that List, as Rakudo's +args has it)

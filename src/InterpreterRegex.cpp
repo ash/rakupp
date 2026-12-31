@@ -3921,6 +3921,9 @@ Value Interpreter::hyperCore(Value& l, Value& r, bool strictL, bool strictR,
     Value lflat, rflat;
     if (isMultiDimShaped(l)) { lflat = Value::array(shapedLeaves(l)); lflat.isList = true; l = lflat; }
     if (isMultiDimShaped(r)) { rflat = Value::array(shapedLeaves(r)); rflat.isList = true; r = rflat; }
+    // a Hash to walk, and not an engine object kept in one: a Failure or a
+    // DateTime is a single item (its slots were operated on as if values)
+    const auto keyed = [](const Value& v) { return v.t == VT::Hash && v.hash() && !opaqueHashKind(v.hashKind); };
     // element-level distribution: a Pair keeps its key and ops its value; a
     // nested array/hash element recurses with the same marker rules — so
     // ([1,2],[3,[4,5]]) »+« ([6,7],[8,[9,10]]) distributes deeply, and a hash
@@ -3934,8 +3937,8 @@ Value Interpreter::hyperCore(Value& l, Value& r, bool strictL, bool strictR,
             const Value& yv = yP && y.pairVal() ? *y.pairVal() : y;
             return Value::pair(std::string(key), deepApply(xv, yv, nullptr, nullptr));
         }
-        bool xC = (x.t == VT::Array && x.arr()) || x.t == VT::Range || (x.t == VT::Hash && x.hash());
-        bool yC = (y.t == VT::Array && y.arr()) || y.t == VT::Range || (y.t == VT::Hash && y.hash());
+        bool xC = (x.t == VT::Array && x.arr()) || x.t == VT::Range || keyed(x);
+        bool yC = (y.t == VT::Array && y.arr()) || y.t == VT::Range || keyed(y);
         if (xC || yC) {
             Value x2 = x, y2 = y;
             Value res = hyperCore(x2, y2, strictL, strictR, apply);
@@ -3999,8 +4002,8 @@ Value Interpreter::hyperCore(Value& l, Value& r, bool strictL, bool strictR,
         }
         return out;
     };
-    bool lHash = l.t == VT::Hash && l.hash();
-    bool rHash = r.t == VT::Hash && r.hash();
+    bool lHash = keyed(l);
+    bool rHash = keyed(r);
     if (lHash && rHash) {
         std::vector<std::pair<std::string, Value>> pairs;
         auto lval = [&](const std::string& k) { auto it = l.hash()->find(k); return it != l.hash()->end() ? it->second : Value::any(); };

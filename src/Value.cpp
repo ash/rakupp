@@ -2275,7 +2275,23 @@ bool objectStructEqv(const Value& a, const Value& b,
 #endif
 
 Value applyArith(const std::string& op, const Value& l, const Value& r);
+void failureDetonate(const Value& v);   // InterpreterOperators.cpp
 static int valueCmpImpl(const Value& a, const Value& b);
+// Comparing a Failure uses it, so an unhandled one throws what it carries: this
+// is what makes `.min`, `.max`, `.minmax`, `.sort` and the reductions fail on a
+// list that holds one. An infinity is past anything it is compared with and
+// looks at nothing. A HANDLED Failure sorts before every defined value.
+static bool failureCmp(const Value& a, const Value& b, int& out) {
+    const auto failed = [](const Value& v) { return v.t == VT::Hash && v.hashKind == "Failure"; };
+    const auto endless = [](const Value& v) { return v.t == VT::Num && std::isinf(v.n); };
+    const auto undefined = [](const Value& v) { return v.t == VT::Any || v.t == VT::Nil || v.t == VT::Type; };
+    const bool fa = failed(a), fb = failed(b);
+    if (!(fa || fb) || endless(a) || endless(b)) return false;
+    failureDetonate(a); failureDetonate(b);
+    if (undefined(a) || undefined(b)) return false;
+    out = fa && fb ? 0 : fa ? -1 : 1;
+    return true;
+}
 int valueCmp(const Value& a, const Value& b) {
     // (an item of `($n, $s)` is the variable's container: what it holds is compared)
     if (a.isCell() || b.isCell()) return a.deref() && b.deref() ? valueCmp(*a.deref(), *b.deref()) : 0;
@@ -2283,6 +2299,7 @@ int valueCmp(const Value& a, const Value& b) {
         Value ha, hb;
         const bool pa = proxyHeld(a, ha), pb = proxyHeld(b, hb);
         if (pa || pb) return valueCmp(pa ? ha : a, pb ? hb : b);
+        if (int f; failureCmp(a, b, f)) return f;
     }
     int c = valueCmpImpl(a, b);
     // two ALLOMORPHS of equal value order by their STRINGS: IntStr 123 "00123"

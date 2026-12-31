@@ -165,6 +165,27 @@ here.*
 
       class N is Num { method twice { self * 2 } }
       say N.new(3e0).twice;    # 6, was 0
+- **`min`, `max`, `minmax` and `sort` of a list that holds a Failure** throw
+  what it carries, as in Rakudo. They passed over it or left it in the answer:
+
+      my @o = 1e0, 2e0; my @z = 1e0, 0e0;
+      say [min] (@o »/« @z);          # Attempt to divide 2 by zero using /; was 1e0
+      say (@o »/« @z).sort.elems;     # the same; was 2
+      say <1 x 3>.map(*.Int).min;     # Cannot convert string to number; was 1
+
+  So do the reductions, the sub forms, `:k` and its kin, and a sort key that is
+  a Failure. A Failure compared with nothing is still the answer (`(f(),).min`),
+  and nothing is past an infinity: `Inf max f()` is Inf, where it threw. A
+  handled Failure sorts first.
+- **An operator given a Failure or a DateTime** sees one item, inside a list
+  too. It worked on the slots of the hash the engine keeps them in:
+
+      say (-*)(+"x");                                      # dies; was -2
+      say (DateTime.new(0),) »eq» '1970-01-01T00:00:00Z';  # (True), was a broken DateTime
+      say (1, +"x", 2) »//» 7;                             # (1 7 2)
+
+  `^$f` and `+^$f` of a Failure die too; they were `^2` and -3. `-« (0e0,)` is
+  `(-0e0)`, as `-0e0` is.
 ### Fixed: crashes
 
 ### Behaves like Rakudo

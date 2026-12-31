@@ -1831,6 +1831,7 @@ std::optional<Value> setOpFoldN(const std::string& op, const ValueList& items);
 static inline Value strictNum(const Value& v) {
     if (v.t == VT::Str && !v.isAllomorph() && v.hashKind.empty())
         return numifyStrOrThrow(v.s);
+    if (v.t == VT::Hash) failureDetonate(v);   // (`^$f` and `+^$f` counted the slots a Failure is kept in)
     return v;
 }
 static inline long long strictInt(const Value& v) { return strictNum(v).toInt(); }

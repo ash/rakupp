@@ -498,7 +498,7 @@ Value Interpreter::hyperWalk(Value& v, const std::function<Value(Value&)>& leaf)
             for (auto& e : x.flatten()) out.arr()->push_back(deep(e));
             return out;
         }
-        if (x.t == VT::Hash && x.hash()) {
+        if (x.t == VT::Hash && x.hash() && !opaqueHashKind(x.hashKind)) {   // (a Failure or a DateTime is a leaf)
             Value out = Value::makeHash(); out.hashKind = x.hashKind;
             for (auto& kv : *x.hash()) (*out.hash())[kv.first] = deep(kv.second);
             // (an object hash and a Set, Bag or Mix keep the keys themselves)
@@ -586,7 +586,7 @@ Value Interpreter::hyperUnary(const std::string& op, Value v) {
         }
         if (op == "!") return Value::boolean(!boolify(x));
         if (op == "?") return Value::boolean(boolify(x));
-        return Value::str(x.toStr()); // ~
+        return prefixStringify(x); // ~
     });
     dropSpentWeights(op, v);
     return res;
@@ -765,6 +765,12 @@ static Value negInt(long long i) {
 }
 
 Value Interpreter::prefixNumeric(const std::string& op, const Value& v) {
+    // a Failure throws what it holds; a handled one is NaN (Rakudo's). Here, and
+    // not in evalUnary alone: `.max(-*)` negated the two slots it is kept in.
+    if (RAKUPP_UNLIKELY(v.t == VT::Hash) && v.hashKind == "Failure") {
+        failureDetonate(v);
+        return Value::number(std::numeric_limits<double>::quiet_NaN());
+    }
     // what an object numified to, negated AS WHAT IT IS: a big Int stays one
     // and a Rat or a Complex stays exact (`-A.new` with a `Numeric` of 2**100
     // was -9223372036854775807, and of 1/3 a Num)
@@ -3875,7 +3881,8 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
         return applyBinOp("minmax", items[0], Value::list({}));
     if (op == "min" || op == "max") { // undefined items are skipped; empty → ±Inf
         ValueList def;
-        for (auto& it : items) if (isDefined(it)) def.push_back(it);
+        for (auto& it : items)   // (a Failure takes part: comparing it throws)
+            if (isDefined(it) || (it.t == VT::Hash && it.hashKind == "Failure")) def.push_back(it);
         if (def.empty()) return Value::number(op == "min" ? INFINITY : -INFINITY);
         Value acc = def[0];
         const bool two = items.size() == 2;

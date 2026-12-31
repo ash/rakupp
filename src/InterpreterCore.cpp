@@ -18388,6 +18388,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
         static const std::set<std::string> kQuiet = {
             "~~", "!~~", "//", "||", "&&", "orelse", "andthen", "notandthen",
             "===", "!===", "=:=", "!=:=", "eqv", "!eqv", "does", "but",
+            "cmp", "min", "max", "minmax", "before", "after",   // (valueCmp decides)
         };
         if (!kQuiet.count(op)) { failureDetonate(l); failureDetonate(r); }
     }
@@ -19880,8 +19881,7 @@ static Value applyArithGeneral(const std::string& op, const Value& l, const Valu
     // the Num. Two Ints and two Nums have candidates of their own in Rakudo,
     // which keep the LEFT one: `0e0 max -0e0` is 0e0, `True max 1` is True.
     // An UNDEFINED operand takes no part: `2 min Any` is 2, as the list forms
-    // have always had it. (A Failure detonates first — see the guard at the top
-    // of applyArith — so `min +'a', +'a'` still throws X::Str::Numeric.)
+    // have always had it. (Two defined ones are compared, where a Failure throws.)
     if (opEq(op, "min") || opEq(op, "max")) {
         auto undef = [](const Value& v) { return v.t == VT::Any || v.t == VT::Nil ||
                                                  (v.t == VT::Type && (v.s == "Any" || v.s == "Mu")); };
@@ -26014,7 +26014,7 @@ Value Interpreter::evalUnary(Unary* u) {
             // a second one that drifts (prefixNumeric).
             if (opEq(op, "+") || opEq(op, "-")) return I.prefixNumeric(op, b);
             if (opEq(op, "?") || opEq(op, "so")) return Value::boolean(I.boolify(b));
-            if (opEq(op, "^")) return Value::range(0, strictInt(b), false, true);
+            if (opEq(op, "^")) return rtPrefixUpto(b);
             // `|*` — the one-level flattener `@aoa.map(|*)` spreads each inner
             // list with. Evaluated eagerly it slipped the WHATEVER itself, and
             // mapping over that Slip yielded nothing at all: Data::Tree's
@@ -26022,14 +26022,7 @@ Value Interpreter::evalUnary(Unary* u) {
             // level, silently, on every tree.
             if (opEq(op, "|")) return slipOf(b);
             if (opEq(op, "i")) return I.postfixIPub(b);
-            if (opEq(op, "+^")) { // bitwise NOT: -(x+1), exact at any width
-                if (Value bi; bigNumAsInt(b, bi)) return rtPrefixBitNot(bi);
-                if (b.big()) {
-                    BigInt res = BigInt(0) - (*b.big() + BigInt(1));
-                    return res.fitsLL() ? Value::integer(res.toLL()) : Value::bigint(res);
-                }
-                return Value::integer(~b.toInt());
-            }
+            if (opEq(op, "+^")) return rtPrefixBitNot(b);
             return Value::boolean(!I.boolify(b)); // ! / not
         };
         return code;
@@ -26096,11 +26089,6 @@ Value Interpreter::evalUnary(Unary* u) {
     const bool undefOperand = v.t == VT::Any || v.t == VT::Type || v.t == VT::Nil ||
                               (v.t == VT::Array && v.arr() && v.enumName().empty());
     if (opEq(u->op, "+") || opEq(u->op, "-")) {
-        // a Failure throws what it holds; a handled one is NaN (Rakudo's)
-        if (RAKUPP_UNLIKELY(v.t == VT::Hash) && v.hashKind == "Failure") {
-            failureDetonate(v);
-            return Value::number(std::numeric_limits<double>::quiet_NaN());
-        }
         if (!undefOperand) return prefixNumeric(u->op, v);
         UninitNameScope nm(*this, uninitNameOf(u->operand.get()));   // the warning names `$u`
         return prefixNumeric(u->op, v);

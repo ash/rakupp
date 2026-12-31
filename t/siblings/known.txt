@@ -7,11 +7,7 @@ adverb-and-infix/adv-complex
 adverb-and-infix/adv-inf
 adverb-and-infix/range-div0-lazy
 adverb-and-infix/range-inf-div0
-adverb-and-infix/rev-div
 adverb-and-infix/rev-div2
-adverb-and-infix/rr1
-adverb-and-infix/rr2
-adverb-and-infix/rr4
 adverb-and-infix/rr6
 adverb-and-infix/rr8
 adverb-and-infix/sym1
@@ -181,7 +177,6 @@ rakuast-names/ra-pkg-who
 readonly-errors/grab-typeobj
 readonly-errors/range-div0
 readonly-errors/range-excl-div0
-readonly-errors/range-rev-div
 readonly-errors/ro-bind
 readonly-errors/ro-chars-incr
 readonly-errors/ro-sub-call-incr
@@ -519,7 +514,6 @@ buf-param-grown/placeholder-sub
 defer-to-core/accepts
 defer-to-core/implicit-Bool
 reduce-named-arguments/one-list-and-a-named-max
-reduce-named-arguments/one-range-and-a-named
 object-list-view/assigned-as-one-item
 object-list-view/is-array-slip
 object-list-view/mixin-list

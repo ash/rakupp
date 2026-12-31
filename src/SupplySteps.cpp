@@ -83,8 +83,9 @@ void extremeStep(Interpreter& I, Value& step, const std::string& op, const Value
     Value& st = stateOf(step);
     Value by = get(step, "arg");
     const bool cmpFn = by.t == VT::Code && supplyByArity(by) >= 2;
-    // an undefined value is passed over, as by the list methods
-    if (!defined(v)) return;
+    // an undefined value is passed over, as by the list methods (but `minmax`
+    // compares a Failure, which throws, where `min` and `max` ask if it is defined)
+    if (!defined(v) && !(op == "minmax" && v.t == VT::Hash && v.hashKind == "Failure")) return;
     Value key = v;
     if (by.t == VT::Code && !cmpFn) key = I.callCallable(by, ValueList{v});
     auto before = [&](const Value& a, const Value& b) {   // a sorts before b
@@ -170,7 +171,7 @@ void combStep(Interpreter& I, Value& step, const Value* in, ValueList& next, boo
         if (byCount && n > 1 && !carry.empty()) push(Value::str(carry));
         (*st.hash())["carry"] = Value::str("");
     } else {
-        std::string text = carry + in->toStr();
+        std::string text = carry + I.strOf(*in);   // (a Failure throws here)
         carry.clear();
         if (byRegex) {
             Value gAdv = Value::pair("g", Value::boolean(true));

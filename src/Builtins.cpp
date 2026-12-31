@@ -1464,7 +1464,7 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
                 // (TAP feeds its parser that way — issue #34).
                 bool chomp = !step.hash()->count("chomp") || (*step.hash())["chomp"].truthy();
                 std::string buf = state.hash()->count("buf") ? (*state.hash())["buf"].toStr() : std::string();
-                buf += v.toStr();
+                buf += strOf(v);   // (a Failure throws here)
                 size_t start = 0;
                 if (op == "lines") {
                     // the same logical-newline set a Str breaks on — and a tail that

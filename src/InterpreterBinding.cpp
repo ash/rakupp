@@ -9719,18 +9719,20 @@ Value Interpreter::minMaxPairsOf(const std::vector<std::pair<Value, Value>>& kvs
     if (fn.t == VT::Code && fn.code()) return byCallableMinMaxPairs(kvs, fn, wantMax);
     Value out = Value::array(); out.isList = true;
     if (kvs.empty()) return out;
-    Value best = kvs[0].second;
-    for (auto& kv : kvs) {
-        Value c = applyArith("cmp", kv.second, best);
-        if (wantMax ? c.toInt() > 0 : c.toInt() < 0) best = kv.second;
+    // (the first is compared with nothing, so a lone Failure is its own extreme)
+    std::vector<size_t> at{0};
+    for (size_t i = 1; i < kvs.size(); i++) {
+        const long long c = applyArith("cmp", kvs[i].second, kvs[at[0]].second).toInt();
+        if (wantMax ? c > 0 : c < 0) at.assign(1, i);
+        else if (c == 0) at.push_back(i);
     }
-    for (auto& kv : kvs)
-        if (applyArith("cmp", kv.second, best).toInt() == 0) {
-            Value p = Value::pair(kv.first.toStr(), kv.second);
-            // (the key as it is: an index, or a Set's Rat or object; a plain Str is the pair's own)
-            if (kv.first.t != VT::Str || kv.first.isAllomorph()) p.setPairKey(kv.first);
-            out.arr()->push_back(p);
-        }
+    for (size_t i : at) {
+        const auto& kv = kvs[i];
+        Value p = Value::pair(kv.first.toStr(), kv.second);
+        // (the key as it is: an index, or a Set's Rat or object; a plain Str is the pair's own)
+        if (kv.first.t != VT::Str || kv.first.isAllomorph()) p.setPairKey(kv.first);
+        out.arr()->push_back(p);
+    }
     return out;
 }
 

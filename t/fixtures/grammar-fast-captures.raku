@@ -34,7 +34,7 @@ my %t =
   p13 => <aab,b,b aa b b,b>, p14 => <1,2,3 1 1,>, p15 => <ab1cd 1 a>, p16 => <a/b/c a/ abc/ab>,
   p17 => ('a = b', 'a=b ; c;d', 'a ='), p18 => <abc ab>, p19 => <xxyx x y>, p20 => <abc a>,
   TOP => <1-a q1q2q3 q>;
-for %t.keys.sort(*.substr(1).Int // 99) -> $r {
+for %t.keys.sort({ .substr(1).Int // 99 }) -> $r {
     for |%t{$r} -> $text {
         for (Nil, A) -> $act {
             for <parse subparse> -> $how {

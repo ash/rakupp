@@ -1,0 +1,47 @@
+# src/Value.cpp valueCmp (failureCmp), src/InterpreterOperators.cpp (prefixNumeric, applyReduce, hyperWalk), src/InterpreterRegex.cpp hyperCore.
+# The class: comparing a Failure uses it, so whatever orders values throws what an unhandled one carries; and an operator given a Failure (or another engine object kept in a hash) sees one item, not the hash's slots.
+# Found by t/oracle/hyper-bits.raku (NUMERIC-PARALLEL-PLAN P0): `[min] (1e0, 2e0) »/« (1e0, 0e0)` was 1e0.
+=== the-extremes-of-a-quotient
+my @o = 1e0, 2e0; my @z = 1e0, 0e0; sub t(&c) { my $r = c(); say $r ~~ Failure ?? 'Failure' !! $r; CATCH { default { say .^name, ': ', .message } } }; t { [min] (@o »/« @z) }; t { [max] (@o »/« @z) }; t { (@o »/« @z).min }; t { (@o »/« @z).max }; t { (@o »/« @z).minmax }; t { (@o »/« @z).sort.List }; t { min(@o »/« @z) }; t { max(@o »/« @z) }; t { minmax(@o »/« @z) }; t { sort(@o »/« @z).List }; t { [min] (@o »/« (0e0, 1e0)) }; t { [minmax] (@o »/« @z) };
+=== wherever-it-stands
+sub f { fail 'boo' }; for ^3 -> $at { for <min max minmax sort> -> $m { my @l = 3, 1, 2; my $l = (^3).map({ $_ == $at ?? f() !! @l[$_] }).List; try { my $r = $l."$m"(); $r = $r.elems if $m eq 'sort'; say "$at $m ", $r; CATCH { default { say "$at $m ", .message } } } } };
+=== alone
+sub f { fail 'boo' }; sub t(&c) { my $r = c(); if $r ~~ Failure { say 'Failure ', $r.handled; $r.so } else { say $r }; CATCH { default { say .message } } }; t { (f(),).min }; t { (f(),).max }; t { [min] (f(),) }; t { [max] (f(),) }; t { min f() }; t { max (f(),) }; t { (f(),).min({ 1 }) }; t { (f(),).min(:k).elems }; t { (f(),).sort.elems }; t { (f(),).minpairs.elems }; t { (f(),).maxpairs.elems };
+=== beside-undefined-values
+sub f { fail 'boo' }; sub t(&c) { my $r = c(); if $r ~~ Failure { say 'Failure'; $r.so } else { say $r }; CATCH { default { say .message } } }; t { (Nil, f()).min }; t { (Any, f(), Any).max }; t { [min] Any, f() }; t { [max] f(), Any }; t { Any max f() }; t { f() min Any }; t { (3, Nil, 2).min }; t { [min] (3, Any, 2) }; t { [max] (3, Int, 2) }; t { (3, Any, 2).max }; t { (3, Failure, 2).min }; t { [min] 3, Failure, 2 };
+=== beside-an-infinity
+sub f { fail 'boo' }; sub t(&c) { my $r = c(); if $r ~~ Failure { say 'Failure'; $r.so } else { say $r }; CATCH { default { say .message } } }; t { Inf cmp f() }; t { f() cmp Inf }; t { -Inf cmp f() }; t { NaN cmp f() }; t { (Inf, f()).max }; t { (Inf, f()).min }; t { (f(), Inf).max }; t { (Inf, f()).sort.elems }; t { Inf max f() }; t { f() min Inf }; t { [max] Inf, f() }; t { Inf before f() }; t { (Inf, f(), 1).minmax }; t { (NaN, f()).sort.elems }; t { (NaN, f()).min }; t { Inf <=> f() }; t { Inf leg f() };
+=== as-operators
+sub f { fail 'boo' }; sub t(&c) { my $r = c(); if $r ~~ Failure { say 'Failure'; $r.so } else { say $r }; CATCH { default { say .message } } }; t { 1 min f() }; t { f() max 1 }; t { 1 minmax f() }; t { f() cmp 1 }; t { 'a' cmp f() }; t { f() leg 1 }; t { f() <=> 1 }; t { f() before 1 }; t { 1 after f() }; t { f() cmp f() }; t { my $m = 3; $m max= f(); $m }; t { my $m = 3; $m min= f(); $m }; t { min 1, f() }; t { max f(), 1, 2 }; t { minmax 1, f() };
+=== a-handled-one
+sub h { my $f = (sub { fail 'boo' })(); $f.so; $f }; sub t(&c) { my $r = c(); if $r ~~ Failure { say 'Failure ', $r.handled } else { say $r }; CATCH { default { say 'died ', .message } } }; t { (3, h(), 2).min }; t { (3, h(), 2).max }; t { [min] 3, h(), 2 }; t { [max] 3, h(), 2 }; t { 3 min h() }; t { 3 max h() }; t { h() cmp 3 }; t { 3 cmp h() }; t { h() cmp 'a' }; t { h() cmp h() }; t { h() before 3 }; t { (3, h(), -2).sort.map({ $_ ~~ Failure ?? 'F' !! $_ }).List }; t { ('b', h(), 'a').sort.map({ $_ ~~ Failure ?? 'F' !! $_ }).List }; t { ('b', h(), 'a').max };
+=== by-a-key-or-a-comparator
+sub f { fail 'boo' }; sub t(&c) { my $r = c(); if $r ~~ Failure { say 'Failure'; $r.so } else { say $r }; CATCH { default { say .message } } }; t { (3, f(), 2).min(-*) }; t { (3, f(), 2).max(-*) }; t { (3, f(), 2).minmax(-*) }; t { (3, f(), 2).sort(-*).List }; t { (3, f(), 2).max(:by(-*)) }; t { (3, f(), 2).min({ $^a <=> $^b }) }; t { (3, f(), 2).sort({ $^b cmp $^a }).List }; t { (3, f(), 2).sort(&infix:<leg>).List }; t { (3, f(), 2).sort(*.Str).List };
+=== a-key-that-does-not-use-it
+sub f { fail 'boo' }; say (3, f(), 2).sort({ 1 }).elems; say (3, f(), 2).sort(*.defined).elems; say (3, f(), 2).max({ $_ // 0 }); say (3, f(), 2).max({ .defined }); say (3, f(), 2).sort({ ($^a // 0) <=> ($^b // 0) }).elems;
+=== a-key-that-is-one
+sub f { fail 'boo' }; sub t(&c) { say c(); CATCH { default { say .message } } }; my &k = { $_ == 1 ?? f() !! $_ }; t { (3, 1, 2).min(&k) }; t { (3, 1, 2).max(&k) }; t { (3, 1, 2).minmax(&k) }; t { (3, 1, 2).sort(&k).List }; t { (3, 1, 2).sort({ (0, k($_)) }).List };
+=== with-an-adverb
+sub f { fail 'boo' }; sub t(&c) { say c(); CATCH { default { say .message } } }; for <k v kv p> -> $a { t { (3, f(), 2).min(|($a => True)).elems }; t { (3, f(), 2).max(|($a => True)).elems } }; t { (3, f(), 2).sort(:k).List }; t { (3, f(), 2).minpairs }; t { (3, f(), 2).maxpairs };
+=== lists-of-every-kind
+sub f { fail 'boo' }; sub t(&c) { say c(); CATCH { default { say .^name, ' ', .message } } }; t { my @a = 1, f(), 2; @a.min }; t { my @a = 1, f(), 2; @a.sort.List }; t { my @a = 1, f(), 2; @a .= sort; @a.elems }; t { (gather { take 1; take f(); take 2 }).min }; t { (1..3).map({ $_ == 2 ?? f() !! $_ }).min }; t { (1..3).map({ $_ == 2 ?? f() !! $_ }).sort.List }; t { (1, f(), 2).Seq.max }; t { ('b', f(), 'a').min }; t { ('b', f(), 'a').sort.List }; t { (1, f(), 2).race.min }; t { (1, f(), 2).hyper.sort.List }; t { (f(), f()).min }; t { (f(), f()).sort.List }; t { <1 x 3>.map(*.Int).max }; t { <1 x 3>.map(*.Int).min }; t { <1 x 3>.map(+*).sort.List };
+=== inside-another-value
+sub f { fail 'boo' }; sub t(&c) { say c(); CATCH { default { say .message } } }; t { (1, f()) cmp (1, 2) }; t { (0, f()) cmp (1, 2) }; t { (a => f()) cmp (a => 1) }; t { (b => f()) cmp (a => 1) }; t { ((1, f()), (1, 2)).min }; t { ((1, f()), (1, 2)).sort.List }; t { my %h = a => 1, b => f(), c => 0; %h.values.min }; t { my %h = a => 1, b => f(); %h.sort(*.value).elems }; t { my %h = a => 1, b => f(); %h.sort.elems }; t { my %h = a => 1, b => f(); %h.min.key };
+=== reductions-and-metaoperators
+sub f { fail 'boo' }; sub t(&c) { say c().List; CATCH { default { say .message } } }; t { [\min] 3, f(), 2 }; t { [\max] 3, f(), 2 }; t { (3, f(), 2).reduce(&infix:<min>) }; t { (3, f(), 2).reduce(&[max]) }; t { (3, f(), 2).reduce(&min) }; t { (3, f(), 2).produce(&infix:<max>) }; t { (1, 2) Zmin (f(), 1) }; t { [Zmin] (1, 2), (f(), 1) }; t { (1, 2) Xmax (f(), 1) }; t { [Xmin] (1, 2), (f(), 1) };
+=== a-hyper-over-one
+sub f { fail 'boo' }; sub t(&c) { say c(); CATCH { default { say .^name, ' ', .message } } }; t { (1, f(), 2) »min» 1 }; t { (1, f(), 2) »max« (1, 2, 3) }; t { (1, f(), 2) »+» 1 }; t { (1, f(), 2) »~» 'x' }; t { (1, f(), 2) »<» 1 }; t { f() »+» 1 }; t { (1, f(), 2) »//» 7 }; t { -« (1, f(), 2) }; t { ~« (1, f(), 2) }; t { ?« (1, f(), 2) }; t { !« (1, f(), 2) }; t { my @a = 1, f(); @a»++ }; t { [«min»] (1, 2), (f(), 1) }; t { my %h = a => f(); %h »+» 1 };
+=== a-hyper-over-a-date
+say (Date.new('2020-01-01'), Date.new('2020-01-05')) »-» 1; say (Date.new('2020-01-01'),) »eq» '2020-01-01'; say (DateTime.new(0), DateTime.new(9)) »cmp» DateTime.new(5); say ~« (Date.new('2020-01-01'), 2.5); say (Date.new('2020-01-03') «-» (Date.new('2020-01-01'), Date.new('2020-01-02')));
+=== a-hyper-over-what-is-a-hash
+my %h = a => 1, b => 2; say (%h »+» 1).sort; say (-« %h).sort; say (%h »+« %h).sort; say (bag(<a a b>) »+» 1).sort(*.key); say (%h.Map »*» 2).sort; say ({ a => 1 }, { a => 2 }) »+» 1;
+=== a-prefix-given-one
+sub f { fail 'boo' }; sub t(&c) { my $r = c(); say $r ~~ Failure ?? 'Failure' !! $r; CATCH { default { say .message } } }; t { -f() }; t { (-*)(f()) }; t { (+*)(f()) }; t { (~*)(f()) }; t { +^f() }; t { (+^*)(f()) }; t { ^f() }; t { (f(), 1).map(-*).elems }; t { &prefix:<->(f()) };
+=== a-hyper-minus-keeps-the-sign
+say (-« (0e0, 1, -2.5, 0)).raku; my @n = 0e0, -0e0; say (-« @n).raku;
+=== compiled-the-extremes
+my @o = 1e0, 2e0; my @z = 1e0, 0e0; my $q = 0; my $r = try { ([min] (@o »/« @z)) + $q }; say $r.defined, ' ', $!.^name; $r = try { (@o »/« @z).min + $q }; say $r.defined; $r = try { (@o »/« @z).max + $q }; say $r.defined; $r = try { (@o »/« @z).sort.elems + $q }; say $r.defined; $r = try { ([max] (@o »/« @z)) + $q }; say $r.defined; $r = try { (@o »/« @z).minmax.elems + $q }; say $r.defined;
+=== compiled-keys-and-prefixes
+sub a { 3, +"x", 2 }; my $r = try { a().max(-*) }; say $r.defined; $r = try { a().sort(-*).elems }; say $r.defined; $r = try { a().sort({ $^a <=> $^b }).elems }; say $r.defined; $r = try { a().min(:k).elems }; say $r.defined; $r = try { 3 max a()[1] }; say $r.defined; $r = try { -a()[1] }; say $r.defined; $r = try { +^a()[1] }; say $r.defined; $r = try { Inf max a()[1] }; say $r;
+=== compiled-hypers
+sub a { 3, +"x", 2 }; my $r = try { (a() »min» 1).elems }; say $r.defined, ' ', $!.^name; $r = try { (a() »+» 1).elems }; say $r.defined; $r = try { (-« a()).elems }; say $r.defined; say (Date.new('2020-01-05'),) »-» 1; my @d = 0e0, 1; say (-« @d).raku;

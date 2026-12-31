@@ -5197,7 +5197,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 mergeQuietly(items, [&](size_t x, size_t y) {
                     const Value& xa = items[x]; const Value& yb = items[y];
                     bool nx = xa.t == VT::Num && std::isnan(xa.n), ny = yb.t == VT::Num && std::isnan(yb.n);
-                    if (nx || ny) return nx && !ny; // NaN sorts after everything
+                    if ((nx || ny) && xa.t != VT::Hash && yb.t != VT::Hash) return nx && !ny; // NaN sorts after everything
                     return valueCmp(xa, yb) > 0;
                 });
             }

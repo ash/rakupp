@@ -1,0 +1,258 @@
+=== the-extremes-of-a-quotient
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 1 by zero using /
+| X::Numeric::DivideByZero: Attempt to divide 2 by zero using /
+[exit 0]
+=== wherever-it-stands
+| 0 min boo
+| 0 max boo
+| 0 minmax boo
+| 0 sort boo
+| 1 min boo
+| 1 max boo
+| 1 minmax boo
+| 1 sort boo
+| 2 min boo
+| 2 max boo
+| 2 minmax boo
+| 2 sort boo
+[exit 0]
+=== alone
+| Failure False
+| Failure False
+| Failure False
+| Failure False
+| Failure False
+| Failure False
+| Failure False
+| 1
+| 1
+| 1
+| 1
+[exit 0]
+=== beside-undefined-values
+| Failure
+| Failure
+| Failure
+| Failure
+| Failure
+| Failure
+| 2
+| 2
+| 3
+| 3
+| 2
+| 2
+[exit 0]
+=== beside-an-infinity
+| More
+| Less
+| Less
+| boo
+| Inf
+| Failure
+| Inf
+| 2
+| Inf
+| Failure
+| Inf
+| False
+| boo
+| boo
+| boo
+| boo
+| boo
+[exit 0]
+=== as-operators
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+[exit 0]
+=== a-handled-one
+| Failure True
+| 3
+| Failure True
+| 3
+| Failure True
+| 3
+| Less
+| More
+| Less
+| Same
+| True
+| (F -2 3)
+| (F a b)
+| b
+[exit 0]
+=== by-a-key-or-a-comparator
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+[exit 0]
+=== a-key-that-does-not-use-it
+| 3
+| 3
+| 3
+| 3
+| 3
+[exit 0]
+=== a-key-that-is-one
+| boo
+| boo
+| boo
+| boo
+| boo
+[exit 0]
+=== with-an-adverb
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+[exit 0]
+=== lists-of-every-kind
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::Str::Numeric Cannot convert string to number: base-10 number must begin with valid digits or '.' in '<HERE>x' (indicated by <HERE>)
+| X::Str::Numeric Cannot convert string to number: base-10 number must begin with valid digits or '.' in '<HERE>x' (indicated by <HERE>)
+| X::Str::Numeric Cannot convert string to number: base-10 number must begin with valid digits or '.' in '<HERE>x' (indicated by <HERE>)
+[exit 0]
+=== inside-another-value
+| boo
+| Less
+| boo
+| More
+| boo
+| boo
+| boo
+| boo
+| 2
+| a
+[exit 0]
+=== reductions-and-metaoperators
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+[exit 0]
+=== a-hyper-over-one
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+| (1 7 2)
+| X::AdHoc boo
+| X::AdHoc boo
+| (True False True)
+| (False True False)
+| X::AdHoc boo
+| X::AdHoc boo
+| X::AdHoc boo
+[exit 0]
+=== a-hyper-over-a-date
+| (2019-12-31 2020-01-04)
+| (True)
+| (Less More)
+| (2020-01-01 2.5)
+| (2 1)
+[exit 0]
+=== a-hyper-over-what-is-a-hash
+| (a => 2 b => 3)
+| (a => -1 b => -2)
+| (a => 2 b => 4)
+| (a => 3 b => 2)
+| (a => 2 b => 4)
+| ({a => 2} {a => 3})
+[exit 0]
+=== a-prefix-given-one
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+| boo
+[exit 0]
+=== a-hyper-minus-keeps-the-sign
+| (-0e0, -1, 2.5, 0)
+| [-0e0, 0e0]
+[exit 0]
+=== compiled-the-extremes
+| False X::Numeric::DivideByZero
+| False
+| False
+| False
+| False
+| False
+[exit 0]
+=== compiled-keys-and-prefixes
+| False
+| False
+| False
+| False
+| False
+| False
+| False
+| (Any)
+[exit 0]
+=== compiled-hypers
+| False X::Str::Numeric
+| False
+| False
+| (2020-01-04)
+| [-0e0, -1]
+[exit 0]
