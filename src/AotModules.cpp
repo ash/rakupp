@@ -525,7 +525,7 @@ Value rtAotAttr(Interpreter& I, const Value& self, Expr* node, const char* own) 
             auto it = od->attrs.find(ve->attrBare);
             if (it != od->attrs.end()) {
                 Interpreter::ParStripe rs(I, &it->second);
-                return it->second;
+                return ve->name[0] == '$' ? rtItemized(it->second) : it->second;   // (one item, as interpreted)
             }
         }
     }

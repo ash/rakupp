@@ -2665,7 +2665,7 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                 for (auto& k : keys) {
                     o += f ? " = " : ", "; f = false;
                     Value val = v.hash()->at(k);
-                    if (val.t == VT::Array || val.t == VT::Hash) val.itemized = true;
+                    if (val.t == VT::Array || val.t == VT::Hash || val.t == VT::Range) val.itemized = true;
                     std::string rv = rakuRepr(val, depth + 1, seen);
                     // the key's OWN spelling, not the payload's index string —
                     // an object hash indexes by identity (`Str|a`), so asking
@@ -2690,7 +2690,7 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                     for (auto& k : keys) {
                         o += f ? " = " : ", "; f = false;
                         Value val = v.hash()->at(k);
-                        if (val.t == VT::Array || val.t == VT::Hash) val.itemized = true;
+                        if (val.t == VT::Array || val.t == VT::Hash || val.t == VT::Range) val.itemized = true;
                         std::string rv = rakuRepr(val, depth + 1, seen);
                         o += rakuIdentKey(k) ? ":" + k + "(" + rv + ")"
                                              : rakuStrLit(k) + " => " + rv;
@@ -2707,7 +2707,7 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
                 // stored there is itemized whether or not the flag happens to be set
                 // — `%h<k> = [1,2]` set it, `my %h = k => [1,2]` never did, and
                 // Rakudo renders `$[1, 2]` for both.
-                if (val.t == VT::Array || val.t == VT::Hash) val.itemized = true;
+                if (val.t == VT::Array || val.t == VT::Hash || val.t == VT::Range) val.itemized = true;
                 bool wasElem = g_reprInArrayElem; g_reprInArrayElem = false;
                 std::string rv = rakuRepr(val, depth + 1, seen);
                 g_reprInArrayElem = wasElem;

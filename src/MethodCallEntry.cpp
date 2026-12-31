@@ -283,7 +283,7 @@ std::optional<Value> Interpreter::methodCallEntry(const Value& inv, const std::s
                         out.arr()->push_back(src[i]);
                         // (a nested Array or Hash of an Array is in a container)
                         Value& e = out.arr()->back();
-                        if (!inv.isList && (e.t == VT::Array || e.t == VT::Hash)) e.itemized = true;
+                        if (!inv.isList && (e.t == VT::Array || e.t == VT::Hash || e.t == VT::Range)) e.itemized = true;
                     }
                     return out;
                 }

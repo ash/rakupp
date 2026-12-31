@@ -4740,7 +4740,7 @@ void Interpreter::assignListTarget(ListExpr* lst, const Value& rhs, bool isBindi
                     // `($(1, 2), 3, Any)`, not three loose values (sheet LA-31),
                     // and an inner Range too: `(1..2), 3` gives $a 1..2.
                     Value e = it;
-                    if (e.t == VT::Array || e.t == VT::Hash) e.itemized = true;
+                    if (e.t == VT::Array || e.t == VT::Hash || e.t == VT::Range) e.itemized = true;
                     vals.push_back(std::move(e));
                 }
             }
@@ -8281,7 +8281,7 @@ void Interpreter::arrayStore(Value& lvRef, Value& rhs, bool isAssign, bool dolla
         (rhs.hashKind == "Blob" || rhs.hashKind == "Buf")) {
         raceW(lv) = coerceArray(rhs, isNativeScalarName(lv->ofType()));
     }
-    else if (isAssign && (dollarSource || rhs.itemized) && rhs.t == VT::Range) {
+    else if (isAssign && rhs.itemized && rhs.t == VT::Range) {
         // a $-container ITEMIZES: `my @r = $r` is ONE element (the
         // Range), unlike the flattening `my @r = 1..5`, and so do
         // `$(1..5)` and `(1..5).item` (Array/List itemization is wider

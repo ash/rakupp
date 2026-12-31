@@ -67,8 +67,8 @@ bool Interpreter::attrReadLane(const VarExpr* ve, ExecContext& tc, Value& out) {
         raceAttr(od, slot, RaceAcc::Read);
         out = *slot;
     }
-    // `$.a` is `$(self.a)`: an item
-    if (lane == 2 && (out.t == VT::Array || out.t == VT::Hash) && out.hashKind != "Proxy") out.itemized = true;
+    // `$.a` is `$(self.a)`, and `$!a` the Scalar itself: an item
+    if (ve->name[0] == '$' && (out.t == VT::Array || out.t == VT::Hash || out.t == VT::Range) && out.hashKind != "Proxy") out.itemized = true;
     return true;
 }
 

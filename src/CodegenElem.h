@@ -3,6 +3,7 @@
 // has anything to say about what it holds.
 #pragma once
 #include <functional>
+#include <set>
 #include <string>
 #include "HeldPlaces.h"
 #include <map>
@@ -67,6 +68,9 @@ bool calmExpr(const Expr* e, const std::function<bool(const std::string&)>& decl
 std::string inOrder(const std::string& call, const std::vector<std::string>& args, bool byValue = false);
 // …and `fn` with `n` arguments; `boxed` is their ValueList
 std::string inOrder(const std::string& fn, size_t n, const std::function<std::string(size_t)>& arg, const std::string& boxed);
+// A subscript's key that is a slice when it holds a list: a name that holds one
+// as itself (`$_`, a sigilless name, a `$` in `bound`), a ternary with such an arm
+bool keyMayHoldList(const Expr* k, const std::set<std::string>& bound);   // (codegen/Operators.cpp)
 // The operators whose own arithmetic starts an undefined left side right
 inline bool opStartsItself(const std::string& op) { return op == "+" || op == "-" || op == "~" || op == "+|" || op == "+^"; }
 // `C[k] op= EXPR` through RtElemOp, `via` the code that applies an operator of

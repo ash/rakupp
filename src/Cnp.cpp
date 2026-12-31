@@ -619,7 +619,7 @@ int rk_cnp_idxset(RkCnpFrame* f, uint64_t site, uint64_t val) {
             }
         if (v.t == VT::Nil) v = cur->ofType().empty() ? Value::typeObj("Any") : typedElemDefault(*cur);   // (`my int @a`: 0)
         v.readonly = v.immutableBind = false;
-        if ((v.t == VT::Array || v.t == VT::Hash) && !v.itemized) v.itemized = true;
+        if ((v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) && !v.itemized) v.itemized = true;
         v.setNatBits(0); v.natSigned = v.natFloat = false;
         rtIndexRef(*cur, regValue(f, (uint64_t)s.keys.back()), s.hash.back() != 0) = std::move(v);
         setView(f, (uint64_t)s.base);   // (the store may have unpacked, grown or replaced it)

@@ -1666,7 +1666,7 @@ inline void paramTakesValue(Interpreter& I, Value& v) {
 // (pointyVarValue is the value it binds, which compiled code binds too: rtPointyBind)
 inline void pointyVarValue(Interpreter& I, char sigil, Value& v) {
     if (sigil == '$') { paramTakesValue(I, v); v.readonly = true; itemizeScalar(v); }
-    else if ((sigil == '@' || sigil == '%') && (v.t == VT::Array || v.t == VT::Hash)) v.itemized = false;
+    else if ((sigil == '@' || sigil == '%') && (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range)) v.itemized = false;
 }
 inline void bindPointyVar(Interpreter& I, Env& scope, const std::string& name, Value v) {
     pointyVarValue(I, name[0], v);

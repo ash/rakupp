@@ -3699,14 +3699,16 @@ Value rtSlipVal(const Value& v) {
 // Deliberately uniform: Rakudo's literal `Empty xx 3` keeps three Empty elements
 // only because its constant-folded LHS skips the thunk — the SAME Slip through a
 // variable, a call, or `Slip.new` splices there too. Roast asserts neither.
-void rtXxAppend(ValueList& out, Value one) {
+void rtXxAppend(ValueList& out, Value one, bool held) {
     if (one.t == VT::Array && one.arr() && one.isList && one.s == "Slip")
         for (auto& e : *one.arr()) out.push_back(e);
     else {
         // a Seq replication is CACHED: the copies are plain lists, not Seqs
         // that would each be consumable on their own (sheet LA-32)
         if (one.t == VT::Array && one.isList && one.s == "Seq") one.s.clear();
-        out.push_back(std::move(one));
+        // …and each is the value, not the scalar it came out of: `($x xx 2).flat` opens both
+        // (`$x xx *` hands out the scalar)
+        out.push_back(held ? std::move(one) : unitemized(std::move(one)));
     }
 }
 
@@ -4534,7 +4536,8 @@ static Value coerceArrayAs(const Value& v, bool nativeTarget, bool storeNil, boo
     // (Rakudo: Array[Bool].new(Bool)). `()` still empties. (issue #37)
     if (v.t == VT::Nil) { Value a = Value::array(); a.arr()->push_back(Value::typeObj("Any")); return a; }
     // (…and so is an engine object kept in a hash: `my @a = DateTime.new(0)`)
-    if (v.t == VT::Hash && v.hash() && (v.itemized || opaqueHashKind(v.hashKind))) {
+    // (…and a Range a scalar holds, as an Array it holds is below)
+    if ((v.t == VT::Range && v.itemized) || (v.t == VT::Hash && v.hash() && (v.itemized || opaqueHashKind(v.hashKind)))) {
         Value a = Value::array(); a.arr()->push_back(v); return a;
     }
     // `my @a = %h` / `my @a = set(1)` is an ARRAY of the pairs — hashToPairs
@@ -4647,7 +4650,7 @@ std::function<bool(const Value&, ValueList&)> g_objListItems;
 [[noreturn]] void throwHashOddNumber(long long stored, const Value& last) {
     const long long found = 2 * stored + 1;
     Value shown = last;
-    if (shown.t == VT::Array || shown.t == VT::Hash) shown.itemized = true; // a hash value is itemized
+    if (shown.t == VT::Array || shown.t == VT::Hash || shown.t == VT::Range) shown.itemized = true; // a hash value is itemized
     std::string repr = g_rakuRepr ? g_rakuRepr(shown) : shown.gist();
     if (last.t == VT::Any || last.t == VT::Type) repr = "type object '" + last.typeName() + "'";   // (Rakudo's words)
     std::string msg = "Odd number of elements found where hash initializer expected:\n";
@@ -4677,7 +4680,7 @@ static void itemizeHashValues(Value& h) {
     for (auto& kv : *h.hash()) {
         Value& e = kv.second;
         if ((e.t == VT::Array && e.hashKind != "Capture" && e.enumName().empty()) ||
-            (e.t == VT::Hash && e.hashKind.empty()))
+            (e.t == VT::Hash && e.hashKind.empty()) || e.t == VT::Range)
             e.itemized = true;
     }
 }

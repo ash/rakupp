@@ -329,7 +329,7 @@ static void flatOneInto(const Value& x, bool ofArray, bool hammer, ValueList& ou
     // and `.raku` says so: `[1, (2, 3)].flat` is `(1, $(2, 3))` (sheet LA-34),
     // `([1, [2]],).flat(1, :hammer)` is `(1, $[2])`.
     Value keep = x;
-    if (ofArray && (keep.t == VT::Array || keep.t == VT::Hash)) keep.itemized = true;
+    if (ofArray && (keep.t == VT::Array || keep.t == VT::Hash || keep.t == VT::Range)) keep.itemized = true;
     out.push_back(std::move(keep));
 }
 // `.flat`'s arguments: `:hammer`, and the level count. No count, `*`,
@@ -443,6 +443,8 @@ static void parseRotorSpecs(const ValueList& args, bool isBatch,
     // the sizes inside it.
     ValueList flatArgs;
     for (auto& a : args) {
+        // (a Range a scalar holds is one size, how many it has)
+        if (a.t == VT::Range && a.itemized && !isEndlessRange(a)) { flatArgs.push_back(Value::integer(a.toInt())); continue; }
         // an ENDLESS range of sizes (`.rotor(1..*)`) is read as far as any list
         // could need: every size takes at least one element
         if (a.t == VT::Range && isEndlessRange(a)) {
@@ -5873,7 +5875,7 @@ std::optional<Value> Interpreter::methodCallTail(const Value& inv, const MName& 
                 // (a List's elements are bare values, and stay as they are)
                 if (inv.t == VT::Array && !inv.isList)
                     for (auto& e : items)
-                        if ((e.t == VT::Array || e.t == VT::Hash) && !e.itemized) e.itemized = true;
+                        if ((e.t == VT::Array || e.t == VT::Hash || e.t == VT::Range) && !e.itemized) e.itemized = true;
                 for (size_t i = 0; i < items.size(); i++) {
                     if (m == "kv") { out.arr()->push_back(Value::integer((long long)i)); out.arr()->push_back(items[i]); }
                     else if (m == "antipairs") { // value => index

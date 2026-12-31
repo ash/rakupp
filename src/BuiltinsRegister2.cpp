@@ -70,8 +70,8 @@ void Interpreter::registerBuiltinsPart3() {
         Value mapper;
         if (!pos.empty() && pos[0].t == VT::Code) { mapper = pos[0]; pos.erase(pos.begin()); }
         Value list;
-        if (pos.size() == 1 && (pos[0].t == VT::Array || pos[0].t == VT::Range)) list = pos[0];
-        else { list = Value::array(flattenArgs(pos)); list.isList = true; }
+        if (pos.size() == 1 && (pos[0].t == VT::Array || (pos[0].t == VT::Range && !pos[0].itemized))) list = pos[0];
+        else { list = Value::array(pos.size() == 1 && heldAsOne(pos[0]) ? pos : flattenArgs(pos)); list.isList = true; }
         ValueList ma;
         if (mapper.t == VT::Code) ma.push_back(mapper);
         for (auto& nv : named) ma.push_back(nv);
@@ -294,7 +294,7 @@ void Interpreter::registerBuiltinsPart3() {
         for (auto& v : a) {
             if (v.t == VT::Pair && v.s == "with" && v.pairVal()) { withF = *v.pairVal(); continue; }
             // (an itemized argument is one value: `cross($l, $m)` crosses the Lists whole)
-            if (v.itemized && v.s != "Seq" && (v.t == VT::Array || v.t == VT::Hash)) { rows.push_back(ValueList{v}); continue; }
+            if (heldAsOne(v)) { rows.push_back(ValueList{v}); continue; }
             if (v.t == VT::Array && v.arr()) rows.push_back(*v.arr());
             else if (v.t == VT::Range) rows.push_back(v.flatten());
             else rows.push_back(ValueList{v});
@@ -939,7 +939,7 @@ void Interpreter::registerBuiltinsPart3() {
                 return Value::str(items.arr()->empty() ? tail : head + a[0].toStr() + tail);
             }
             // an ITEMIZED list (`$[…]`) is one thing to join, not several
-            if ((a[i].t == VT::Array || a[i].t == VT::Hash) && a[i].itemized && a[i].hashKind.empty() &&
+            if ((a[i].t == VT::Array || a[i].t == VT::Hash || a[i].t == VT::Range) && a[i].itemized && a[i].hashKind.empty() &&
                 a[i].enumName().empty()) { items.arr()->push_back(a[i]); continue; }
             for (auto& x : toList(a[i])) items.arr()->push_back(x);
         }
@@ -1126,7 +1126,7 @@ void Interpreter::registerBuiltinsPart4() {
         if (a.size() == 1) items = toList(a[0]);
         else for (auto& v : a) {
             Value e = v;
-            if (e.t == VT::Array || e.t == VT::Hash) e.itemized = true; // an argument slot is a container
+            if (e.t == VT::Array || e.t == VT::Hash || e.t == VT::Range) e.itemized = true; // an argument slot is a container
             items.push_back(e);
         }
         std::reverse(items.begin(), items.end());

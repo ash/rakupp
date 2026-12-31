@@ -217,12 +217,32 @@ here.*
 
   `@d[0, 1]».=succ` the same. A chain, `@d[…] .= map(…) .= reverse`, runs each
   call once; the first ran twice. `@d[0;*] »+=» 1` stored nothing, and stores.
+- **A list a `$` holds is one key in a compiled program too:** with
+  `my $j = (0, 1)`, `@e[$j]` is `@e[2]`. Compiled, it was the slice `@e[0, 1]`.
+- **A range a `$` holds is one item**, as an array or a list there is. That
+  holds for a parameter, an attribute, an element and a hash's value:
+
+      my @o = 1..3, 7; my @w = ^6;
+      say @w[@o[0]];                   # 3, was (1 2 3)
+      my $r = 1..3; @w[$r] = 9;        # @w[3], was @w[0]
+      say [+] $r;                      # 3, how many it has; was 6
+      sub f($r) { flat(0, $r).elems }
+      say f(1..3);                     # 2, was 4
+      sub g($r) { my @a = $r; @a.elems }
+      say g(1..3);                     # 1; compiled, it was 3
+
+  `append`, `zip`, `cross`, `Z`, `X`, `unique`, `classify`, `produce`, `rotor`,
+  `:exists` and `:delete` read it the same way. `@$r` and `$r.list` are its
+  elements. An attribute with an array is one item too: with `has $.l = [1, 2, 3]`,
+  `my @a = $!l` has one element. It had three.
 - **A store by a name that is a list is a slice.** `$_`, a sigilless name and a
   `:=` one hold a list as itself:
 
       my @w = ^6;
       for 1..2, 3..4 { @w[$_] = 7, 8 }
       say @w;                          # [0 7 8 7 8 5], was [(7 8) 1 2 3 4 5]
+- **`xx` repeats the value, not the scalar it came from:** with `my $x = [1, 2]`,
+  `($x xx 2).flat` has four elements. It had two.
 - **`+$k`, `-$k`, `^$k` and `+^$k` of a stored WhateverCode** die, as in Rakudo:
   `my $k = * - 1; say ^$k` was `^0`. `^` and `+^` of a routine die too.
 - **`.squish(:with)` of a Supply** compares each value with the one just before

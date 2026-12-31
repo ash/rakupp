@@ -5400,6 +5400,9 @@ Value rtIndexGet(const Value& base, const Value& key, bool isHash) {
     // (`my $i = *-1; @a[$i]`) only the KEY knows, and this read element one.
     if (key.t == VT::Whatever || (isHash && isStarKey(key)) || (key.t == VT::Code && key.code() && key.code()->ci().isWhateverCode))
         if (g_cbInterp) return g_cbInterp->idxW(base, key, isHash);
+    // (a list a `$` holds is ONE key: `my $j = (0, 1); @a[$j]` is @a[2], how many it has)
+    if (RAKUPP_UNLIKELY(key.itemized) && (key.t == VT::Range ? !isEndlessRange(key) : key.t == VT::Array && !isJunction(key) && !key.ext()))
+        return rtIndexGet(base, isHash ? Value::str(hashSubKey(key, &base)) : Value::integer((long long)key.flatten().size()), isHash);
     // a slice of a NATIVE array is a native array of the same type, as the
     // interpreter's is (`@ints[^2]` is `array[int].new(1, 2)`), not a List
     auto nativeSlice = [&](Value& out) {
@@ -5778,7 +5781,7 @@ bool rtTypeMatch(const Value& v, const std::string& type) {
             if (type == "Slip") return v.s == "Slip";
             return type == "Array" || type == "List" || type == "Positional" || type == "Iterable";
         case VT::Hash:    return type == "Associative" ? hashKindIsAssociative(v.hashKind)
-                                 : (type == "Hash" || type == "Map") && hashKindIsMap(v.hashKind);
+                                 : (type == "Hash" || type == "Map" || type == "Iterable") && hashKindIsMap(v.hashKind);
         case VT::Code:    return type == "Code" || type == "Callable" || type == "Routine" || type == "Block";
         // a Regex is a Method: `/a/ ~~ Callable` (and Code, Block, Routine, Method)
         case VT::Regex:   return type == "Regex" || type == "Method" || type == "Routine" ||
@@ -5807,6 +5810,7 @@ bool rtTypeMatch(const Value& v, const std::string& type) {
         // $parts = *)` asks `nqp::istype($parts, Whatever)`, and a 0 here sent
         // `stem("foo.tar.gz")` down the counted branch, answering ""
         case VT::Whatever: return type == "Whatever";
+        case VT::Range: return type == "Range" || type == "Positional" || type == "Iterable";
         default: return false;
     }
 }
@@ -6273,7 +6277,7 @@ Value Interpreter::zxOp(const std::string& op, Value l, Value r) {
         // two crossings (Z/X are not nodal — `.item` is what stops the spread)
         if (v.t == VT::Array && v.arr() && (v.itemized || isJunction(v))) return ValueList{v};   // (a junction is a value)
         if (v.t == VT::Array && v.arr()) return *v.arr();
-        if (v.t == VT::Range) return v.flatten();
+        if (v.t == VT::Range && !v.itemized) return v.flatten();
         if (v.t == VT::Str && !v.itemized && (v.hashKind == "Blob" || v.hashKind == "Buf"))
             return v.blobList();
         return ValueList{v};
@@ -6288,7 +6292,7 @@ Value Interpreter::zxOp(const std::string& op, Value l, Value r) {
     // The result is endless when no side can end it, a gather when a side is
     // one, lazy if a side was declared so (lazy-lists.t: `(g Z @b)[^3]` runs g
     // three takes deep), and otherwise a list read whole by whatever wants one.
-    auto endlessRange = [](const Value& v) { return v.t == VT::Range && !v.rNum() && v.rTo() >= 9000000000000000000LL; };
+    auto endlessRange = [](const Value& v) { return v.t == VT::Range && !v.itemized && !v.rNum() && v.rTo() >= 9000000000000000000LL; };
     auto stateOf = [](const Value& v) -> LazySeqState* {
         return v.t == VT::Array && v.ext() && v.arr() && !v.itemized ? static_cast<LazySeqState*>(v.ext().get()) : nullptr;
     };
@@ -6512,6 +6516,7 @@ Value rtReduce(Interpreter& I, const std::string& op, const Value& list, bool op
         }
     }
     else if (list.t == VT::Array && list.arr() && !list.itemized && !list.ext()) reduceArrayElems(op, list, items);   // ONE operand: its elements, one level, as the interpreter's (`[+] [[1,2],[3,4]]` is 4)
+    else if (list.t == VT::Range && list.itemized) items.push_back(list);
     else items = list.flatten();
     return I.applyReduce(op, items); // empty-list identities live there too
 }

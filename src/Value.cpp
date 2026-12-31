@@ -760,6 +760,14 @@ long long Value::toInt() const {
             if (n >= 9223372036854775807.0) return 9223372036854775807LL;
             if (n <= -9223372036854775808.0) return -9223372036854775807LL - 1;
             return (long long)n;
+        // a Range is as many as it has: `@a[$r] = 9` with $r = 1..3 is `@a[3]`
+        case VT::Range: {
+            if (rNum() || big()) return (long long)flatten().size();
+            const long long lo = rFrom(), hi = rTo();
+            if (hi >= 9000000000000000000LL) return 9223372036854775807LL;
+            const long long n1 = hi - lo + 1 - (rExFrom() ? 1 : 0) - (rExTo() ? 1 : 0);
+            return n1 > 0 ? n1 : 0;
+        }
         // a Complex with a zero imaginary part is its real part (`sprintf "%d",
         // 3+0i` answered 0); a non-zero one has no integer — the method arm's error
         case VT::Complex:

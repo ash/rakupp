@@ -3094,8 +3094,7 @@ void Interpreter::registerBuiltinsPart2() {
             // `my $l = (5, 7)` is `((5 7))`, as Rakudo answers)
             const bool plusValues = std::string(nm) == "unique" || std::string(nm) == "repeated" ||
                                     std::string(nm) == "squish";
-            Value v = items.size() == 1 && !(plusValues && items[0].itemized && items[0].s != "Seq" &&
-                                             (items[0].t == VT::Array || items[0].t == VT::Hash))
+            Value v = items.size() == 1 && !(plusValues && heldAsOne(items[0]))
                 ? items[0] : Value::array(items);
             return I.methodCall(v, nm, opts);
         };
@@ -3170,7 +3169,7 @@ void Interpreter::registerBuiltinsPart2() {
             // `flatten()`ing every argument destroyed exactly that: Digest::SHA2's
             // 16-word block arrived as sixteen separate values, so `$block[$t]`
             // was undefined for every t but 0.
-            if (a.size() == 2 && (a[1].t == VT::Array || a[1].t == VT::Range)) {
+            if (a.size() == 2 && (a[1].t == VT::Array || a[1].t == VT::Range) && !heldAsOne(a[1])) {
                 // (one still being produced, or a Range: the method reads it, and answers
                 // `reduce &[*], 1..n` from the endpoints as `(1..n).reduce(&[*])`)
                 if ((a[1].t == VT::Array && a[1].ext()) || a[1].t == VT::Range) { ValueList ma{f}; return I.methodCall(a[1], rname, ma); }

@@ -6701,7 +6701,7 @@ void Interpreter::bindAtParam(const Param& p, Value& v, bool lax) {
     // whether or not the parameter is `is copy`
     else if (!lax && notPositionalArg(v)) refuseNotPositional(p, v);
     else {
-        v = coerceArray(v);
+        v = coerceArray(v.t == VT::Range ? unitemized(v) : v);   // (a Range's elements, whatever held it)
         // a LAZY Seq stays lazy, and binds as the List it caches
         // into, as a reified one does above: `@x.^name` is List
         if (!p.isCopy && v.t == VT::Array && v.s == "Seq") v.s.clear();
@@ -13433,7 +13433,7 @@ Value Interpreter::evalAssign(Assign* a, bool sink) {
                                 rv.readonly = rv.immutableBind = false;
                                 if (!nb && rv.natBits()) dropNativeTags(rv);   // a boxed $ takes the value, not the native
                                 // a `$` container itemizes what it holds
-                                if ((rv.t == VT::Array || rv.t == VT::Hash) && !rv.itemized)
+                                if ((rv.t == VT::Array || rv.t == VT::Hash || rv.t == VT::Range) && !rv.itemized)
                                     rv.itemized = true;
                             }
                             // a native refuses what it cannot hold BEFORE the store,
@@ -16619,7 +16619,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 // itemise step makes it (`flat $::('Foo::b') = l(), l()`: the
                 // `our $b` behind the symbolic name is such a view)
                 Value out = deproxy(stored);
-                if (targetSigil == '$' && (out.t == VT::Array || out.t == VT::Hash) && !out.itemized)
+                if (targetSigil == '$' && (out.t == VT::Array || out.t == VT::Hash || out.t == VT::Range) && !out.itemized)
                     out.itemized = true;
                 return out;
             }
@@ -17285,7 +17285,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             const bool scalarTarget = a->target->kind == NK::VarExpr &&
                 !static_cast<VarExpr*>(a->target.get())->name.empty() &&
                 static_cast<VarExpr*>(a->target.get())->name[0] == '$';
-            auto itemize = [&](Value v) { if (scalarTarget && (v.t == VT::Array || v.t == VT::Hash)) v.itemized = true; return v; };
+            auto itemize = [&](Value v) { if (scalarTarget && (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range)) v.itemized = true; return v; };
             if (keep) return sink ? Value::any() : itemize(cur);
             Value rhs = rhsOf(a); lv = scHome.now(lv);
             nativeAttrWidth(rhs, scAttrType);   // (a native attribute takes what `=` gives it)
@@ -17488,7 +17488,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // a `$`-variable target answers its CONTAINER, as `or=` does: a List
         // it holds stays one item (`@p = $x xor= 42, 43` makes @p[0] the List)
         if (a->target->kind == NK::VarExpr && !static_cast<VarExpr*>(a->target.get())->name.empty() &&
-            static_cast<VarExpr*>(a->target.get())->name[0] == '$' && (out.t == VT::Array || out.t == VT::Hash))
+            static_cast<VarExpr*>(a->target.get())->name[0] == '$' && (out.t == VT::Array || out.t == VT::Hash || out.t == VT::Range))
             out.itemized = true;
         return out;
     }
@@ -24746,6 +24746,7 @@ Value rtPrefixBitNot(const Value& v) {
 }
 Value rtPrefixUpto(const Value& v) {
     if (v.t == VT::Code || v.t == VT::Whatever) throwCodeNumeric(v);   // (`my $w = *; ^$w`: only a written `*` curries)
+    if (v.t == VT::Range) return rtPrefixUpto(rtCbInterp()->prefixNumeric("+", v));   // (`^(1..3)`: as many as it has)
     // `^5.5` is `0 ..^ 5.5`, NOT `0 ..^ 5` — the upper bound keeps its own
     // type, so the range holds six integers and reports 5.5 as its max.
     if (v.t == VT::Num || v.t == VT::Rat) {
@@ -25081,7 +25082,7 @@ Value Interpreter::evalUnary(Unary* u) {
                                   static_cast<VarExpr*>(ie.get())->name[0] == '$') ||
                                  ie->kind == NK::ArrayLit;
                     ValueList elems;
-                    if (!whole && v.t == VT::Range) for (auto& x : v.flatten()) elems.push_back(x);
+                    if (!whole && v.t == VT::Range && !v.itemized) for (auto& x : v.flatten()) elems.push_back(x);
                     else if (!whole && v.t == VT::Array && v.arr() && !v.itemized)
                         for (auto& x : *v.arr()) elems.push_back(x);
                     else elems.push_back(std::move(v));
@@ -25114,7 +25115,7 @@ Value Interpreter::evalUnary(Unary* u) {
             if (!scanForm && !sawEndless && endlessReduce(op, v, endless)) {
                 sawEndless = true; return; // answered without the elements
             }
-            if (v.t == VT::Range) { for (auto& x : v.flatten()) items.push_back(x); return; }
+            if (v.t == VT::Range && !v.itemized) { for (auto& x : v.flatten()) items.push_back(x); return; }
             if (v.t == VT::Array && v.arr() && !v.itemized) {
                 if (v.ext()) drainIfFiniteLazy(v);   // a returned map: `[\+] f()` scanned nothing
                 for (auto& x : *v.arr()) spread(x);
@@ -25195,7 +25196,7 @@ Value Interpreter::evalUnary(Unary* u) {
                     return out;
                 }
             }
-            if (v.t == VT::Range) { for (auto& x : v.flatten()) items.push_back(x); }
+            if (v.t == VT::Range && !v.itemized) { for (auto& x : v.flatten()) items.push_back(x); }
             else if (v.t == VT::Array && v.arr() && !v.itemized) {
                 if (v.ext()) { drainIfFiniteLazy(v); if (Value fast; numericReduce(op, v, fast)) return fast; }   // (the scan form missed endlessReduce's drain)
                 reduceArrayElems(op, v, items);
@@ -26202,7 +26203,7 @@ static void spreadSlipArg(Interpreter& I, ValueList& args, const Value& v) {
         const bool items = !v.isList && v.hashKind.empty();
         auto put = [&](const Value& x) {
             args.push_back(x);
-            if (items && (x.t == VT::Array || x.t == VT::Hash) && x.hashKind.empty()) args.back().itemized = true;
+            if (items && (x.t == VT::Array || x.t == VT::Hash || x.t == VT::Range) && x.hashKind.empty()) args.back().itemized = true;
         };
         if (v.holdsContainers()) { const Value d = I.decontList(v); for (auto& x : *d.arr()) put(x); }
         else if (v.elemDefault()) { ValueList f = *v.arr(); fillArrayHoles(v, f); for (auto& x : f) put(x); }
@@ -28383,6 +28384,7 @@ Value Interpreter::evalIndex(Index* idx) {
         }
         Value iv = early ? *early : subscriptKey(idx->index.get());
         if (!idx->isHash) eagerIndexList(iv);
+        if (!idx->isHash && iv.t == VT::Range && iv.itemized && !isEndlessRange(iv)) iv = Value::integer((long long)iv.flatten().size());   // (one index: `@a[$r]:exists`)
         // A LAZY array reifies up to the index before an adverb looks at it:
         // `my @a = 1...*; @a[2]:delete` must delete the 3 that is there, not a
         // slot nothing has pulled yet — a later read would pull it back fresh
@@ -28902,12 +28904,13 @@ Value Interpreter::evalIndex(Index* idx) {
             // which issue #68 settled on, and could not be counted anyway)
             if (iv.t == VT::Range && !endlessLow(iv) && !endlessHigh(iv)) {
                 const Expr* ie = idx->index.get();
-                if (ie->kind == NK::Assign) ie = static_cast<const Assign*>(ie)->target.get();
-                if (ie->kind == NK::VarExpr) {
-                    const std::string& vn = static_cast<const VarExpr*>(ie)->name;
-                    if (!vn.empty() && vn[0] == '$' && vn != "$_")
-                        iv = Value::integer((long long)iv.flatten().size());
+                bool item = iv.itemized;   // (however it is written: `@a[@m[0]]`, `@a[%h<r>]`)
+                if (!item && ie->kind == NK::Assign) {
+                    ie = static_cast<const Assign*>(ie)->target.get();
+                    item = ie->kind == NK::VarExpr && !static_cast<const VarExpr*>(ie)->name.empty() &&
+                           static_cast<const VarExpr*>(ie)->name[0] == '$';
                 }
+                if (item) iv = Value::integer((long long)iv.flatten().size());
             }
             // …and an ITEMIZED list is one item too, indexing by its number:
             // `@a[$[3, 4]]` is `@a[2]`
@@ -30207,9 +30210,8 @@ bool Interpreter::composeArrayItem(Value& a, Value v, ComposerItem it, bool lone
     const bool one = lone && !fromCommaList;
     const bool isCall = it.kind == NK::Call || it.kind == NK::MethodCall;
     // …and a `$` variable is the one item it holds, whatever that is:
-    // `my $l = (1, 2); [$l]` is one element in Rakudo. The itemized
-    // flag does not survive the store, so this keys on the syntax.
-    const bool dollarItem = it.kind == NK::VarExpr && it.sigil == '$';
+    // `my $l = (1, 2); [$l]` is one element (a topic or a `:=` name holds a list as itself: `[$_]` is its elements)
+    const bool dollarItem = it.kind == NK::VarExpr && it.sigil == '$' && (v.itemized || (v.t != VT::Array && v.t != VT::Range));
         // An ENDLESS integer Range under the one-arg rule is a lazy Array
         // of its elements, as in Rakudo: `[1..*].is-lazy` is True and
         // `[1..*][2]` is 3. Storing the Range as the array's one element
@@ -30292,7 +30294,7 @@ bool Interpreter::composeArrayItem(Value& a, Value v, ComposerItem it, bool lone
         // or a hash value it is itemized (the store and itemizeElem mark it); out
         // of an `@` or `%` variable, a call or a literal it is not. So for these
         // the flag decides, and `[do @g]` is what `[@g]` is.
-        const bool handedOn = one && !v.itemized && it.kind != NK::VarExpr && it.kind != NK::Index && !isCall &&
+        const bool handedOn = one && !v.itemized && (it.kind != NK::VarExpr || it.sigil == '$') && it.kind != NK::Index && !isCall &&
                               it.kind != NK::HashLit && it.kind != NK::ArrayLit;
         bool flatten = isSlip || (!dollarItem && (oneArgSpread || callSpread || (handedOn && v.t == VT::Array && !isJunction(v)) ||
                        (!isHyper &&
@@ -31254,7 +31256,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
         ve->name.compare(1, std::string::npos, "!anon") != 0) {
         // `$.a` is `$(self.a)` — an ITEM, so `flat 0, $.a` keeps a list
         // attribute whole — and `%.a` is `%(self.a)`
-        const bool itemTwig = ve->name[0] == '$' && ve->name[1] == '.';
+        const bool itemTwig = ve->name[0] == '$' && (ve->name[1] == '.' || ve->name[1] == '!');   // (a `$` attribute holds one thing, as a `$` variable does)
         const bool hashTwig = ve->name[0] == '%' && ve->name[1] == '.';
         Value attrV = [&]() -> Value {
         Value* selfp = tctx().cur->findSelf();
@@ -31376,7 +31378,7 @@ Value Interpreter::evalVarExpr(Expr* e) {
         }
         return defaultFor(sigil);
         }();
-        if (itemTwig && (attrV.t == VT::Array || attrV.t == VT::Hash) && attrV.hashKind != "Proxy")
+        if (itemTwig && (attrV.t == VT::Array || attrV.t == VT::Hash || attrV.t == VT::Range) && attrV.hashKind != "Proxy")
             attrV.itemized = true;
         else if (hashTwig && attrV.t == VT::Array && attrV.arr() && attrV.ext() == nullptr)
             attrV = methodCall(attrV, "hash", {});

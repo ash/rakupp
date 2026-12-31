@@ -2672,7 +2672,7 @@ struct Codegen {
                         return "rtAotAttr(RT, " + self_ + ", " + delegateNode(v) + ", " +
                                (inClosure() ? "__own" : "nullptr") + ")";
                     if (v->name[0] == '$' && v->name[1] == '.' && accessorMayBeOverridden(classDecls_, v->name.substr(2))) return "rtCallMethod(RT, " + self_ + ", " + cesc(v->name.substr(2)) + ", ValueList{})";   // (`$.x` is `self.x`)
-                    return "rtAttrGet(" + self_ + ", " + attrArgs(classDecls_, curClass_, v->name) + ")"; // $!x / @.y / %!z
+                    return (v->name[0] == '$' ? "rtItemized(rtAttrGet(" : "(rtAttrGet(") + self_ + ", " + attrArgs(classDecls_, curClass_, v->name) + "))"; // $!x (one item, as interpreted) / @.y / %!z
                 }
                 if (v->name.size() && v->name[0] == '&') { // &sub : a reference to a routine
                     std::string nm = v->name.substr(1);
@@ -4161,11 +4161,14 @@ struct Codegen {
     std::set<std::string> boundSpecials; // $/ or $! bound as a parameter in the current body (locals win over RT.dynVar)
     std::set<std::string> envSubs;  // lexical subs registered in the runtime env (`sub f {…}` inside a block)
     int loopDepth_ = 0;             // native loops enclosing the emission point IN THIS function body
-    // A node the statement being emitted has already evaluated into a C++
-    // local, and that local's name: ex() answers it for the node, so the
-    // assignment `my $x = f($i) // next` stores what emitCtlPath computed
-    // instead of evaluating its right side a second time. Null otherwise.
+    // A node the statement being emitted has already evaluated into a C++ local, and that local's name: ex() answers it
+    // for the node, so `my $x = f($i) // next` stores what emitCtlPath computed, not its right side run again. Or null.
     const Expr* preEvalNode_ = nullptr;
+    std::string withPreEval(const Expr* n, const std::string& c, const std::function<std::string()>& emit) {
+        struct Back { Codegen* g; const Expr* n; std::string c; const Expr* k; ~Back() { g->preEvalNode_ = n; g->preEvalCode_ = std::move(c); g->oneKey_ = k; } } back{this, preEvalNode_, preEvalCode_, oneKey_};
+        preEvalNode_ = n; preEvalCode_ = c; return emit();
+    }
+    std::set<std::string> listBound_; const Expr* oneKey_ = nullptr;   // the `$x := (1, 2)` names (keyMayHoldList); …and an element whose key was asked already
     HeldKeys held_;   // subscripts' keys, evaluated already (withHeldKeys, runtimeSlice)
     // `@b[f()] = …`, `%h{$o.keys} = …`: what a call answers decides, as the
     // interpreter's assignment has it (its sliceSubscript) — a list is a slice,
@@ -4679,12 +4682,7 @@ struct Codegen {
                     std::string t = gensym("__cv");
                     line(ind, "Value " + t + ";");
                     emitCtlPath(a->value.get(), t, ind);
-                    struct PreEval {
-                        Codegen* g; const Expr* n; std::string c;
-                        ~PreEval() { g->preEvalNode_ = n; g->preEvalCode_ = std::move(c); }
-                    } pe{this, preEvalNode_, preEvalCode_};
-                    preEvalNode_ = a->value.get(); preEvalCode_ = t;
-                    line(ind, assign(a) + ";");
+                    line(ind, withPreEval(a->value.get(), t, [&] { return assign(a); }) + ";");
                     line(ind, t + " = Value();");
                     return;
                 }
@@ -4714,14 +4712,21 @@ struct Codegen {
                         return;
                     }
                 }
-                // `@a[$i] = v;` into an array declared native: rtIndexStore,
-                // which writes a packed array's word where the element's place
-                // would unpack it — the value first, as the assignment's own
-                // order has it
+                // `@a[$i] = v;` into an array declared native: rtIndexStore, which writes a packed array's word
+                // where the element's place would unpack it — the value first, as the assignment's own order has it
                 if (e->kind == NK::Assign && !moduleMode_) {
                     auto* a = static_cast<Assign*>(e);
                     auto* ix = a->op == "=" && a->target->kind == NK::Index ? static_cast<Index*>(a->target.get()) : nullptr;
                     auto* bv = ix && ix->base && ix->base->kind == NK::VarExpr ? static_cast<VarExpr*>(ix->base.get()) : nullptr;
+                    // (`@a[$_] = …`, a slice where `$_` is a list: asked first, so that the store of one element stays as it is)
+                    if (bv && ix != oneKey_ && !ix->multiDim && ix->adverb.empty() && ix->index && ix->index->kind != NK::Ternary && keyMayHoldList(ix->index.get(), listBound_)) {
+                        const Expr* rv = a->value.get(); const bool twice = calm(rv);
+                        const std::string sv = gensym("__rv"), k = keyExpr(ix), v = exArg(a->value.get());
+                        line(ind, "{ " + (twice ? "" : "Value " + sv + " = " + v + "; ") + "if (rtManyKey(" + k + ")) (void)RT.sliceStore(" + lvalueExpr(bv) + ", " + k + ", rtSliceKeys(" + k + "), " +
+                                  (twice ? v : sv) + ", " + (ix->isHash ? "true" : "false") + ", false, " + cesc(containerNameOf(bv, ix->isHash ? '%' : '@')) + "); else {");
+                        withPreEval(twice ? preEvalNode_ : rv, twice ? preEvalCode_ : sv, [&] { oneKey_ = ix; stmtNative(s, ind); return std::string(); });
+                        line(ind, "} }"); return;
+                    }
                     if (bv && !ix->isHash && !ix->multiDim && nativeArrayBase(bv) &&
                         !hasStarLit(ix->index.get()) && ix->index->kind != NK::Range && ix->index->kind != NK::ListExpr) {
                         noteKeptList(a);
@@ -4730,10 +4735,8 @@ struct Codegen {
                                   lvalueExpr(bv) + ", " + ex(ix->index.get()) + ", std::move(" + sv + ")); }");
                         return;
                     }
-                    // …and into an untyped one, when the general store is the
-                    // element's place and nothing more: a self-packed array
-                    // takes a Num as its word (rtSelfPackedStore), where that
-                    // place would unpack it
+                    // …and into an untyped one, when the general store is the element's place and nothing more:
+                    // a self-packed array takes a Num as its word (rtSelfPackedStore), where that place would unpack it
                     if (bv && !ix->isHash && !ix->multiDim && !bv->declare && !bv->name.empty() && bv->name[0] == '@') {
                         const std::string g = assign(a), pf = "rtElem(RT, " + lvalueExpr(bv) + ", ", tl = ", false, " + cesc(elemName(ix)) + ") = ";
                         const size_t m = g.find(tl);   // (a key holding an assignment: as it was)
@@ -5314,7 +5317,7 @@ struct Codegen {
         checkWritable(tgt);
         if (a->op == "=" && tgt->kind == NK::Index)
             if (auto* ix = static_cast<Index*>(tgt); ix->index && !held_.count(ix->index.get()) && !ix->multiDim && ix->adverb.empty() &&
-                ix->base->kind != NK::Unary && (ix->index->kind == NK::MethodCall || ix->index->kind == NK::Call))
+                ix->base->kind != NK::Unary && (ix->index->kind == NK::MethodCall || ix->index->kind == NK::Call || (ix != oneKey_ && keyMayHoldList(ix->index.get(), listBound_))))
                 return runtimeSlice(a);
         if (tgt->kind == NK::ListExpr)
             for (auto& it : static_cast<ListExpr*>(tgt)->items) checkWritable(it.get());
@@ -5339,7 +5342,7 @@ struct Codegen {
                 }
                 // …and `my $x := (1, 2)` gives the name the value itself, unitemized (the `=` store itemizes a list)
                 if (dv->name[0] == '$' && !container && dv->name[1] != '*' && dv->d().declType.empty()) {
-                    const std::string b = exArg(a->value.get());
+                    const std::string b = exArg(a->value.get()); listBound_.insert(dv->name);
                     return topSlot(dv->name) ? mangleVar(dv->name) + " = " + b : declVar(dv->name, b);
                 }
                 if (dv->name[0] == '@' || dv->name[0] == '%' || (dv->name[0] == '$' && container))
@@ -5401,19 +5404,16 @@ struct Codegen {
                 if (v && (v->kind == NK::VarExpr || v->kind == NK::Index))
                     throw CodegenError{"binding a scalar to a container (`" + static_cast<VarExpr*>(tgt)->name +
                                        " := …`)", /*routineWide=*/true};
-                refuseConstrainedWrite(tgt, "a binding");
+                refuseConstrainedWrite(tgt, "a binding"); listBound_.insert(static_cast<VarExpr*>(tgt)->name);
                 return lvalueExpr(tgt) + " = " + exArg(a->value.get());
             }
             // (routine-wide: a delegated `%h{k} := v` binds into a COPY of the routine's %h)
             throw CodegenError{"binding (:=) of a non-scalar", /*routineWide=*/true};
         }
         std::string rhs = exArg(a->value.get());
-        // `$fh.out-buffer = N` is not a slot write: the resize has to flush what
-        // is pending, and $*OUT/$*ERR keep the setting process-wide because the
-        // dynamic synthesizes a fresh handle on every read. Through the generic
-        // accessorRef path this compiled to a write into `dynVarRef("$*OUT")`,
-        // which for an unbound dynamic is a fresh Any — "Target is not
-        // assignable" at runtime, where the interpreter honoured it.
+        // `$fh.out-buffer = N` is not a slot write: the resize has to flush what is pending, and $*OUT/$*ERR keep the
+        // setting process-wide because the dynamic synthesizes a fresh handle on every read. Through the generic
+        // accessorRef path this compiled to a write into `dynVarRef("$*OUT")`, a fresh Any for an unbound dynamic.
         if (a->op == "=" && tgt->kind == NK::MethodCall) {
             auto* mc = static_cast<MethodCall*>(tgt);
             if (mc->method == "out-buffer" && mc->args.empty() && !mc->meta &&

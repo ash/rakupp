@@ -805,7 +805,7 @@ Value* Interpreter::attrAssignLane(Assign* a) {
     checkAttrStore(*this, v, *at, roleTypeIn(ci, ty, held), wasNil, ci->declEnv.get());
     if (v.natBits()) { v.setNatBits(0); v.natSigned = v.natFloat = false; }   // a boxed slot takes the VALUE
     // a `$` container itemizes what it holds
-    if ((v.t == VT::Array || v.t == VT::Hash) && !v.itemized) v.itemized = true;
+    if ((v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) && !v.itemized) v.itemized = true;
     // (the right-hand side ran code: the slot is looked up again, not reused,
     // and a container it was bound to meanwhile is written through)
     Value* again = attrSlotAt(od->attrs, ci, tv->attrBare, 0, tv->attrSlot);

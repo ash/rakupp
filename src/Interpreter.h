@@ -7289,14 +7289,14 @@ Value rtListVal(const Value& v);   // (the copy that leaves the elements as the 
 Value rtSeqAsList(Interpreter& I, Value v);   // (InterpreterCore.cpp)
 Interpreter* rtCbInterp();
 inline Value rtListItself(Value v) {
-    if (v.t != VT::Array && v.t != VT::Hash) return v;
+    if (v.t != VT::Array && v.t != VT::Hash && v.t != VT::Range) return v;
     v.itemized = false;
     return RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.s == "Seq") ? rtSeqAsList(*rtCbInterp(), std::move(v)) : v;
 }
 bool isJunction(const Value& v);   // (InterpreterCore.cpp)
 bool rtSigilFits(const Value& av, char sigil);   // may an untyped `@`/`%`/`&` parameter take it?
 inline Value rtForList(const Value& v) {
-    if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash)) || v.t == VT::Nil ||   // (`for Nil { }` runs once, as interpreted)
+    if ((v.itemized && (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range)) || v.t == VT::Nil ||   // (`for Nil { }` runs once, as interpreted)
         RAKUPP_UNLIKELY(v.t == VT::Array && !v.enumName().empty() && isJunction(v)))        // (…and over a junction, which is one value)
         { Value a = Value::array(); a.arr()->push_back(v); return a; }
     if (RAKUPP_UNLIKELY(v.t == VT::Array && v.isList && v.seqTok())) rtSeqUse(v, Interpreter::SeqUse::Iterate);
@@ -7491,7 +7491,7 @@ inline Value rtTailIndex(Value v, unsigned long long before) {
 Value  rtMiscall(Interpreter& I, const std::string& name, const std::string& sigt, const ValueList& args);   // a call that can never bind
 Value  rtSlipVal(const Value& v);   // |x as a list element (a List that splices, pre-spread deep)
 Value  rtSlipShallow(const Value& v); // |x in value position (one-level splice marker)
-void   rtXxAppend(ValueList& out, Value one); // one `xx` replication: a Slip contributes its elements
+void   rtXxAppend(ValueList& out, Value one, bool held = false); // one `xx` replication: a Slip contributes its elements
 void   rtXxCountCheck(const Value& count);   // `xx NaN` / `xx -Inf` name no count: X::Numeric::CannotConvert
 long long rtXxCount(const Value& count);     // …and as xxRepeat reads it: `xx "b"` is X::Str::Numeric
 bool   rtXxBuildsOnDemand(const Value& count, long long n); // past the build cap, or a big Int: generated as read
@@ -7578,9 +7578,9 @@ inline bool rtManyKey(const Value& k) { return (k.t == VT::Array || k.t == VT::R
 ValueList rtSliceKeys(const Value& k);  // …and its keys, for Interpreter::sliceStore
 Value  rtPointyVarSlow(Interpreter& I, Value v, char sigil);   // `if X -> $t`: the binder's value (bindPointyVar)
 // …applied to the variable in place, a `$` over a value no container holds
-// (no Proxy, Array or Hash) only made read-only here
+// (no Proxy, Array, Hash or Range) only made read-only here
 inline void rtPointyBind(Interpreter& I, Value& v, char sigil) {
-    if (sigil == '$' && v.t != VT::Hash && v.t != VT::Array) { v.readonly = true; return; }
+    if (sigil == '$' && v.t != VT::Hash && v.t != VT::Array && v.t != VT::Range) { v.readonly = true; return; }
     v = rtPointyVarSlow(I, std::move(v), sigil);
 }
 // A compiled routine's TYPED parameter, bound as the interpreter binds it:

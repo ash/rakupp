@@ -3957,6 +3957,7 @@ Value Interpreter::applyReduce(std::string op, ValueList& items) {
     if (items.size() == 1 && (op == "+" || op == "-" || op == "*" || op == "/")) {
         if (items[0].t == VT::Object) { ValueList none; return methodCall(items[0], "Numeric", none); }
         if (items[0].t == VT::Num) return Value::number(items[0].n);   // (-0e0 plus 0 would be 0e0)
+        if (items[0].t == VT::Range) return prefixNumeric("+", items[0]);   // (one a `$` holds: how many it has)
         return applyBinOp("+", items[0], Value::integer(0));
     }
     // …and the boolean ones BOOLIFY it: `[?|] 0` and `infix:<?^>("")` are False
@@ -4307,7 +4308,7 @@ static const std::set<std::string> kCorePostcircumfixOps = {"[ ]", "[; ]", "{ }"
 // A TYPED Array operand of a hyper keeps its type on the result when every element still fits it
 // (`my Int @a; @a >>*>> 4` is an Array[Int]), and the answer is a plain List when one does not (`@a >>/>> 4`) — S03-metaops/hyper.t
 Value typedHyperResult(Interpreter& I, const Value& l, const Value& r, Value res) {   // (…and its LEFT operand's container: `$[1,2] »+« $[3,4]` is `$[4, 6]`)
-    if (l.itemized && (res.t == VT::Array || res.t == VT::Hash)) res.itemized = true;
+    if (l.itemized && (res.t == VT::Array || res.t == VT::Hash || res.t == VT::Range)) res.itemized = true;
     const Value* typed = (l.t == VT::Array && !l.isList && !l.ofType().empty()) ? &l
                        : (r.t == VT::Array && !r.isList && !r.ofType().empty()) ? &r : nullptr;
     if (!typed || res.t != VT::Array || !res.arr() || isNativeTypeName(typed->ofType())) return res;
@@ -4329,7 +4330,7 @@ void reduceArrayElems(const std::string& op, const Value& arr, ValueList& items)
     const bool items_ = o.size() > 4 && marker(0) && marker(o.size() - 2) && !arr.isList && arr.s != "Seq";
     for (auto& x : *arr.arr()) {
         items.push_back(x);
-        if (items_ && (x.t == VT::Array || x.t == VT::Hash)) items.back().itemized = true;
+        if (items_ && (x.t == VT::Array || x.t == VT::Hash || x.t == VT::Range)) items.back().itemized = true;
     }
 }
 // `CALLERS::<$_>` reaches a routine's own `$_`, or the mainline's, which are

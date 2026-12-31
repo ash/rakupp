@@ -3,6 +3,7 @@
 // honour. Free functions over the AST, kept apart from Codegen.cpp, which is at
 // its size ceiling (tools/source-helpers/budget.txt).
 #include <algorithm>
+#include <cstring>
 #include "../Codegen.h"
 #include "../CodegenElem.h"
 #include "../Ast.h"
@@ -187,6 +188,22 @@ bool calmExpr(const Expr* e, const std::function<bool(const std::string&)>& decl
         }
         default: return false;
     }
+}
+
+bool keyMayHoldList(const Expr* k, const std::set<std::string>& bound) {
+    if (!k) return false;
+    if (k->kind == NK::Ternary) {
+        auto* t = static_cast<const Ternary*>(k);
+        for (const Expr* arm : {t->then.get(), t->els.get()})
+            if (arm && (arm->kind == NK::Range || arm->kind == NK::ListExpr || arm->kind == NK::Call || arm->kind == NK::MethodCall || keyMayHoldList(arm, bound)))
+                return true;
+        return false;
+    }
+    if (k->kind == NK::NameTerm) return true;   // (`my \r = 1..2; @a[r] = …`)
+    if (k->kind != NK::VarExpr) return false;
+    auto* v = static_cast<const VarExpr*>(k);
+    if (v->declare || v->name.empty()) return false;
+    return v->name == "$_" || !std::strchr("$@%&", v->name[0]) || bound.count(v->name);
 }
 
 const char* elemOpRefusal(const Index* ix) {

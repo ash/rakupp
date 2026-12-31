@@ -302,7 +302,7 @@ void Interpreter::registerBuiltinsPart5() {
         // `${…}`) is one element.
         if (a.size() == 2 && a[1].t == VT::Range && !a[1].itemized) return I.methodCall(a[1], "map", ValueList{a[0]});
         Value lst = Value::array(); lst.isList = true;
-        if (a.size() == 2 && (a[1].t == VT::Hash || a[1].t == VT::Array) && a[1].itemized &&
+        if (a.size() == 2 && (a[1].t == VT::Hash || a[1].t == VT::Array || a[1].t == VT::Range) && a[1].itemized &&
             a[1].hashKind.empty() && a[1].enumName().empty())
             lst.arr()->push_back(a[1]);
         else if (a.size() == 2) *lst.arr() = toList(a[1]);
@@ -445,11 +445,11 @@ void Interpreter::registerBuiltinsPart5() {
                 I.drainWholeLazy(x);
                 for (auto& e : *x.arr()) deeper(e, !x.isList);
             }
-            else if (x.t == VT::Range) for (auto& e : x.flatten()) out.arr()->push_back(e);
+            else if (x.t == VT::Range && !x.itemized && !ofArray) for (auto& e : x.flatten()) out.arr()->push_back(e);
             else {
                 // an element kept whole was kept BECAUSE it is in a container
                 Value keep = x;
-                if (ofArray && !isJunction(keep) && (keep.t == VT::Array || keep.t == VT::Hash)) keep.itemized = true;
+                if (ofArray && !isJunction(keep) && (keep.t == VT::Array || keep.t == VT::Hash || keep.t == VT::Range)) keep.itemized = true;
                 out.arr()->push_back(std::move(keep));
             }
         };
@@ -486,7 +486,7 @@ void Interpreter::registerBuiltinsPart5() {
             Value l = Value::array(*a[0].arr()); l.isList = true; return l;
         }
         if (a.size() == 1) {
-            if (a[0].t == VT::Range) return Value::array(a[0].flatten());
+            if (a[0].t == VT::Range && !a[0].itemized) return Value::array(a[0].flatten());
             if (a[0].t == VT::Array && a[0].arr() && !a[0].itemized) return Value::array(*a[0].arr());
             return Value::array(ValueList{a[0]});
         }
@@ -659,7 +659,7 @@ void Interpreter::registerBuiltinsPart5() {
         // not 1 (Nil-Any sheet NA-50). One argument itemizes that value.
         Value v = a.size() == 1 ? a[0] : Value::array(a);
         if (a.size() > 1) v.isList = true;
-        if (v.t == VT::Array || v.t == VT::Hash) v.itemized = true;
+        if (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) v.itemized = true;
         return v;
     };
     B["VAR"] = [](Interpreter&, ValueList& a) -> Value { return a.empty() ? Value::any() : a[0]; }; // container introspection: value is its own container
@@ -706,7 +706,7 @@ void Interpreter::registerBuiltinsPart5() {
         // meta-operator, which flattens) pairs their elements
         else
             for (auto& it : items)
-                if (it.itemized && it.s != "Seq" && (it.t == VT::Array || it.t == VT::Hash)) {
+                if (heldAsOne(it)) {
                     Value one = Value::array(ValueList{it}); one.isList = true; it = one;
                 }
         Value z = I.applyReduce("Z", items);
@@ -739,7 +739,7 @@ void Interpreter::registerBuiltinsPart5() {
         }
         if (pos.size() < 2) return into ? *into : Value::makeHash();
         Value mapper = pos[0];
-        Value list = pos.size() == 2 ? pos[1] : Value::array(ValueList(pos.begin() + 1, pos.end()));
+        Value list = pos.size() == 2 && !heldAsOne(pos[1]) ? pos[1] : Value::array(ValueList(pos.begin() + 1, pos.end()));
         ValueList ma{mapper};
         for (auto& nv : named) ma.push_back(nv);
         Value res = I.methodCall(list, "classify", ma);
@@ -779,7 +779,8 @@ void Interpreter::registerBuiltinsPart5() {
             ValueList pos, named;
             for (auto& v : a) { if (v.t == VT::Pair && v.namedArg) named.push_back(v); else pos.push_back(v); }
             if (pos.size() < 2) return Value::array();
-            Value list = pos.size() == 2 ? pos[1] : Value::array(ValueList(pos.begin() + 1, pos.end()));
+            // (`categorize &f, $l` takes one value, as `classify` does; the maps walk what it holds)
+            Value list = pos.size() == 2 && !(mname == "categorize" && heldAsOne(pos[1])) ? pos[1] : Value::array(ValueList(pos.begin() + 1, pos.end()));
             ValueList ma{pos[0]};
             for (auto& nv : named) ma.push_back(nv);
             return I.methodCall(list, mname, ma);

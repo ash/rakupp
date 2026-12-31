@@ -5169,7 +5169,7 @@ Value Interpreter::xxRepeat(Expr* item, Expr* count) {
             auto saved = tctx().cur;
             tctx().cur = env;
             size_t before = cache.size();
-            try { rtXxAppend(cache, eval(le)); } // a Slip replicates its ELEMENTS
+            try { rtXxAppend(cache, eval(le), true); } // a Slip replicates its ELEMENTS
             catch (...) { tctx().cur = saved; throw; }
             tctx().cur = saved;
             // An EMPTY slip contributes nothing, so a generator that only ever
@@ -5180,7 +5180,7 @@ Value Interpreter::xxRepeat(Expr* item, Expr* count) {
             return true;
         };
         {   size_t before = a.arr()->size();
-            rtXxAppend(*a.arr(), eval(item));
+            rtXxAppend(*a.arr(), eval(item), true);
             if (a.arr()->size() == before) a.arr()->push_back(Value::nil());
         }
         a.extM() = st;

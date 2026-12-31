@@ -2095,11 +2095,11 @@ inline ValueMap& Value::hashRef() {
     return r;
 }
 
-// What a `$` parameter does to an Array or a Hash it binds, as an argument or
+// What a `$` parameter does to an Array, a Hash or a Range it binds, as an argument or
 // as its default: holds it as ONE thing, so `my @a = $x` is one element and
 // `.raku` shows `$[…]`. (`is raw` binds the container itself and does not.)
 inline void itemizeScalar(Value& v) {
-    if (v.t == VT::Array) { v.itemized = true; return; }
+    if (v.t == VT::Array || v.t == VT::Range) { v.itemized = true; return; }
     if (v.t != VT::Hash) return;
     // (a Set, Bag or Mix too: `-> $s { my @a = $s }` is one element in Rakudo)
     const IStr& k = v.hashKind;
@@ -2116,12 +2116,17 @@ inline void itemizeScalar(Value& v) {
 // (t/siblings/families/an-array-s-element-is-an-item.txt). A Proxy names a
 // container and is left as it is.
 inline void elementItem(Value& v) {
-    if ((v.t == VT::Array || v.t == VT::Hash) && !v.itemized && v.hashKind != "Proxy") v.itemized = true;
+    if ((v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) && !v.itemized && v.hashKind != "Proxy") v.itemized = true;
 }
 // …as expressions, for the code `--exe` emits: what a `$` parameter holds,
 // and what an `@` or `%` one does (the container itself, never an item of it)
 inline Value itemizedScalar(Value v) { itemizeScalar(v); return v; }
-inline Value unitemized(Value v) { if (v.t == VT::Array || v.t == VT::Hash) v.itemized = false; return v; }
+// A list routine's argument that is ONE value: a list, a hash or a range a scalar holds
+// (`unique $l`, `cross $r, …`). A Seq in a `$` is read as the Seq it is.
+inline bool heldAsOne(const Value& v) {
+    return v.itemized && (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) && v.s != "Seq";
+}
+inline Value unitemized(Value v) { if (v.t == VT::Array || v.t == VT::Hash || v.t == VT::Range) v.itemized = false; return v; }
 
 // The pair of a Set's, a Bag's or a Mix's entry is keyed by the ELEMENT, and what
 // it says is the element's Str: the key the entry is kept under is never shown.
