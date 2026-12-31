@@ -23807,9 +23807,9 @@ Value Interpreter::evalBinary(Binary* b) {
             (isBuiltinRole(base.s.copyText()) ||
              (classes_.count(base.s) && classes_[base.s] && classes_[base.s]->isRole)))
             throwTypedV("X::Method::NotFound",
-                {{"method", Value::str("mixin")}, {"typename", Value::str("Perl6::Metamodel::ParametricRoleGroupHOW")},
+                {{"method", Value::str("mixin")}, {"typename", Value::str("Metamodel::ParametricRoleGroupHOW")},
                  {"private", Value::boolean(false)}},
-                "No such method 'mixin' for invocant of type 'Perl6::Metamodel::ParametricRoleGroupHOW'");
+                "No such method 'mixin' for invocant of type 'Metamodel::ParametricRoleGroupHOW'");
         // `$f does NativeCall::Native[$f, $soname]` — NativeCall's own way of
         // turning a plain sub into a native call. The FFI is native to this
         // compiler, so there is no NativeCall.rakumod declaring the role; the

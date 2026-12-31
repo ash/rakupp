@@ -2,7 +2,7 @@
 # (it was 1), `E.^isa(Int)` holds as `E.^mro` says (it was False), `E.^roles`
 # is a list (it was no method), `E.^can("key")` finds Enumeration's method,
 # and a member or a core enum answers alike.
-# Every line answers the same under Rakudo 2026.11.
+# Every line answers the same under Rakudo 2026.12.
 
 sub ck($got, $want, $desc) {
     return if $got eqv $want;
@@ -52,8 +52,8 @@ ck E.^methods(:local).map(*.name).sort.join(' '),
 ck E.^methods.first(*.name eq "key")(b), 'b', 'a method object is callable';
 ck so E.^methods.map(*.name).grep("abs"), True, 'the value type follows';
 
-ck a.HOW.^name, 'Perl6::Metamodel::EnumHOW', 'a member is made by EnumHOW';
-ck Less.HOW.^name, 'Perl6::Metamodel::EnumHOW', 'a core member';
+ck a.HOW.^name, 'Metamodel::EnumHOW', 'a member is made by EnumHOW';
+ck Less.HOW.^name, 'Metamodel::EnumHOW', 'a core member';
 
 # a class is asked as before
 class C { has $.x; method m { } }

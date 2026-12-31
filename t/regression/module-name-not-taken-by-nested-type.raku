@@ -15,7 +15,7 @@ sub ck($got, $want, $desc) {
 
 module ModE::B { role X::ModE::B { } }
 ck ModE::B.^name, 'ModE::B', "a module's name is the module";
-ck ModE::B.HOW.^name, 'Perl6::Metamodel::ModuleHOW', '…made by ModuleHOW';
+ck ModE::B.HOW.^name, 'Metamodel::ModuleHOW', '…made by ModuleHOW';
 module Pond { class Pond::Frog { } }
 ck Pond.^name, 'Pond', '…and a class named after its own module does not take it either';
 module Forest { class Frog { }; our sub f { Frog.new.^name } }

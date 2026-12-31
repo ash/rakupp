@@ -39,7 +39,7 @@ ck (C.^rbt-has('foo'), C.^rbt-has('baz'), C.^rbt-has('bar')), (True, True, False
 ck @RakuppBeginTraitsOther::marked, ['qux'], "…beside another module's trait of the same name";
 ck rbt-begin-sub(), 'from a BEGIN', 'a plain sub exported from a BEGIN block';
 
-ck Metamodel::ClassHOW.^name, 'Perl6::Metamodel::ClassHOW',
+ck Metamodel::ClassHOW.^name, 'Metamodel::ClassHOW',
    "a module's own …::Metamodel::ClassHOW does not take the setting's name";
 ck Int.HOW ~~ Metamodel::ClassHOW, True, '…and a class HOW is still one';
 
@@ -48,7 +48,7 @@ module M {
     class X::Mine is Exception { }
     our sub names { Metamodel::Mine.^name, X::Mine.^name, X::AdHoc.^name, Metamodel::EnumHOW.^name }
 }
-ck M::names(), ('M::Metamodel::Mine', 'M::X::Mine', 'X::AdHoc', 'Perl6::Metamodel::EnumHOW'),
+ck M::names(), ('M::Metamodel::Mine', 'M::X::Mine', 'X::AdHoc', 'Metamodel::EnumHOW'),
    "a package's own nested names still answer their short path";
 
 say $fails ?? "FAIL ($fails)" !! 'PASS';

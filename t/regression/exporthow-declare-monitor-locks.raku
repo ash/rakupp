@@ -30,7 +30,7 @@ class Plain {
 
 check Counter.HOW.^name, 'MetamodelX::AuditMonitorHOW', 'monitor is built by the declared metaclass';
 check Counter.^attributes.map(*.name).grep('$!MONITOR-lock').elems, 1, 'new_type added the lock attribute';
-check Plain.HOW.^name, 'Perl6::Metamodel::ClassHOW', 'a class keeps the standard metaclass';
+check Plain.HOW.^name, 'Metamodel::ClassHOW', 'a class keeps the standard metaclass';
 
 my $c = Counter.new;
 await (^4).map: { start { $c.bump for ^1000 } };

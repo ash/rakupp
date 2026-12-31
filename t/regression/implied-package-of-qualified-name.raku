@@ -17,30 +17,30 @@ sub ck($got, $want, $desc) {
 }
 
 ck ::('RakuppImplied').^name, 'RakuppImplied', "a used module's leading name is a package";
-ck RakuppImplied.HOW.^name, 'Perl6::Metamodel::PackageHOW', '…made by PackageHOW';
+ck RakuppImplied.HOW.^name, 'Metamodel::PackageHOW', '…made by PackageHOW';
 ck RakuppImplied.WHO.keys.List, ('Leaf',), '…holding the module';
 ck RakuppImplied.WHO<Leaf>.WHO<&hi>(), 'leaf', '…so the stashes walk down to its sub';
 
 class Shelf::Box::Lid { method m { 'lid' } }
 ck Shelf.^name, 'Shelf', 'a class declares each package its name passes through';
-ck ::('Shelf::Box').HOW.^name, 'Perl6::Metamodel::PackageHOW', '…the middle one too';
+ck ::('Shelf::Box').HOW.^name, 'Metamodel::PackageHOW', '…the middle one too';
 ck Shelf.WHO<Box>.WHO<Lid>.m, 'lid', '…and they walk down to it';
 
 class Hall::Door { }
 class Hall { method m { 'hall' } }
 ck Hall.m, 'hall', 'a later class replaces the stub';
-ck Hall.HOW.^name, 'Perl6::Metamodel::ClassHOW', '…and is made by ClassHOW';
+ck Hall.HOW.^name, 'Metamodel::ClassHOW', '…and is made by ClassHOW';
 ck Hall.WHO.keys.List, ('Door',), '…keeping what the stub held';
 
 class Porch::Step { }
 my class Porch { method m { 'porch' } }
 ck Porch.m, 'porch', 'a later `my class` replaces it too';
-ck Porch.HOW.^name, 'Perl6::Metamodel::ClassHOW', '…and is made by ClassHOW';
+ck Porch.HOW.^name, 'Metamodel::ClassHOW', '…and is made by ClassHOW';
 
 module Yard::Gate { }
 module Yard { our sub g { 'g' } }
 ck Yard::g(), 'g', 'a later module replaces the stub';
-ck Yard.HOW.^name, 'Perl6::Metamodel::ModuleHOW', '…and is made by ModuleHOW';
+ck Yard.HOW.^name, 'Metamodel::ModuleHOW', '…and is made by ModuleHOW';
 
 class Attic::Trunk { }
 ck Attic.^name, 'Attic', 'a package a class implies may be named before a later `package` of it';

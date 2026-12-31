@@ -17,7 +17,7 @@ sub ck($got, $want, $desc) {
 grammar G { token TOP { 'a' } }
 class C { }
 
-ck G.HOW.^name, 'Perl6::Metamodel::GrammarHOW', 'a grammar has a GrammarHOW';
+ck G.HOW.^name, 'Metamodel::GrammarHOW', 'a grammar has a GrammarHOW';
 ck (G.HOW ~~ Metamodel::GrammarHOW), True, '…which smartmatches GrammarHOW';
 ck (G.HOW ~~ Metamodel::ClassHOW), True, '…and ClassHOW';
 ck (C.HOW ~~ Metamodel::GrammarHOW), False, 'a class has no GrammarHOW';

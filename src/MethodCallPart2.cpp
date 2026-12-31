@@ -5347,8 +5347,8 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 auto pk = pkgKind_.find(inv.s);
                 if (pk != pkgKind_.end() && pk->second != 1)
                     throwTyped("X::Method::NotFound",
-                               {{"method", m}, {"typename", "Perl6::Metamodel::PackageHOW"}},
-                               "No such method '" + m + "' for invocant of type 'Perl6::Metamodel::PackageHOW'");
+                               {{"method", m}, {"typename", "Metamodel::PackageHOW"}},
+                               "No such method '" + m + "' for invocant of type 'Metamodel::PackageHOW'");
             }
             auto pit = pkgMeta_.find(inv.s.copyText());
             std::string v = pit == pkgMeta_.end() ? std::string()
@@ -9716,7 +9716,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // A MODULE or PACKAGE answers its own metaobject, not a ClassHOW. They
         // are namespaces here rather than types, so they are not in `classes_`
         // at all and this is the only place that knows — measured: Rakudo gives
-        // `Perl6::Metamodel::ModuleHOW` and `…::PackageHOW`, and L10N::ZH's
+        // `Metamodel::ModuleHOW` and `…::PackageHOW`, and L10N::ZH's
         // package test asserts both names.
         if (inv.t == VT::Type) {
             auto pk = pkgKind_.find(inv.s);

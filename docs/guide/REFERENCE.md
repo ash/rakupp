@@ -664,7 +664,7 @@ say %h.map(*.value).sort;        # → (1 2)
 say 5.WHAT;                      # → (Int)
 say 5.^name;                     # → Int
 say 5.WHICH;                     # → Int|5      (value identity)
-say 5.HOW.^name;                 # → Perl6::Metamodel::ClassHOW
+say 5.HOW.^name;                 # → Metamodel::ClassHOW
 say 5.Str; say 5.Int; say 5.Num; say 5.Rat;   # → 5 5 5 5 (one per line)
 say 42.so;                       # → True
 say Int.defined;                 # → False    (type object is undefined)

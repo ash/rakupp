@@ -328,6 +328,8 @@ here.*
   The statement before the handler is still in sink context: a Failure there
   goes to the `CATCH`, and a list, a loop or an `if { … }` leaves Nil.
   `S06-advanced/return.t` needs this from Roast `71495ac0a` on.
+- **The metaclasses lost their `Perl6::`**, as in Rakudo 2026.12:
+  `5.HOW.^name` is `Metamodel::ClassHOW`.
 
 ### Platforms and packaging
 

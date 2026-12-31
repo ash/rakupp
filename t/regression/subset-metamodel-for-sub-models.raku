@@ -32,7 +32,7 @@ ck (Thunked.^refinement.(3), Thunked.^refinement.(1)), (True, False), 'a where e
 subset Bare of Int;
 ck Bare.^refinement.^name, 'Mu', 'no where clause: Mu';
 ck Pos.HOW.refinee(Pos).^name, 'Int', 'the HOW form';
-ck Pos.HOW.^name, 'Perl6::Metamodel::SubsetHOW', 'its metaobject';
+ck Pos.HOW.^name, 'Metamodel::SubsetHOW', 'its metaobject';
 ck Pos.HOW ~~ Metamodel::SubsetHOW, True, '…is a SubsetHOW';
 ck Pos.HOW === Bare.HOW, False, '…of its own';
 ck UInt.^refinee.^name, 'Int', 'UInt refines Int';
@@ -48,7 +48,7 @@ role SubModel {
 }
 my \Big = (Metamodel::SubsetHOW but SubModel).new_type(:name<Big>, :refinee(Int), :refinement(* > 1));
 ck Big.^all, (2, 3), 'a mixed-in metaclass\'s method through .^';
-ck Big.HOW.^name, 'Perl6::Metamodel::SubsetHOW+{SubModel}', 'the subset\'s HOW is that metaclass';
+ck Big.HOW.^name, 'Metamodel::SubsetHOW+{SubModel}', 'the subset\'s HOW is that metaclass';
 
 # a user trait on a subset runs, and what it mixes into the HOW sticks
 multi trait_mod:<is>($s where { .HOW ~~ Metamodel::SubsetHOW }, Bool :$sub-model!) {
@@ -59,7 +59,7 @@ class User { has $.role }
 subset Administrator is sub-model of User where *.role eq 'admin';
 ck User.new(:role<admin>) ~~ Administrator, True, 'the sub-model accepts an admin';
 ck User.new(:role<user>) ~~ Administrator, False, '…and refuses a user';
-ck Administrator.HOW.^name, 'Perl6::Metamodel::SubsetHOW+{SubModel}', 'the trait mixed into its HOW';
+ck Administrator.HOW.^name, 'Metamodel::SubsetHOW+{SubModel}', 'the trait mixed into its HOW';
 
 my @seen;
 multi trait_mod:<is>($s where { .HOW ~~ Metamodel::SubsetHOW }, :$tagged!) { @seen.push: $s.^name => $tagged }

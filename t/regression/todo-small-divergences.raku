@@ -56,7 +56,7 @@ sub coerce-int(Int() $x) { $x }
 throws-like { coerce-int(Str) }, X::AdHoc, message => "Cannot create an Int from a 'Str' type object";
 
 # HOW, dynamic in regex, slices, typed default
-is Int:D.HOW.^name, 'Perl6::Metamodel::DefiniteHOW', 'Int:D.HOW';
+is Int:D.HOW.^name, 'Metamodel::DefiniteHOW', 'Int:D.HOW';
 throws-like { "abc" ~~ / $*nope-not-declared / }, X::Dynamic::NotFound, 'undeclared $*name in a regex';
 my @s = 1..5;
 is @s[0..^2.5], (1, 2, 3), '@a[0..^2.5]';

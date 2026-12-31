@@ -1,0 +1,10 @@
+# The metaclasses are named Metamodel::ClassHOW and so on (Rakudo since 2026.12;
+# they were Perl6::Metamodel::ClassHOW), wherever the name is given.
+=== of-declared-types
+class C {}; say C.HOW.^name; grammar G {}; say G.HOW.^name; module M {}; say M.HOW.^name; package P {}; say P.HOW.^name; subset S of Int; say S.HOW.^name; enum E <a b>; say E.HOW.^name; say a.HOW.^name;
+=== of-core-types
+say Int.HOW.^name; say Any.HOW.^name; say (Int:D).HOW.^name; say (Int()).HOW.^name; say 5.HOW.^name;
+=== the-class-itself
+say Metamodel::ClassHOW.^name; say Metamodel::ClassHOW.raku; say Metamodel::ClassHOW.gist; class Mine is Metamodel::ClassHOW {}; say Mine.^mro.map(*.^name).join(',');
+=== matches
+class C {}; say C.HOW ~~ Metamodel::ClassHOW; say C.HOW.WHAT.raku;
