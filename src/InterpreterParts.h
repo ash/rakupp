@@ -1993,6 +1993,8 @@ static inline bool writtenSlice(const Expr* i) {
         default: return false;
     }
 }
+// lvalue() answers a value with no container behind it: the assignment that asked refuses it, as it does an immutable element
+inline void noPlaceFor(ExecContext& t, const Value& v) { t.lvalueImmutable = v.typeName(); t.lvalueImmutableGist = v.gist(); t.lvalueImmutableVal = v; }
 bool listNamed(Env* e, const Expr* k);   // …or a name that holds a list as itself, `$_` of `given 1..2` (InterpreterCore.cpp)
 // `@a[0;*]`, `@a[*;1]`: some dimension of it is a slice
 static inline bool dimSlice(const Index* ix) {

@@ -2,6 +2,7 @@
 //
 // One of the parts InterpreterParts.h lists; what they share is declared there.
 #include "InterpreterParts.h"
+#include "ElemNode.h"
 #include "PlainValue.h"
 #include "CallLanes.h"
 #include "HeldPlaces.h"
@@ -7851,44 +7852,12 @@ bool Interpreter::quantOpStore(Assign* a, Value& out, bool lane) {
 // where it was, a quant hash has quantStore, and the rest is the interpreter's
 // own assignment, run on a node of this routine's: `NAME[$k] = $v`, NAME bound
 // to the container.
-struct ElemNode {
-    Assign a;
-    Index* ix;
-    std::string base;
-    ElemNode(const char* name, bool isHash) : base(std::string(1, name[0] ? name[0] : '$') + "\x01" + name) {   // (containerNameOf drops the mark)
-        auto var = [](const std::string& n) { return std::make_unique<VarExpr>(n); };
-        auto i = std::make_unique<Index>();
-        ix = i.get();
-        i->isHash = isHash; i->base = var(base); i->index = var("$\x01k");
-        a.op = "="; a.target = std::move(i); a.value = var("$\x01v");
-        a.simpleSlot = 0;
-    }
-};
 static ElemNode& elemNode(const char* name, bool isHash) {
     thread_local std::map<std::string, std::unique_ptr<ElemNode>> nodes[2];
     auto& n = nodes[isHash][name];
     if (!n) n = std::make_unique<ElemNode>(name, isHash);
     return *n;
 }
-// A scope holding the container (a handle on it: one storage) and the key
-struct ElemScope {
-    ExecContext& t;
-    std::shared_ptr<Env> was;
-    Value& home;
-    Value* held;
-    ElemScope(ExecContext& tc, const ElemNode& n, Value& base, const Value& key) : t(tc), was(tc.cur), home(base) {
-        auto env = std::make_shared<Env>();
-        env->parent = tc.cur;
-        env->define("$\x01k", key);
-        env->define(n.base, base);
-        held = env->find(n.base);
-        t.cur = std::move(env);
-    }
-    ~ElemScope() {
-        if (held->t != home.t) home = *held;   // (a type object that came to be a container)
-        t.cur = was;
-    }
-};
 // The place `BASE[KEY]` names where rtIndexRef has no rule for BASE: an
 // object's own AT-KEY, a Set or a Map (which refuse), a shape's bounds
 Value& Interpreter::rtElemPlace(Value& base, const Value& key, bool isHash) {

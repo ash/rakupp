@@ -11852,6 +11852,9 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                 tcx.lastLvalueGrowSize = idx->isHash ? base->hash()->size() : base->arr()->size();
             }
         }
+        // the program's own subscript operator answers the place, where it takes this one
+        if (base && base->t == VT::Object && tcx.coreSubscriptOf != idx)
+            if (Value* p = nullptr; userSubscriptPlace(idx, *base, p, asInvocant)) return p;
         // assignment to an adverbed multidim subscript (`%h{a;b;c}:!exists = v`)
         // has no postcircumfix candidate — it dies
         if (idx->multiDim && !idx->adverb.empty())
@@ -11968,6 +11971,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                     base->obj()->hasBoxed && base->obj()->boxed().t == VT::Hash &&
                     base->obj()->boxed().hash())
                     return &(*base->obj()->boxed().hash())[hashSubKey(k, &base->obj()->boxed())];
+                tcx.lvalueNoPlace = !tcx.lvalueOut && !(atKeyHold.t == VT::Hash && atKeyHold.hashKind == "Proxy");
+                if (tcx.lvalueNoPlace && !asInvocant && tcx.coreSubscriptOf == idx) noPlaceFor(tcx, atKeyHold);
                 return &atKeyHold;
             }
             // …or a DELEGATED one: `has Callable %!Conversions{Mu:U} handles
@@ -12154,6 +12159,8 @@ Value* Interpreter::lvalue(Expr* e, bool asInvocant) {
                     growToIndex(*this, *arr, j, [] { return Value::any(); });
                     return &(*arr)[(size_t)j];
                 }
+                tcx.lvalueNoPlace = !tcx.lvalueOut && !(atPosHold.t == VT::Hash && atPosHold.hashKind == "Proxy");
+                if (tcx.lvalueNoPlace && !asInvocant && tcx.coreSubscriptOf == idx) noPlaceFor(tcx, atPosHold);
                 return &atPosHold;
             }
             // …or a DELEGATED AT-POS: `has @!cache handles <AT-POS elems>`
@@ -15599,10 +15606,20 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 }
             }
         }
+        // `$obj<k>:adv = v`, `$m[1;2] = v`, `f()<k> = v`, `\o<k> = v` through the
+        // program's own subscript operator (the arm below asks it for the rest)
+        bool userPlace = false;
+        struct CoreIxG { ExecContext& t; const Index* was; ~CoreIxG() { t.coreSubscriptOf = was; } } coreIxG{tctx(), tctx().coreSubscriptOf};
         if (opEq(a->op, "=") && a->target->kind == NK::Index) {
+            Value out;
+            const UserStore how = userSubscriptTarget(a, out, sink);
+            if (how == UserStore::Done) return out;
+            userPlace = how == UserStore::Place;
+        }
+        if (opEq(a->op, "=") && a->target->kind == NK::Index && !userPlace) {
             auto* ix = static_cast<Index*>(a->target.get());
             if (ix->index && !ix->multiDim && ix->adverb.empty() &&
-                (ix->base->kind == NK::VarExpr || ix->base->kind == NK::SelfTerm ||
+                (ix->base->kind == NK::VarExpr || ix->base->kind == NK::SelfTerm || ix->base->kind == NK::NameTerm ||
                  ix->base->kind == NK::MethodCall || ix->base->kind == NK::Index)) {
                 Value* bp = nullptr;
                 Value held;   // a method-call base is evaluated ONCE, and kept alive here
@@ -15656,6 +15673,8 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     }
                 }
                 if (bp && bp->t == VT::Object && bp->obj() && bp->obj()->cls) {
+                    if (ix->base->kind != NK::NameTerm)   // (asked above)
+                        if (Value out; userSubscriptStore(a, Value(*bp), out, sink) == UserStore::Done) return out;
                     const char* meth = ix->isHash ? "ASSIGN-KEY" : "ASSIGN-POS";
                     bool has = false;
                     for (ClassInfo* c = bp->obj()->cls.get(); c && !has; c = c->parent.get()) {
@@ -15674,6 +15693,18 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                     }
                     if (has) {
                         Value k = subscriptKey(ix->index.get());
+                        // a list of keys is a slice: a store for each (a `$` holds its list as one key)
+                        const bool oneName = ix->index->kind == NK::VarExpr && static_cast<VarExpr*>(ix->index.get())->name.rfind('$', 0) == 0 &&
+                                             !listNamed(tctx().cur.get(), ix->index.get());
+                        if (((k.t == VT::Array || k.t == VT::Range) && !k.itemized && !isJunction(k) && !oneName) || k.t == VT::Whatever) {
+                            Value self = *bp, rv = rhsValueOf(a);
+                            Value out = objectSliceStore(self, k, rv, ix->isHash, k.t == VT::Whatever);
+                            return sink ? Value::any() : out;
+                        }
+                        if (!ix->isHash && k.t == VT::Code && k.code() && k.code()->ci().isWhateverCode) {   // `$obj[*-1] = v`
+                            Value self = *bp;
+                            k = whateverPos(k, methodCall(self, "elems", ValueList{}).toInt());
+                        }
                         Value v = rhsValueOf(a);
                         methodCall(*bp, meth, ValueList{k, v});
                         if (sink) return Value::any();
@@ -15785,7 +15816,7 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
         // slice assignment: %h{K1,K2,…} = v1,v2,… / @a[I1,I2,…] = … distributes the
         // (flattened) RHS across the keys. A slice subscript is a syntactic list, a
         // Range (^$n), or an @-var — a scalar subscript keeps the ordinary path.
-        if (opEq(a->op, "=") && a->target->kind == NK::Index) {
+        if (opEq(a->op, "=") && a->target->kind == NK::Index && !userPlace) {
             auto* ix = static_cast<Index*>(a->target.get());
             // `($foo, 42, $bar, 19)[0, 2] = (23, 24)` — a slice of a LIST
             // LITERAL assigns each picked item's own container, in order
@@ -16048,6 +16079,11 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
             // (an ADVERBED subscript is a value, not a slot: `$m := %n<k>:delete`
             // binds what the delete answers — and must still delete, which rak
             // relies on to consume every option App::Rak hands it)
+            if (Value out; slotTarget && ix->index && (ix->multiDim || !ix->adverb.empty()) && userSubscript(ix)) {   // …unless the program's own operator takes it
+                Value held = eval(ix->base.get());
+                if (bindObjectElem(a, held, out)) return sink ? Value::any() : out;
+                if (ix->base->kind == NK::Call || ix->base->kind == NK::MethodCall) parkSubscript(ix->base.get(), held);
+            }
             if (ix->isHash && ix->index && !ix->multiDim && slotTarget && ix->adverb.empty()) {
                 // A slot that does not EXIST yet is not made by the binding: `my $b
                 // := %h<a><b>` leaves %h empty until something is ASSIGNED through
@@ -16106,6 +16142,11 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 try { base = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) { base = nullptr; }
                 PRef<ValueMap> h;
                 Value hv;   // the hash itself: an object hash keys by identity
+                Value called;
+                if (!base && (ix->base->kind == NK::Call || ix->base->kind == NK::MethodCall)) { called = eval(ix->base.get()); base = &called; }
+                if (Value out; base && bindObjectElem(a, *base, out)) return sink ? Value::any() : out;
+                if (base && base->t == VT::Object && (base = boxedElems(base, true))->t == VT::Object) base = nullptr;   // (no element of its own to name)
+                if (base == &called) { parkSubscript(ix->base.get(), called); base = nullptr; }
                 if (base) {
                     Value* real = base;
                     // the base may itself be a bound slot: reach the container it holds
@@ -16208,6 +16249,11 @@ Value Interpreter::evalAssignInner(Assign* a, bool sink) {
                 Value* base = nullptr;
                 try { base = lvalue(ix->base.get(), /*asInvocant=*/true); } catch (RakuError&) { base = nullptr; }
                 PRef<ValueList> arr;
+                Value called;
+                if (!base && (ix->base->kind == NK::Call || ix->base->kind == NK::MethodCall)) { called = eval(ix->base.get()); base = &called; }
+                if (Value out; base && bindObjectElem(a, *base, out)) return sink ? Value::any() : out;
+                if (base && base->t == VT::Object && (base = boxedElems(base, false))->t == VT::Object) base = nullptr;   // (no element of its own to name)
+                if (base == &called) { parkSubscript(ix->base.get(), called); base = nullptr; }
                 // a shaped array indexes through its own protocol, and an immutable
                 // List has no slot to write — both fall through to the plain bind
                 if (base && base->t == VT::Array && base->arr() && !base->shape() &&
@@ -21439,6 +21485,7 @@ ValueList Interpreter::lazyIndexKeys(Value& iv, long long n) {
 Value Interpreter::sliceStore(Value& base, const Value& keys, ValueList ks, const Value& rv, bool isHash,
                               bool wholeSlice, const std::string& containerName) {
     Value* bp = boxedElems(&base, isHash);
+    if (bp->t == VT::Object && bp->obj() && bp->obj()->cls) return objectSliceStore(*bp, keys, rv, isHash, wholeSlice);
     ValueList vs;
     // ONE level: each element of the RHS fills one key. A nested
     // list stays nested — `@c[0..2] = ([1,2],[3,4],Nil)` puts an
@@ -27431,52 +27478,6 @@ Value Interpreter::evalIndex(Index* idx) {
         }
     }
 
-    // A user-defined `postcircumfix:<[ ]>` / `<{ }>` / `<[; ]>` / `<{; }>` takes the
-    // subscript over from the built-in one, as it does in Rakudo — there both
-    // are candidates of the SAME multi, and the invocant's type picks the
-    // winner. rakupp registers a user postcircumfix only for a CUSTOM bracket
-    // pair (Parser.cpp's userPostcircumfix_), and `[` is a bracket the parser
-    // has already claimed, so `multi sub postcircumfix:<[; ]>(M:D, @ix)`
-    // compiled and was then never reached. Math::SparseMatrix exports exactly
-    // that as its element accessor, and `$m[3;2]` quietly answered Any.
-    //
-    // Only an OBJECT base, or a user class's type object, is offered to it, with
-    // a subscript's adverb as the named argument it is: Array/Hash/Str/Buf/CArray keep the
-    // built-in subscript, which is both the hot path and what Rakudo's own
-    // narrower candidates win anyway. A call matching no candidate falls back
-    // to the built-in path — which is what Rakudo's `Any` candidate does.
-    auto userPostcircumfix = [&](const Value& baseV, Value& out) -> bool {
-        if (baseV.t == VT::Object ? !baseV.obj() || !baseV.obj()->cls : baseV.t != VT::Type || !classes_.count(baseV.s)) return false;
-        if (!idx->index || idx->zen || idx->coreOnly) return false;
-        if (idx->multiDim && idx->index->kind != NK::ListExpr) return false;
-        Value* fn = extFindRoutine(idx->isHash ? (idx->multiDim ? "&postcircumfix:<{; }>" : "&postcircumfix:<{ }>")
-                                               : (idx->multiDim ? "&postcircumfix:<[; ]>" : "&postcircumfix:<[ ]>"));
-        if (!fn || fn->t != VT::Code) return false;
-        ValueList args{baseV};
-        if (idx->multiDim) {
-            Value ixs = Value::array(); ixs.isList = true;
-            for (auto& de : static_cast<ListExpr*>(idx->index.get())->items)
-                ixs.arr()->push_back(eval(de.get()));
-            args.push_back(ixs);
-        }
-        else {
-            args.push_back(subscriptKey(idx->index.get()));
-            if (args[1].t == VT::Array && idx->index->kind == NK::ArrayLit && idx->angleKey)
-                args[1].isList = true;   // (`<a b>` is a List)
-        }
-        if (!idx->adverb.empty()) {
-            const bool off = idx->adverb[0] == '!';
-            Value adv = Value::pair(idx->adverb.substr(off), Value::boolean(!off)); adv.namedArg = true;
-            args.push_back(adv);
-        }
-        try { out = callCallable(*fn, args); }
-        catch (RakuError& e) {
-            if (isMultiNoMatch(e)) return false;
-            throw;
-        }
-        return true;
-    };
-
     // multidim slice @a[X;Y(;Z)] / %h{X;Y;Z}: walk level by level; Whatever
     // selects all elements at its level; scalar/list/range dims select those.
     // (Shared with the adverb block below: `:$off` adverbs still read plainly.)
@@ -27571,7 +27572,7 @@ Value Interpreter::evalIndex(Index* idx) {
         if (idx->adverb.empty()) {
             Value bv = eval(idx->base.get());
             Value r;
-            if (userPostcircumfix(bv, r)) return r;
+            if (userSubscriptRead(idx, bv, r)) return r;
             return multiDimRead(bv);
         }
     }
@@ -27649,10 +27650,10 @@ Value Interpreter::evalIndex(Index* idx) {
     // from the out-of-range outer index rather than reading through it).
     if (base.t == VT::Hash && base.hashKind == "Failure") return base;
     // A user-written subscript outranks AT-KEY and AT-POS, as its narrower
-    // candidate does in Rakudo (userPostcircumfix)
+    // candidate does in Rakudo (userSubscriptRead)
     if ((base.t == VT::Object || base.t == VT::Type) && !idx->multiDim) {
         Value r;
-        if (userPostcircumfix(base, r)) return r;
+        if (userSubscriptRead(idx, base, r)) return r;
     }
     // A Junction BASE autothreads the subscript (Rakudo): `@rows.all.<age> > 30`
     // is a junction of the per-row lookups. Each eigenstate goes through the

@@ -1,0 +1,29 @@
+# `$h<a>:loud = "hi"` did not ask the program's own `postcircumfix:<{ }>`, and
+# stored nothing (issue #421).
+# The class: an operator a program declares for a subscript of its class is asked
+# for every use of the subscript, not only for a read. `=` calls it with the
+# value as a third argument; `{ }` with an adverb, `op=`, `++`, `//=`, a list
+# assignment and a method that writes go through the container it answers.
+# Without a candidate that takes the value, the class's own ASSIGN-KEY stores.
+=== three-arguments
+class H does Associative { has %.d; method AT-KEY($k) { %!d{$k} } }; multi postcircumfix:<{ }>(H:D \h, \key, \val, *%a) is raw { say "three {key.raku} {val.raku} {%a.keys}"; h.d{key} = val }; my $h = H.new; my %b := $h; my $k = "k"; $h<a> = 1; $h<a>:loud = 2; $h{"b"} = 3; $h{$k} = 4; $h.<c>:loud = 5; %b<e>:loud = 6; $h<f>:loud = 1, 2; say ($h<a>:loud = 7).raku; say $h.d.sort;
+=== a-proxy-for-braces-with-an-adverb
+class H does Associative { has %.d; method AT-KEY($k) { %!d{$k} } }; multi postcircumfix:<{ }>(H:D \h, \key, :$loud!) is raw { Proxy.new: FETCH => method { h.d{key} }, STORE => method (\new) { h.d{key} = new.uc } }; my $h = H.new; my $k = "k"; $h{"a"}:loud = "hi"; $h{$k}:loud = "ho"; say ($h.{"c"}:loud = "x").raku; say $h.d.sort;
+=== both-candidates
+class H does Associative { has %.d; method AT-KEY($k) { %!d{$k} } }; multi postcircumfix:<{ }>(H:D \h, \key, *%a) is raw { say "two {%a.keys}"; Proxy.new: FETCH => method { h.d{key} }, STORE => method (\new) { h.d{key} = new } }; multi postcircumfix:<{ }>(H:D \h, \key, \val, *%a) is raw { say "three {%a.keys}"; h.d{key} = val }; my $h = H.new; $h<a>:x = 1; $h{"a"}:x = 2; $h<a>:x += 3; $h<a> += 4; say $h.d;
+=== a-list-of-keys
+class H does Associative { has %.d; method AT-KEY($k) { %!d{$k} } }; multi postcircumfix:<{ }>(H:D \h, \key, \val, :$all!) is raw { say "{key.raku} {val.raku}"; val }; my $h = H.new; $h<a b>:all = 1, 2; say ($h<a b>:all = 3, 4).raku;
+=== a-raw-container
+class H does Associative { has %.d; method AT-KEY($k) { %!d{$k} } }; multi postcircumfix:<{ }>(H:D \h, \key, *%a) is raw { h.d{key} }; my $h = H.new; $h{"a"}:x = 1; $h<a> += 5; $h<a>:x += 5; $h<a>++; ++$h<a>; $h<z> //= 9; $h<z>:x ||= 8; $h<a> ~= "x"; $h<a> .= uc; say $h.d.sort; ($h<l>, $h<m>) = 1, 2; ($h<l>:x, $h<m>:x) = 3, 4; say $h.d.sort; $h<p>.push: 3; $h<n><o> = 3; say $h.d.sort; $h<a> ~~ s/X/y/; sub g($x is rw) { $x = 8 }; g($h<l>); say $h.d.sort; ($h<l>, $h<m>) = ($h<m>, $h<l>); say $h.d.sort;
+=== the-class-s-own-stores-the-rest
+class H does Associative { has %.d; method AT-KEY($k) { %!d{$k} }; method ASSIGN-KEY($k, $v) { say "assign $k"; %!d{$k} = $v } }; multi postcircumfix:<{ }>(H:D \h, \key, :$loud!) is raw { "loud" }; my $h = H.new; $h<a> = 1; $h{"b"} = 2; $h<c d> = 3, 4; say $h.d.sort; class O { has %.d; method AT-KEY($k) is raw { %!d{$k} } }; my $o = O.new; $o<a> = 1; $o<b c> = 2, 3; say $o.d.sort;
+=== another-class-s-operator
+class H does Associative { has %.d; method AT-KEY($k) { %!d{$k} }; method ASSIGN-KEY($k, $v) { say "assign $k $v" } }; class X { }; multi postcircumfix:<{ }>(X:D \h, \key, \val) is raw { say "x {key}" }; my $h = H.new; $h<a> = 1; my $n = 0; $h{$n++} = $n++; say $n; X.new<q> = 1; my %c; %c<a> = 1; %c<b c> = 2, 3; say %c.sort;
+=== a-value-is-no-target
+class V { }; multi postcircumfix:<{ }>(V:D \h, \key, *%a) { "val {key}" }; my $v = V.new; try { $v<a> ~= 1; CATCH { default { say .^name } } }; try { $v{"a"}:x = 1; CATCH { default { say .^name } } }; try { $v<a>++; CATCH { default { say .^name } } }; say $v<a>; say $v<a>.chars; class H does Associative { method AT-KEY($k) { 1 } }; multi postcircumfix:<{ }>(H:D \h, \key) is raw { my $ = 1 }; my $h = H.new; try { $h<a> = 5; CATCH { default { say .^name } } };
+=== an-error-inside-is-the-program-s
+class H does Associative { method AT-KEY($k) { 1 }; method ASSIGN-KEY($k, $v) { say "assigned" } }; multi sub only(Int $x) { }; multi postcircumfix:<{ }>(H:D \h, \key, \val) is raw { my $s = "s"; only($s) }; my $h = H.new; try { $h<a> = 1; CATCH { default { say .^name } } };
+=== square-and-semicolon
+class Sq { has @.d }; multi postcircumfix:<[ ]>(Sq:D \q, \i) is raw { q.d[i] }; multi postcircumfix:<[ ]>(Sq:D \q, \i, \v) is raw { say "three {i} {v}"; q.d[i] = v }; my $s = Sq.new; $s[1] = 5; $s[1] += 5; $s[1]++; say $s.d; class M { has %.d }; multi postcircumfix:<[; ]>(M:D \m, @i) is raw { m.d{@i.join("-")} }; multi postcircumfix:<[; ]>(M:D \m, @i, \v) is raw { say "three @i[] {v}"; m.d{@i.join("-")} = v }; my $m = M.new; $m[1;2] = 5; $m[1;2] += 5; say $m.d; say $m[1;2];
+=== adverbs-as-named-arguments
+class H does Associative { method AT-KEY($k) { 1 } }; multi postcircumfix:<{ }>(H:D \h, \key, *%a) is raw { %a.sort.map({ .key ~ "=" ~ .value }).join(" ") }; my $h = H.new; my $n = 7; say $h<a>:x; say $h<a>:!x; say $h<a>:x:y; say $h<a>:$n; say $h<a>:x($n); say $h<a>:x:!y:$n;

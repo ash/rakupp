@@ -1,0 +1,76 @@
+=== three-arguments
+| three "a" 1 
+| three "a" 2 loud
+| three "b" 3 
+| three "k" 4 
+| three "c" 5 loud
+| three "e" 6 loud
+| three "f" (1, 2) loud
+| three "a" 7 loud
+| 7
+| (a => 7 b => 3 c => 5 e => 6 f => (1 2) k => 4)
+[exit 0]
+=== a-proxy-for-braces-with-an-adverb
+| "X"
+| (a => HI c => X k => HO)
+[exit 0]
+=== both-candidates
+| three x
+| two x
+| two x
+| two 
+| {a => 9}
+[exit 0]
+=== a-list-of-keys
+| ("a", "b") (1, 2)
+| ("a", "b") (3, 4)
+| (3, 4)
+[exit 0]
+=== a-raw-container
+| (a => 13X z => 9)
+| (a => 13X l => 3 m => 4 z => 9)
+| (a => 13X l => 3 m => 4 n => {o => 3} p => [3] z => 9)
+| (a => 13y l => 8 m => 4 n => {o => 3} p => [3] z => 9)
+| (a => 13y l => 4 m => 8 n => {o => 3} p => [3] z => 9)
+[exit 0]
+=== the-class-s-own-stores-the-rest
+| assign a
+| assign b
+| assign c
+| assign d
+| (a => 1 b => 2 c => 3 d => 4)
+| (a => 1 b => 2 c => 3)
+[exit 0]
+=== another-class-s-operator
+| assign a 1
+| assign 0 1
+| 2
+| x q
+| (a => 1 b => 2 c => 3)
+[exit 0]
+=== a-value-is-no-target
+| X::Assignment::RO
+| X::Assignment::RO
+| X::Multi::NoMatch
+| val a
+| 5
+| X::Assignment::RO
+[exit 0]
+=== an-error-inside-is-the-program-s
+| X::Multi::NoMatch
+[exit 0]
+=== square-and-semicolon
+| three 1 5
+| [(Any) 11]
+| three 1 2 5
+| {1-2 => 10}
+| 10
+[exit 0]
+=== adverbs-as-named-arguments
+| x=True
+| x=False
+| x=True y=True
+| n=7
+| x=7
+| n=7 x=True y=False
+[exit 0]

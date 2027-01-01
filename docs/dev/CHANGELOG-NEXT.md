@@ -57,6 +57,20 @@ here.*
 - `.list` and `.Seq` of a supply fed by a Supplier wait for its values as they
   are read: `$supplier.Supply.head(2).list` was empty. A quit is raised by the
   reading.
+- A slice assignment to an object of a class stores each key on its own:
+  `%h<a b> = 1, 2` calls `ASSIGN-KEY` for `a` and for `b`. It called it once,
+  with the list as the key (#420). Without an `ASSIGN-KEY` the values go through
+  what `AT-KEY` answers, and `@a[0, 1] = …` through `AT-POS`; both were lost.
+- A `postcircumfix:<{ }>` (or `<[ ]>`, `<[; ]>`) that a program declares for a
+  class of its own takes assignments too. `$h<a> = v` and `$h<a>:adv = v` call
+  the candidate with room for the value, as Rakudo 2026.12 does; otherwise an
+  adverbed one is assigned to the `Proxy` or container the operator answers, and
+  so are `op=`, `++`, `//=` and a list assignment. They stored nothing (#421).
+  Several adverbs, `:$name` and `:name($var)` reach the operator as the named
+  arguments they are.
+- `my $x := $obj<k>` and `$x := $obj[1]` on an object of a class bind what its
+  `AT-KEY`, `AT-POS` or the program's own operator answers. They replaced the
+  object itself with an empty Hash, or lost what was then assigned to `$x`.
 - On a live supply, a step after `.head(n)` or `.first` sees the last value and
   the end: `.head(2).map({ … })` passed the second value on as it was.
 - What `await` raises for a supply that quit does `X::Await::Died`, as for a

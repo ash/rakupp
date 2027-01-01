@@ -1797,6 +1797,7 @@ static void swapExecContext(ExecContext& a, ExecContext& b) {
     swap(a.forceRoutineFrame, b.forceRoutineFrame); swap(a.loopPhaserCtl, b.loopPhaserCtl); swap(a.blockLoopCtl, b.blockLoopCtl);
     swap(a.loopCtlLabel, b.loopCtlLabel); swap(a.labelLoops, b.labelLoops);
     swap(a.uninitName, b.uninitName); swap(a.bindingParams, b.bindingParams); swap(a.keepListOf, b.keepListOf); swap(a.lvalueListSlot, b.lvalueListSlot);
+    swap(a.lvalueNoPlace, b.lvalueNoPlace); swap(a.coreSubscriptOf, b.coreSubscriptOf);
     swap(a.compiledTry, b.compiledTry); swap(a.evalRoutineFrame, b.evalRoutineFrame); swap(a.lastLvalueElemArr, b.lastLvalueElemArr);
     swap(a.heldCallOf, b.heldCallOf); swap(a.heldCall, b.heldCall); swap(a.topicKeys, b.topicKeys); swap(a.heldRhsFor, b.heldRhsFor); swap(a.heldRhs, b.heldRhs); swap(a.wholeOpFor, b.wholeOpFor);
     // (framePool is not listed, deliberately: it is the OS thread's scratch —
@@ -1804,7 +1805,7 @@ static void swapExecContext(ExecContext& a, ExecContext& b) {
     // (nor is threadTag, the OS thread's number)
 }
 #if defined(__APPLE__) && defined(__aarch64__) && defined(_LIBCPP_VERSION) && !defined(RAKUPP_IN_AUDIT) && !defined(RAKUPP_STR_CENSUS) && RAKUPP_POOLS   // (an ASan build has none, and another size)
-static_assert(sizeof(ExecContext) == (RAKUPP_BODY_HANDLES ? 1512 : 1592),
+static_assert(sizeof(ExecContext) == (RAKUPP_BODY_HANDLES ? 1520 : 1600),
               "ExecContext changed: list the new member in swapExecContext (Interpreter.cpp), "
               "then update this size");
 #endif

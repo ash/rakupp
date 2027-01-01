@@ -1,0 +1,27 @@
+# `my $x := $h<k>; $x = 7` on an object with an AT-KEY of its own replaced the
+# object in `$h` with an empty Hash (found next to issue #421).
+# The class: binding a name to an element of an object takes the container that
+# AT-KEY, AT-POS or the program's own operator answers, asks it once, and never
+# changes what the object is. A plain value it answers is bound as a value.
+=== raw-at-key
+class R does Associative { has %.d; method AT-KEY($k) is raw { say "at $k"; %!d{$k} } }; my $h = R.new(d => {l => 1}); my $x := $h<l>; $x = 7; say $h.^name, $h.d; $h.d<l> = 8; say $x; my $y; $y := $h<l>; $y = 9; say $x; my \z = $h<l>; z = 10; say $h.d; my %p := $h; my $w := %p<l>; $w = 11; say $h.d, %p.^name;
+=== a-value
+class N does Associative { has %.d; method AT-KEY($k) { %!d{$k} } }; my $h = N.new(d => {l => 1}); my $x := $h<l>; say $x, $h.^name; try { $x = 7; CATCH { default { say .^name } } }; say $h.d;
+=== proxy-and-attribute
+class P does Associative { has %.d; method AT-KEY($k) is raw { my $d := %!d; Proxy.new(FETCH => method { $d{$k} }, STORE => method ($v) { $d{$k} = $v * 2 }) } }; my $h = P.new(d => {l => 1}); my $x := $h<l>; $x = 7; say $h.^name, $h.d, $x; class A does Associative { has $.v is rw = 1; method AT-KEY($k) is raw { $!v } }; my $a = A.new; my $y := $a<l>; $y = 7; say $a.v; $a.v = 8; say $y;
+=== square
+class A does Positional { has @.d = 1, 2, 3; method AT-POS($i) is raw { @!d[$i] }; method elems { 3 } }; my $a = A.new; my $x := $a[1]; $x = 7; say $a.^name, $a.d; my $y := $a[*-1]; $y = 9; say $a.d; my $i = 0; my $z := $a[$i++]; $z = 4; say $a.d, $i;
+=== own-operator
+class O { has %.d }; multi postcircumfix:<{ }>(O:D \h, \key, *%a) is raw { say "two {%a.keys}"; h.d{key} }; my $h = O.new(d => {l => 1}); my $x := $h<l>; $x = 7; say $h.^name, $h.d; my $y := $h{"l"}:z; $y = 8; say $h.d, $x; my $z := $h<q>; $z = 9; say $h.d.sort;
+=== inherited-and-delegated
+class B is Hash { }; my $b = B.new; $b<l> = 1; my $x := $b<l>; $x = 7; say $b.^name, $b<l>; class D { has %.d handles <AT-KEY EXISTS-KEY> }; my $d = D.new(d => {l => 1}); my $y := $d<l>; $y = 7; say $d.^name, $d.d;
+=== typed
+class T does Associative { has Int %.d; method AT-KEY($k) is raw { %!d{$k} } }; my $h = T.new; my $x := $h<l>; $x = 7; say $h.d; try { $x = "s"; CATCH { default { say .^name } } }; say $h.d;
+=== bases-run-once
+class R does Associative { has %.d; method AT-KEY($k) is raw { %!d{$k} } }; my $c = 0; my $h = R.new(d => {l => 1, m => 2}); sub f { $c++; $h }; my $x := f()<l>; $x = 9; my @s := f()<l m>; say $h.d.sort, @s, $c; class W { has $.h = R.new(d => {l => 1}) }; my $w = W.new; my $y := $w.h<l>; $y = 7; say $w.h.d; my %o = k => R.new(d => {l => 1}); my $z := %o<k><l>; $z = 7; say %o<k>.^name, %o<k>.d; sub g { $c++; my %q = l => 3; %q }; my $v := g()<l>; say $v, $c;
+=== walk-down
+class N does Associative { has %.kids; has $.val; method AT-KEY($k) { %!kids{$k} } }; my $r = N.new(val => 0, kids => {a => N.new(val => 1, kids => {b => N.new(val => 2)})}); my $n := $r; $n := $n{$_} for <a b>; say $n.val, $r.val, $r.^name, $r<a>.val;
+=== two-names
+class R does Associative { has %.d; method AT-KEY($k) is raw { %!d{$k} } }; my $h = R.new(d => {l => 1}); my $x := $h<l>; my $y := $h<l>; $x = 3; say $y, $x =:= $y; $h<l> = 5; say $x; say $h.d.raku; for <a b> { my $e := $h{$_}; $e = $_ x 2 }; say $h.d.sort;
+=== no-element
+class E { }; my $e = E.new; try { my $x := $e<a> }; say $e.^name; my %h = a => {b => 1}; my $z := %h<a><b>; $z = 2; say %h; my $u; my $v := $u<k>; $v = 3; say $u;

@@ -1,0 +1,34 @@
+# `%h<a b> = 1, 2` on a class's own Associative called ASSIGN-KEY once, with the
+# list as the key (issue #420).
+# The class: a slice assignment to an object stores each key on its own. `{ }`
+# calls ASSIGN-KEY where the class has one (its own, inherited or delegated), and
+# otherwise writes through what AT-KEY answers; `[ ]` always writes through
+# AT-POS. That holds however the keys are written and the object is reached.
+=== words
+class H does Associative { method AT-KEY($k) { "got $k" }; method ASSIGN-KEY($k, $v) { say "{$k.raku} => {$v.raku}"; $v } }; my %h := H.new; my $h = H.new; %h<a b> = 1, 2; $h<a b> = 3, 4; say (%h<a b> = 1, 2).raku;
+=== keys-in-every-spelling
+class H does Associative { method AT-KEY($k) { "got $k" }; method ASSIGN-KEY($k, $v) { say "{$k.raku} => {$v.raku}"; $v } }; my $h = H.new; my @k = <a b>; $h{@k} = 1, 2; $h{"a", "b"} = 1, 2; $h{1..2} = 1, 2; $h{@k.map(*.uc)} = 1, 2; $h{("a",)} = 1, 2; $h{()} = 1, 2; $h{|@k} = 1, 2; $h{"a", ("b", "c")} = 1, (2, 3);
+=== one-key-stays-one
+class H does Associative { method AT-KEY($k) { "got $k" }; method ASSIGN-KEY($k, $v) { say "{$k.raku} => {$v.raku}"; $v } }; my $h = H.new; my $i = <a b>; $h{$i} = 1, 2; $h{$(1, 2)} = 1; $h<a> = 1, 2; $h{"a" => 1} = 1; my $n = 3; $h{$n + 1} = 5;
+=== values-short-long-lazy
+class H does Associative { method AT-KEY($k) { "got $k" }; method ASSIGN-KEY($k, $v) { say "{$k.raku} => {$v.raku}"; $v } }; my $h = H.new; $h<a b c> = 1, 2; $h<a b> = 1, 2, 3; $h<a b> = 1; my @v = 3, 4; $h<a b> = @v; $h<a b> = (1, 2), (3, 4); $h<a b> = 7 xx *; $h<a b> = 1..*; $h<a b> = 5..6;
+=== reached-in-every-way
+class H does Associative { method AT-KEY($k) { "got $k" }; method ASSIGN-KEY($k, $v) { say "{$k.raku} => {$v.raku}"; $v } }; class W { has $.h = H.new; has %.d = k => H.new; method s { self.h<m n> = 1, 2; $!h<o p> = 3, 4 } }; my $w = W.new; $w.h<a b> = 1, 2; $w.s; $w.d<k><a b> = 1, 2; sub f { $w.h }; f()<x y> = 1, 2; my \s = $w.h; s<x y> = 3, 4; s<z> = 5; .<q r> = 5, 6 given $w.h; $w.h.<t u> = 7, 8;
+=== self-in-a-method
+class H does Associative { has %.d; method AT-KEY($k) { %!d{$k} }; method ASSIGN-KEY($k, $v) { %!d{$k} = $v ~ "!" }; method fill { self<a b> = 1, 2; self } }; say H.new.fill.d.sort;
+=== what-it-answers
+class T does Associative { method AT-KEY($k) { 1 }; method ASSIGN-KEY(Str $k, Int $v) { "r$v" } }; my $t = T.new; say ($t<a b> = 1, 2).raku; my @l = ($t<a b> = 1, 2); say @l.raku; try { $t<a b> = 1, "x"; CATCH { default { say .^name } } };
+=== inherited-and-delegated
+class B is Hash { method ASSIGN-KEY($k, $v) { nextwith($k, $v ~ "!") } }; my $b = B.new; $b<a b> = 1, 2; say $b.sort; my %b is B; %b<c d> = 1, 2; say %b.sort; class D { has %.d handles <AT-KEY EXISTS-KEY ASSIGN-KEY> }; my $d = D.new; $d<a b> = 1, 2; say $d.d.sort; class K is D { }; my $k = K.new; $k<a b> = 3, 4; say $k.d.sort;
+=== no-assign-key
+class R does Associative { has %.d; method AT-KEY($k) is raw { %!d{$k} } }; my $r = R.new; $r<a b> = 1, 2; say $r.d.sort; class P does Associative { has %.d; method AT-KEY($k) is raw { my $d := %!d; Proxy.new(FETCH => method { $d{$k} }, STORE => method ($v) { $d{$k} = $v * 2 }) } }; my $p = P.new; $p<a b> = 1, 2; say $p.d.sort;
+=== refused
+class R does Associative { method AT-KEY($k) { 5 } }; my $r = R.new; try { $r<a b> = 1, 2; CATCH { default { say .^name } } }; class N { }; my $n = N.new; try { $n<a b> = 1, 2; CATCH { default { say .^name } } }; class H does Associative { method AT-KEY($k) { 1 }; method ASSIGN-KEY($k, $v) { say "no" } }; my $h = H.new; try { $h{*} = 1, 2; CATCH { default { say .^name } } };
+=== square
+class A does Positional does Iterable { has @.d = 1, 2, 3; method AT-POS($k) is raw { @!d[$k] }; method EXISTS-POS($k) { True }; method elems { 3 }; method iterator { @!d.iterator }; method ASSIGN-POS($k, $v) { say "assign-pos $k"; @!d[$k] = $v } }; my $q = A.new; $q[0, 1] = 8, 9; say $q.d; $q[1..2] = 4, 5; say $q.d; $q[*-1, 0] = 6, 7; say $q.d; $q[2] = 1; say $q.d; $q[*-1] = 0; say $q.d;
+=== square-refused
+class P does Positional { method AT-POS($k) { "got $k" }; method EXISTS-POS($k) { False }; method elems { 3 }; method ASSIGN-POS($k, $v) { say "assign-pos $k" } }; my @p := P.new; try { @p[0, 1] = 1, 2; CATCH { default { say .^name } } }; try { @p[0..1] = 1, 2; CATCH { default { say .^name } } }; @p[1] = 5;
+=== subscripts-run-once
+class H does Associative { method AT-KEY($k) { 1 }; method ASSIGN-KEY($k, $v) { say "$k $v" } }; my $n = 0; my $c = 0; sub h { $c++; H.new }; h(){$n++, $n++} = 1, 2; say "$n $c"; my $i = 0; my @o = H.new, H.new; @o[$i++]<a b> = 1, 2; say $i;
+=== core-hashes-as-ever
+my %h; %h<a b> = 1, 2; say %h.sort; my @a; @a[0, 2] = 1, 2; say @a.raku; my %s is SetHash; %s<a b> = True, False; say %s.keys; class S is Hash { }; my $s = S.new; $s<a b> = 1, 2; say $s.sort;

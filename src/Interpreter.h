@@ -2179,6 +2179,13 @@ struct ExecContext {
     // routine-local with nothing linking it to the caller. The caller must copy
     // the value out rather than hand the pointer on.
     bool lvalueOutLocal = false;
+    // lvalue() answered a copy of what an object's AT-KEY or AT-POS returned:
+    // a value, with no container behind it. Cleared by whoever asks.
+    bool lvalueNoPlace = false;
+    // The target of an assignment the program's own subscript operator has
+    // passed on: lvalue() takes the class's own element, and a value there
+    // refuses the assignment (userSubscriptStore).
+    const struct Index* coreSubscriptOf = nullptr;
     Value* lvalueOut = nullptr;
     // …unless the local is a CELL (Value::isCell): then lvalueOut points into
     // the shared Value, which this keeps alive until the caller has written.
@@ -3930,6 +3937,18 @@ public:
     Value quantStore(Value& q, Value key, Value v);  // `$sh<k> = v` on a SetHash, BagHash, MixHash
     Value rtElemStore(Value& base, const Value& key, bool isHash, Value v, const char* name);   // a compiled `C[k] = v` the container judges
     Value& rtElemPlace(Value& base, const Value& key, bool isHash);   // …and the place, where rtIndexRef has no rule for C
+    // A subscript of an object, where the program or the class answers it (InterpreterCalls.cpp)
+    Value* userSubscript(const Index* ix);                         // the program's own `postcircumfix:<{ }>` for these brackets, or null
+    Value userSubscriptKey(Index* ix);                             // …its second argument
+    void userSubscriptAdverbs(const Index* ix, ValueList& args);   // …and the adverbs, as the named arguments they are
+    bool userSubscriptTakes(const Value& fn, const ValueList& args);
+    bool userSubscriptRead(Index* ix, const Value& base, Value& out);
+    bool userSubscriptPlace(Index* ix, const Value& base, Value*& place, bool asInvocant);   // the container it answers
+    enum class UserStore : char { No, Done, Place };
+    UserStore userSubscriptStore(Assign* a, const Value& base, Value& out, bool sink);   // `$obj<k> = v` through it
+    UserStore userSubscriptTarget(Assign* a, Value& out, bool sink);
+    bool bindObjectElem(Assign* a, const Value& base, Value& out);   // `$x := $obj<k>`: the element's container
+    Value objectSliceStore(Value& obj, const Value& keys, const Value& rv, bool isHash, bool wholeSlice);
     Value rtTypedScalarStore(Value rhs, const char* want, const char* nm);   // --exe: a store into a typed `$`
     Value rtOuterScalarStore(Value rhs, const char* nm);   // …into an interpreter-held `$` (a module routine's)
     // The striped-lock pool shared by cas, the atomic-* family, and Channel:

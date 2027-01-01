@@ -1,0 +1,63 @@
+=== raw-at-key
+| at l
+| R{l => 7}
+| 8
+| at l
+| 9
+| at l
+| {l => 10}
+| at l
+| {l => 11}R
+[exit 0]
+=== a-value
+| 1N
+| X::AdHoc
+| {l => 1}
+[exit 0]
+=== proxy-and-attribute
+| P{l => 14}14
+| 7
+| 8
+[exit 0]
+=== square
+| A[1 7 3]
+| [1 7 9]
+| [4 7 9]1
+[exit 0]
+=== own-operator
+| two 
+| O{l => 7}
+| two z
+| {l => 8}8
+| two 
+| (l => 8 q => 9)
+[exit 0]
+=== inherited-and-delegated
+| B7
+| D{l => 7}
+[exit 0]
+=== typed
+| {l => 7}
+| X::TypeCheck::Assignment
+| {l => 7}
+[exit 0]
+=== bases-run-once
+| (l => 9 m => 2)(9 2)2
+| {l => 7}
+| R{l => 7}
+| 33
+[exit 0]
+=== walk-down
+| 20N1
+[exit 0]
+=== two-names
+| 3True
+| 5
+| {:l(5)}
+| (a => aa b => bb l => 5)
+[exit 0]
+=== no-element
+| E
+| {a => {b => 2}}
+| {k => 3}
+[exit 0]

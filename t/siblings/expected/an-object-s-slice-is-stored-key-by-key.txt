@@ -1,0 +1,120 @@
+=== words
+| "a" => 1
+| "b" => 2
+| "a" => 3
+| "b" => 4
+| "a" => 1
+| "b" => 2
+| (1, 2)
+[exit 0]
+=== keys-in-every-spelling
+| "a" => 1
+| "b" => 2
+| "a" => 1
+| "b" => 2
+| 1 => 1
+| 2 => 2
+| "A" => 1
+| "B" => 2
+| "a" => 1
+| "a" => 1
+| "b" => 2
+| "a" => 1
+| $("b", "c") => $(2, 3)
+[exit 0]
+=== one-key-stays-one
+| $("a", "b") => $(1, 2)
+| $(1, 2) => 1
+| "a" => $(1, 2)
+| :a(1) => 1
+| 4 => 5
+[exit 0]
+=== values-short-long-lazy
+| "a" => 1
+| "b" => 2
+| "c" => Nil
+| "a" => 1
+| "b" => 2
+| "a" => 1
+| "b" => Nil
+| "a" => 3
+| "b" => 4
+| "a" => $(1, 2)
+| "b" => $(3, 4)
+| "a" => 7
+| "b" => 7
+| "a" => 1
+| "b" => 2
+| "a" => 5
+| "b" => 6
+[exit 0]
+=== reached-in-every-way
+| "a" => 1
+| "b" => 2
+| "m" => 1
+| "n" => 2
+| "o" => 3
+| "p" => 4
+| "a" => 1
+| "b" => 2
+| "x" => 1
+| "y" => 2
+| "x" => 3
+| "y" => 4
+| "z" => 5
+| "q" => 5
+| "r" => 6
+| "t" => 7
+| "u" => 8
+[exit 0]
+=== self-in-a-method
+| (a => 1! b => 2!)
+[exit 0]
+=== what-it-answers
+| ("r1", "r2")
+| ["r1", "r2"]
+| X::TypeCheck::Binding::Parameter
+[exit 0]
+=== inherited-and-delegated
+| (a => 1! b => 2!)
+| (c => 1! d => 2!)
+| (a => 1 b => 2)
+| (a => 3 b => 4)
+[exit 0]
+=== no-assign-key
+| (a => 1 b => 2)
+| (a => 2 b => 4)
+[exit 0]
+=== refused
+| X::Assignment::RO
+| X::AdHoc
+| X::AdHoc
+[exit 0]
+=== square
+| [8 9 3]
+| [8 4 5]
+| [7 4 6]
+| assign-pos 2
+| [7 4 1]
+| assign-pos 2
+| [7 4 0]
+[exit 0]
+=== square-refused
+| X::AdHoc
+| X::AdHoc
+| assign-pos 1
+[exit 0]
+=== subscripts-run-once
+| 0 1
+| 1 2
+| 2 1
+| a 1
+| b 2
+| 1
+[exit 0]
+=== core-hashes-as-ever
+| (a => 1 b => 2)
+| [1, Any, 2]
+| (a)
+| (a => 1 b => 2)
+[exit 0]
