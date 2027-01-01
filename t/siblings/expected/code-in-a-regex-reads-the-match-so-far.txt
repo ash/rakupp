@@ -1,0 +1,63 @@
+=== nested-in-an-argument
+| ｢MSG 3 abc｣
+|  head => ｢MSG 3｣
+|   size => ｢3｣
+|  p => ｢abc｣
+| Nil
+[exit 0]
+=== spelled-otherwise
+| True
+| True
+| True
+| True
+[exit 0]
+=== flat-deep-and-alias
+| True
+| True
+| True
+[exit 0]
+=== quantified
+| True
+| True
+[exit 0]
+=== positional
+| True
+| True
+[exit 0]
+=== named-several-and-multi
+| True
+| True
+| True
+[exit 0]
+=== rule-regex-proto-alternation
+| True
+| True
+| True
+[exit 0]
+=== each-time-its-own
+| (abc x yz)
+[exit 0]
+=== a-string-argument
+| True
+| True
+| True
+[exit 0]
+=== a-method-s-argument
+| 3
+[exit 0]
+=== counts-patterns-and-atoms
+| True
+| True
+| True
+| True
+[exit 0]
+=== an-action-s-made
+| True
+[exit 0]
+=== plain-regex
+| True
+| True
+| True
+| True
+| True
+[exit 0]

@@ -3953,6 +3953,8 @@ bool Lexer::tryRuleDecl(std::vector<Token>& out, bool spaced) {
          out.back().text == "submethod")) return false;
     // …nor a sigilless parameter's: `-> \labels, \token { … }` (rakudo#5027)
     if (!out.empty() && out.back().kind == Tok::Op && out.back().text == "\\") return false;
+    // …nor a colon pair's key: `f :token{ … }` passes a block named `token`
+    if (!spaced && !out.empty() && out.back().kind == Tok::Op && out.back().text == ":") return false;
     const Mark save = mark();
     std::string kw;
     while (!eof() && ascii::isalpha((unsigned char)peek())) kw += advance();

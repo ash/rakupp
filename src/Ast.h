@@ -998,6 +998,7 @@ struct Param {
     ExprPtr litVal;     // literal parameter, e.g. MAIN('population') — arg must equal this
     ExprPtr defaultVal; // may be null
     std::string defaultRaku; // pre-rendered default, for a .assuming residual signature
+    std::string litRaku;     // …and its pre-rendered literal: such a copy can't own litVal
     const Expr* defaultFrom = nullptr; // …and the default itself, borrowed from the AST, for its `.default`
                              // (priming a named param turns it into `:$a = <primed value>`)
     bool hadWhere = false;   // residual-signature copies can't own whereExpr; remember it was there
@@ -1157,7 +1158,7 @@ inline std::string paramShownName(const Param& p) {
 // and types the source wrote rather than the closure's positional bridge.
 struct RtSigParam {
     const char* name; const char* type; const char* namedKey; const char* coerceFrom;
-    const char* defaultRaku; const char* aliasKeys;   // aliasKeys: space-separated
+    const char* defaultRaku; const char* litRaku; const char* aliasKeys;   // aliasKeys: space-separated
     unsigned flags; char sigil; char slurpyKind; signed char defConstraint;
 };
 enum : unsigned {

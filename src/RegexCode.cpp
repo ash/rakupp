@@ -94,6 +94,14 @@ Value Interpreter::runRxCode(RxCodeRun& run, const std::string& code, const RxCo
     return out;
 }
 
+// …and the code that is handed no captures: the engine's cursor is its match
+// so far, when it reads one at all.
+Value Interpreter::runRxCodeAtCursor(RxCodeRun& run, const std::string& code) {
+    if (const RxCursor* at = rxReadsMatch(code) ? rxCursor() : nullptr)
+        return runRxCode(run, code, {at->from, at->to, *at->named, *at->caps, &at->cc}, true);
+    return evalRxCode(code, true, &run.states);
+}
+
 void Interpreter::rxCodeHooks(GrammarHooks& h, unsigned wants, RxCodeRun& run) {
     using NamedMap = GrammarHooks::NamedMap; using ParamMap = GrammarHooks::ParamMap;
     using Caps = std::vector<std::pair<long, long>>;
@@ -107,7 +115,7 @@ void Interpreter::rxCodeHooks(GrammarHooks& h, unsigned wants, RxCodeRun& run) {
     if (wants & RxWants::Code)
         h.str = [this, &run](const std::string& expr, const NamedMap&, const ParamMap&) -> std::string {
             if (Value* v = tctx().cur ? tctx().cur->find(expr) : nullptr) return v->toStr();
-            return evalRxCode(expr, true, &run.states).toStr();
+            return runRxCodeAtCursor(run, expr).toStr();
         };
     if (wants & RxWants::Test)
         h.assertPassCursor = [this, &run](const std::string& code, long from, long to, const NamedMap& named, const Caps& caps,
@@ -118,15 +126,16 @@ void Interpreter::rxCodeHooks(GrammarHooks& h, unsigned wants, RxCodeRun& run) {
     if (wants & RxWants::Pattern)
         h.dynRule = [this, &run](const std::string& code, long from, long to, const NamedMap& named, const Caps& caps,
                                  const ParamMap&, const std::string& flags) -> const Regex* {
+            const RxCursor* at = rxReadsMatch(code) ? rxCursor() : nullptr;
             return dynRegexFor(isRxSelfCall(code) ? rxSelfCallee(code)
-                                                  : runRxCode(run, code, {from, to, named, caps, nullptr}, true), flags);
+                                                  : runRxCode(run, code, {from, to, named, caps, at ? &at->cc : nullptr}, true), flags);
         };
     // `\w ** {$n}`, `** { 1..3 }`: without it the bounds are 0..*
     if (wants & RxWants::Count)
         h.range = [this, &run](const std::string& code, const NamedMap&, const ParamMap&) -> std::pair<long, long> {
             const bool unbounded = code.find("..*") != std::string::npos || code.find("..Inf") != std::string::npos ||
                                    code.find("..\xE2\x88\x9E") != std::string::npos;
-            return dynQuantLimits(evalRxCode(code, true, &run.states), unbounded);
+            return dynQuantLimits(runRxCodeAtCursor(run, code), unbounded);
         };
 }
 

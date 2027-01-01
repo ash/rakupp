@@ -1082,7 +1082,7 @@ void Interpreter::registerBuiltinsPart5() {
                                     p.hash()->count("quit-message") ? (*p.hash())["quit-message"].toStr() : "Supply quit"};
                 if (p.hash()->count("values")) {
                     auto& vals = *(*p.hash())["values"].arr();
-                    return vals.empty() ? Value::any() : vals.back();
+                    return vals.empty() ? Value::nil() : vals.back();
                 }
                 ValueList na; return I.methodCall(p, "wait", na);
             }
@@ -1205,7 +1205,7 @@ void Interpreter::registerBuiltinsPart5() {
                     (*t->hash())["result"] = Value::boolean(true);
                 }
                 (*p.hash())["status"] = Value::str("Kept");
-                return p;
+                return Value::boolean(true);   // (what it is kept with, however its members ended)
             }
             if (kind == "proc") {
                 I.runProcPromise(p, 0);

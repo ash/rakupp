@@ -1345,6 +1345,15 @@ void Interpreter::registerBuiltinsPart4() {
             // block the supply-block setup: an unkept Promise stays dormant (Cro's
             // ResponseParser has `whenever $cancellation` that is normally never
             // kept — awaiting it synchronously hung the whole response pipeline).
+            // (a combinator or a process's promise keeps no state to register on:
+            // `.then` makes one that has it, settled with the same result)
+            if (src.t == VT::Hash && src.hashKind == "Promise" && !src.ext()) {
+                Value res; res.t = VT::Code; res.setCode(makePayload<Callable>());
+                res.code()->ciM().builtin = [](Interpreter& I2, ValueList& a) -> Value {
+                    return I2.methodCall(a[0], "result", ValueList{});
+                };
+                src = I.methodCall(src, "then", ValueList{res});
+            }
             if (src.t == VT::Hash && src.hashKind == "Promise" && src.ext()) {
                 auto ps = std::static_pointer_cast<PromiseState>(src.ext());
                 ValueList lastP, quitP;
@@ -1447,10 +1456,8 @@ void Interpreter::registerBuiltinsPart4() {
                 if (now) run();
                 Value t = Value::makeHash(); t.hashKind = "Tap"; return t;
             }
-            // whenever over a plain (non-Supply, non-Promise) value: Supply() it
+            // whenever over a plain value: Supply() it
             if (!(src.t == VT::Hash && src.hashKind == "Supply")) {
-                if (src.t == VT::Hash && src.hashKind == "Promise" && src.hash()->count("result"))
-                    src = (*src.hash())["result"];
                 src = coerceToSupply(src);
             }
             ValueList lastP, quitP;
@@ -2138,13 +2145,12 @@ void Interpreter::registerBuiltinsPart4() {
             // whenever Promise.allof($p1.start, $p2.start) / .anyof(…) — a
             // combinator over lazy process promises: realize it the way `await`
             // does (every process runs, its output reaching the taps already
-            // registered), then fire once with the combinator
+            // registered), then fire once with what it was kept with
             if (s.t == VT::Hash && s.hashKind == "Promise" && !s.ext() &&
                 s.hash()->count("kind") &&
                 ((*s.hash())["kind"].toStr() == "allof" || (*s.hash())["kind"].toStr() == "anyof")) {
                 ValueList aw{s};
-                I.callBuiltin("await", aw);
-                ValueList one{s};
+                ValueList one{I.callBuiltin("await", aw)};
                 try { I.callCallable(blk, one); } catch (NextEx&) {} catch (LastEx&) {} catch (DoneEx&) {}
                 Value t = Value::makeHash(); t.hashKind = "Tap"; return t;
             }

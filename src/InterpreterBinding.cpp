@@ -415,7 +415,7 @@ Value Interpreter::makeTypedEx(const std::string& type,
     Value ex; ex.t = VT::Object; ex.setObj(makePayload<ObjectData>());
     ex.obj()->cls = cls;
     for (auto& kv : attrs) ex.obj()->attrs[kv.first] = kv.second;
-    ex.obj()->attrs["message"] = Value::str(touched(Touch::CoreName) ? withoutOwnMark(message) : message);   // (a class that took a core name prints as that name)
+    ex.obj()->attrs["message"] = Value::str(touched(Touch::CoreName) || runtimeNamesakes_.load(std::memory_order_relaxed) ? withoutOwnMark(message) : message);   // (a class that took a core name prints as that name)
     if (isAdHocKind(type) && !ex.obj()->attrs.count("payload"))
         ex.obj()->attrs["payload"] = Value::str(message);
     return ex;
@@ -1630,6 +1630,22 @@ bool Interpreter::isSubsetHow(const Value& v) {
         for (auto& p : c->extraParents) if (p && isSubsetHow(Value::typeObj(p->name))) return true;
     }
     return false;
+}
+
+// The key a type made at run time is registered under: its name, when no type
+// has it yet (see runtimeNamesakes_ for the others).
+std::string Interpreter::runtimeTypeKey(const std::string& name) {
+    if (!classes_.count(name) && !subsets_.count(name) && !pkgKind_.count(name) && !enumPairs_.count(name) && !settingTypeName(name) && !isKnownTypeName(name))
+        return name;
+    std::string key = name;
+    for (unsigned n = ++runtimeNamesakes_; n; n >>= 1) key += (n & 1) ? '\x1d' : '\x1c';
+    return key + kOwnTypeMark;
+}
+Value Interpreter::registerRuntimeType(const std::shared_ptr<ClassInfo>& ci) {
+    std::string key = runtimeTypeKey(ci->name);
+    if (key != ci->name) { ci->shownName = ci->name; ci->name = std::move(key); }
+    classes_[ci->name] = ci;
+    return Value::typeObj(ci->name);
 }
 
 // `Metamodel::SubsetHOW.new_type(:name, :refinee, :refinement)` — a subset made
@@ -6541,7 +6557,7 @@ bool rtHasNamed(const ValueList& a, const std::string& key) {
 static Param paramFromDesc(const RtSigParam& d) {
     Param p;
     p.name = d.name; p.sigil = d.sigil; p.type = d.type; p.namedKey = d.namedKey;
-    p.coerceFrom = d.coerceFrom; p.defaultRaku = d.defaultRaku;
+    p.coerceFrom = d.coerceFrom; p.defaultRaku = d.defaultRaku; p.litRaku = d.litRaku;
     for (const char* q = d.aliasKeys; *q; ) {
         const char* e = q; while (*e && *e != ' ') e++;
         if (e > q) p.aliasKeys.emplace_back(q, e);

@@ -2277,7 +2277,7 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             if (!d.empty()) return d;
             // …and a parameterized built-in names its parameter: array[str]
             // (a NativeCall type its package: NativeCall::Types::Pointer)
-            return ncQualifiedName(v.ofType().empty() ? v.s.copyText() : v.s + "[" + v.ofType() + "]");
+            return withoutOwnMark(ncQualifiedName(v.ofType().empty() ? v.s.copyText() : v.s + "[" + v.ofType() + "]"));
         }
         case VT::Str:
             // a Buf/Blob is a Str only in REPRESENTATION — its .raku is the
@@ -2507,7 +2507,7 @@ std::string rakuReprImpl(const Value& v, int depth, std::set<const void*>& seen)
             if (!v.isList && !v.ofType().empty() && v.ofType() != "Mu" &&
                 v.ofType().find(',') == std::string::npos && !v.shape()) {
                 std::string ctor = ascii::islower((unsigned char)v.ofType()[0])
-                                       ? "array[" + v.ofType() + "]" : "Array[" + v.ofType() + "]";
+                                       ? "array[" + v.ofType() + "]" : "Array[" + withoutOwnMark(v.ofType()) + "]";
                 std::string ty = ctor + ".new(";
                 bool wasTyElem = g_reprInArrayElem;
                 g_reprInArrayElem = true;
@@ -4462,6 +4462,45 @@ static std::string renderDefault(const Param& p) {
     }
 }
 
+// The literal a LITERAL parameter is written with, as Rakudo renders it: the
+// VALUE's .raku (`0xFF` is 255), "" for a parameter that has none. Read off the
+// node, not evaluated: the compile-time call check and --exe ask too.
+static bool literalParamStr(const Expr* e, std::string& out);
+static std::string renderLiteralExpr(const Expr* e) {
+    std::string s;
+    if (literalParamStr(e, s)) return rakuStrLit(s);
+    switch (e->kind) {
+        case NK::IntLit: {
+            auto* n = static_cast<const IntLit*>(e);
+            return n->big.empty() ? std::to_string(n->v) : n->big;
+        }
+        case NK::NumLit: {
+            auto* n = static_cast<const NumLit*>(e);
+            if (n->imaginary) return rakuRepr(Value::complex(0, n->v));
+            if (!n->isRat) return rakuRepr(Value::number(n->v));
+            if (!n->bigNum.empty()) return rakuRepr(Value::rat(BigInt::fromString(n->bigNum), BigInt::fromString(n->bigDen)));
+            return rakuRepr(Value::rat(BigInt(n->ratNum), BigInt(n->ratDen)));
+        }
+        case NK::BoolLit: return static_cast<const BoolLit*>(e)->v ? "Bool::True" : "Bool::False";
+        case NK::NameTerm: {   // the numeric terms; no other name is a literal
+            const std::string& n = static_cast<const NameTerm*>(e)->name;
+            return n == "Inf" || n == "NaN" ? n : "";
+        }
+        case NK::Unary: {   // the sign of `-1`, `+3`, `−∞`
+            auto* u = static_cast<const Unary*>(e);
+            const std::string o = u->operand ? renderLiteralExpr(u->operand.get()) : std::string();
+            return o.empty() || u->op == "+" ? o : "-" + o;
+        }
+        case NK::Call: {    // `<1/2>`: val("1/2")
+            auto* c = static_cast<const Call*>(e);
+            if (c->name == "val" && c->args.size() == 1 && literalParamStr(c->args[0].get(), s)) return "<" + s + ">";
+            return "";
+        }
+        default: return "";
+    }
+}
+static std::string renderLiteral(const Param& p) { return p.litVal ? renderLiteralExpr(p.litVal.get()) : p.litRaku; }
+
 // One parameter, Rakudo-style: `Int:D $x`, `:$a!`, `:b($a) = 2`, `*@r`, `|c`.
 // `inSignature` is the same distinction ctorParamStr draws: a NAMELESS parameter
 // that has a type renders as the type alone inside a signature — `(Int, $, Str
@@ -4475,6 +4514,7 @@ std::string (*g_subsetNominal)(const std::string&) = nullptr;
 
 // `type` is the constraint as it resolved (paramTypeName); p.type when null
 static std::string renderParam(const Param& p, bool inSignature = false, const std::string* type = nullptr) {
+    if (std::string lit = renderLiteral(p); !lit.empty()) return lit;   // `("bla", $x)`: the literal is all it says
     std::string o;
     const std::string& ptype = type ? *type : p.type;
     // the anonymous-but-typed case: `Int` in a signature, `Int $` alone (see below)
@@ -4569,6 +4609,7 @@ std::shared_ptr<Param> signatureParamCopy(const Param& p) {
     q->isRw = p.isRw; q->isCopy = p.isCopy; q->typeIsSetting = p.typeIsSetting;
     q->hadWhere = p.whereExpr != nullptr || p.hadWhere;
     q->defaultRaku = renderDefault(p);
+    q->litRaku = renderLiteral(p);
     q->defaultFrom = p.defaultVal ? p.defaultVal.get() : p.defaultFrom;
     return q;
 }
@@ -6882,7 +6923,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
     // long name
     if (invIn.t == VT::Hash && invIn.hashKind == "Stash" && !invIn.s.empty() &&
         (mName == "gist" || mName == "Str"))
-        return Value::str(invIn.s);
+        return Value::str(withoutOwnMark(invIn.s.copyText()));
     // `.perl` IS `.raku` — the old name for the same method. Aliasing once, here,
     // replaces sixteen `|| m == "perl"` clauses scattered down the ladder, each of
     // which had to be remembered by whoever added the next `.raku` arm. It has to
@@ -8110,7 +8151,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             std::string ctor1;
             if (inv.ofType().empty() || inv.ofType() == "Any" || inv.ofType() == "Mu") ctor1 = "Array";
             else if (ascii::islower((unsigned char)inv.ofType()[0])) ctor1 = "array[" + inv.ofType() + "]";
-            else ctor1 = "Array[" + inv.ofType() + "]";
+            else ctor1 = "Array[" + withoutOwnMark(inv.ofType()) + "]";
             std::string o1 = ctor1 + ".new(:shape(" + std::to_string((*inv.shape())[0]) + ",), [";
             for (size_t i = 0; i < inv.arr()->size(); i++) {
                 if (i) o1 += ", ";
@@ -8127,7 +8168,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
         std::string ctor;
         if (inv.ofType().empty() || inv.ofType() == "Any" || inv.ofType() == "Mu") ctor = "Array";
         else if (ascii::islower((unsigned char)inv.ofType()[0])) ctor = "array[" + inv.ofType() + "]";
-        else ctor = "Array[" + inv.ofType() + "]";
+        else ctor = "Array[" + withoutOwnMark(inv.ofType()) + "]";
         std::string out = ctor + ".new(:shape(";
         for (size_t i = 0; i < inv.shape()->size(); i++) { if (i) out += ", "; out += std::to_string((*inv.shape())[i]); }
         out += ")";
@@ -8580,7 +8621,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             // An OBJECT hash is a PARAMETERIZED Hash: `my Int %h{Str}` is a
             // Hash[Int,Str]. Only the name carries the parameters — typeName()
             // stays "Hash", because dispatch and error messages key on it.
-            if (!objHashKeyType(inv).empty()) return Value::str("Hash[" + inv.ofType() + "]");
+            if (!objHashKeyType(inv).empty()) return Value::str(withoutOwnMark("Hash[" + inv.ofType() + "]"));
             // …and so is a typed Array or Hash: `my Int @a; @a.^name` is
             // `Array[Int]` (sheet LA-21). Same rule — the parameter shows in
             // the NAME only, and a parameterized TYPE OBJECT already carries it
@@ -8588,10 +8629,10 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
             if ((inv.t == VT::Array || inv.t == VT::Hash) && !inv.isList &&
                 !inv.ofType().empty() && inv.ofType() != "Mu" &&
                 inv.typeName().find('[') == std::string::npos)
-                return Value::str(inv.typeName() + "[" + inv.ofType() + "]");
+                return Value::str(withoutOwnMark(inv.typeName() + "[" + inv.ofType() + "]"));
             // a DEFINITENESS-constrained type reports its smiley: `Any:D.^name`
             if (inv.t == VT::Type && inv.i)
-                return Value::str(inv.typeName() + (inv.i == 1 ? ":D" : ":U"));
+                return Value::str(withoutOwnMark(inv.typeName()) + (inv.i == 1 ? ":D" : ":U"));
             // …and a class RENAMED through `.^set_name` answers its current name
             // even through a handle that still carries the old one — the name
             // lives on the metaobject, which is what set_name mutates.
@@ -8613,8 +8654,8 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 if (auto si = subsets_.find(inv.s.str()); si != subsets_.end() && !si->second.shownName.empty())
                     return Value::str(si->second.shownName);
             // (a NativeCall type names its package: NativeCall::Types::CArray[int32])
-            if (inv.t != VT::Object) return Value::str(ncQualifiedName(inv.typeName()));
-            return Value::str(inv.typeName());
+            if (inv.t != VT::Object) return Value::str(withoutOwnMark(ncQualifiedName(inv.typeName())));
+            return Value::str(withoutOwnMark(inv.typeName()));
         }
         // `.^base_type` — the same type without its definiteness constraint
         if (mm == "base_type" && inv.t == VT::Type) {
@@ -8644,6 +8685,7 @@ Value Interpreter::methodCallInner(const Value& invIn, const std::string& mName,
                 if (cn != classes_.end() && cn->second && !cn->second->dispName.empty())
                     n = cn->second->dispName;
             }
+            n = plainTypeName(std::move(n));
             // EVERY name in the rendering is shortened, not just the head:
             // Rakudo answers `Baz[Foo[Int],Bar[Int]]` for
             // `Foo::Bar::Baz[Foo[Int],Foo::Bar[Int]]`, so the parameters lose

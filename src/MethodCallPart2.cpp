@@ -1164,7 +1164,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // channel never returned (Cro::HTTP::Test's in-memory connector)
             // a chain that can stop the block (`.head(3)`) is tapped, as for a kind
             const bool chainList = (m == "list" || m == "List" || m == "Seq" || m == "eager") && inv.hash()->count("chain");
-            if (!introspect && !chainList && m != "share" && m != "on-close") inv = drainSupplyBlock(inv);
+            if (!introspect && !chainList && m != "share" && m != "on-close" && m != "wait") inv = drainSupplyBlock(inv);
         }
         bool listy = inv.hash()->count("values");
         auto vals = [&]() -> ValueList { return listy ? *(*inv.hash())["values"].arr() : ValueList{}; };
@@ -1357,7 +1357,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             };
             Value tapV = tapSupply(inv, emitCb, doneCb, quitCb);
             while (!*fin) sleepYield(0.001);             // releases the GIL: the ticker runs
-            if (tapV.t == VT::Hash && tapV.hashKind == "Tap") { ValueList na; methodCall(tapV, "close", na); }
+            endTap(tapV);
             if (*fin == 2) throw RakuError{*err, err->toStr()};
             Value o = Value::array(); *o.arr() = *out; o.isList = true;
             if (m == "Seq") o.s = "Seq";
@@ -1938,76 +1938,14 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             // a barrier silently raced — Log::Async's `done` is exactly that
             // (`start { sleep 0.1; $.source.done }; $.source.Supply.wait`), and
             // its remove-tap test passed or failed on interpreter speed alone.
-            // A list-backed Supply is already complete; a live one waits on the
-            // Supplier that feeds it.
-            if (!listy && inv.hash()->count("supplier")) {
-                Value sup = (*inv.hash())["supplier"];
-                // subscribe BEFORE waiting, so the values that arrive during the
-                // wait are the ones the answer is drawn from
-                Value seen = Value::array(); seen.isList = true;
-                auto cell = seen.arrS();
-                Value emitCb; emitCb.t = VT::Code; emitCb.setCode(makePayload<Callable>());
-                emitCb.code()->ciM().builtin = [cell](Interpreter&, ValueList& a) -> Value {
-                    if (!a.empty()) cell->push_back(a[0]);
-                    return Value::any();
-                };
-                tapSupply(inv, emitCb, Value::nil(), Value::nil());
-                if (sup.t == VT::Hash && sup.hash()) {
-                    for (;;) {
-                        bool finished;
-                        {   // the supplier's own stripe — done/quit are written under it
-                            std::lock_guard<RaceMutex> lk(supplierMutex(sup.hash()));
-                            finished = (sup.hash()->count("done_state") && (*sup.hash())["done_state"].truthy())
-                                    || (sup.hash()->count("quit_state") && (*sup.hash())["quit_state"].truthy());
-                        }
-                        if (finished) break;
-                        sleepYield(0.001);   // releases the GIL, so the emitter can run
-                    }
-                    if (sup.hash()->count("quit_state") && (*sup.hash())["quit_state"].truthy())
-                        throw RakuError{Value::typeObj("X::AdHoc"), "Supply quit"};
-                }
-                return cell->empty() ? Value::nil() : cell->back();
-            }
+            // A list-backed Supply is already complete; a live one and a block
+            // are tapped, and waited for (waitSupply).
+            if (!listy && (inv.hash()->count("supplier") || inv.hash()->count("block"))) return waitSupply(inv);
             // S-51: the answer is the LAST value, Nil when there was none.
             if (inv.hash()->count("quit-reason"))
                 throw RakuError{(*inv.hash())["quit-reason"],
                                 inv.hash()->count("quit-message") ? (*inv.hash())["quit-message"].toStr() : "Supply quit"};
             ValueList vs = listy ? vals() : ValueList{};
-            // an ON-DEMAND supply (`supply { whenever … }`) is tapped and waited
-            // out: done gives its last value, and a QUIT — a `die` in a
-            // whenever — is thrown, which is what `await supply {…}` reports
-            if (!listy && inv.hash()->count("block")) {
-                auto cell = makePayload<ValueList>();
-                auto state = std::make_shared<std::atomic<int>>(0);   // 1 done, 2 quit
-                auto quitV = std::make_shared<Value>();
-                Value emitCb; emitCb.t = VT::Code; emitCb.setCode(makePayload<Callable>());
-                emitCb.code()->ciM().builtin = [cell](Interpreter&, ValueList& a) -> Value {
-                    if (!a.empty()) cell->push_back(a[0]);
-                    return Value::any();
-                };
-                Value doneCb; doneCb.t = VT::Code; doneCb.setCode(makePayload<Callable>());
-                doneCb.code()->ciM().builtin = [state](Interpreter&, ValueList&) -> Value {
-                    int z = 0; state->compare_exchange_strong(z, 1); return Value::any();
-                };
-                Value quitCb; quitCb.t = VT::Code; quitCb.setCode(makePayload<Callable>());
-                quitCb.code()->ciM().builtin = [state, quitV](Interpreter&, ValueList& a) -> Value {
-                    if (!a.empty()) *quitV = a[0];
-                    state->store(2); return Value::any();
-                };
-                tapSupply(inv, emitCb, doneCb, quitCb);
-                if (getenv("DBGW")) fprintf(stderr, "wait: tapped, state=%d\n", state->load());
-                while (state->load() == 0) {
-                    if (liveWorkers_.load() <= 0 && cuedLoads_.load() <= 0) break;
-                    sleepYield(0.001);
-                }
-                if (state->load() == 2) {
-                    ValueList none;
-                    std::string msg;
-                    try { msg = methodCall(*quitV, "message", none).toStr(); } catch (...) { msg = quitV->toStr(); }
-                    throw RakuError{*quitV, msg};
-                }
-                return cell->empty() ? Value::nil() : cell->back();
-            }
             if (!listy) { ValueList na; Value l = methodCall(inv, "list", na);
                           if (l.t == VT::Array && l.arr()) vs = *l.arr(); }
             return vs.empty() ? Value::nil() : vs.back();
@@ -2105,7 +2043,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (m == "gist" && args.empty()) {
             std::string nm = h.count("name") ? h["name"].toStr() : std::string();
             Value t = h.count("type") ? h["type"] : Value::typeObj("Mu");
-            return Value::str((t.t == VT::Type ? t.s.copyText() : t.typeName()) + " " + nm);
+            return Value::str(withoutOwnMark(t.t == VT::Type ? t.s.copyText() : t.typeName()) + " " + nm);
         }
         if (m == "Str" && args.empty()) return Value::str(h.count("name") ? h["name"].toStr() : std::string());
         if (m == "type" || m == "of" || m == "returns") return h.count("type") ? h["type"] : Value::typeObj("Mu");
@@ -2992,6 +2930,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             return inv;
         }
         if (m == "vow") { takeVow(); Value v = inv; v.hashKind = "Vow"; return v; }
+        if (m == "Supply" && inv.hashKind == "Promise") return supplyOver(inv);
 
         // an anyof/allof is folded from its members, nested combinators too
         std::string st;
@@ -5824,6 +5763,10 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                 if (!args.empty()) {
                     std::string nn = args[0].toStr();
                     if (!nn.empty() && nn != ci->name) {
+                        // (a name another type has is only shown: that one keeps it)
+                        auto taken = classes_.find(nn);
+                        if (runtimeTypeKey(nn) != nn && !(taken != classes_.end() && taken->second == ci)) { ci->shownName = nn; return inv; }
+                        ci->shownName.clear();
                         ci->name = nn;
                         classes_[nn] = ci;      // reachable under its new name
                         noteSymbolMutation("set_name");
@@ -9545,8 +9488,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // S12-meta/grammarhow.t died "No such method 'parse'".
         if (inv.s == "Metamodel::GrammarHOW") { ci->isGrammar = true; ci->nativeParent = "Grammar"; }
         ci->awaitingCompose = true;
-        classes_[ci->name] = ci;
-        return Value::typeObj(ci->name);
+        return registerRuntimeType(ci);
     }
     // `MyHOW.new_type(:name)` on a USER metaclass — a subclass of
     // Metamodel::ClassHOW — creates a type whose .HOW is an instance of it (the
@@ -9574,13 +9516,9 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     else if (a.s == "auth") ci->auth = a.pairVal()->toStr();
                     else if (a.s == "api") ci->api = a.pairVal()->toStr();
                 }
-            // types are registered by name here, so a second type asking for a
-            // taken name (Red's Specialisable re-types a model under its own
-            // name) must not replace the one already there
-            if (classes_.count(ci->name)) {
-                static std::atomic<int> dup{0};
-                ci->name += "+" + std::to_string(++dup);
-            }
+            // (a taken name stays its type's: Red's Specialisable re-types a
+            // model under its own name)
+            const Value made = registerRuntimeType(ci);
             // Rakudo's new_type makes its metaobject with `self.new` — a FRESH
             // one even when asked of an instance, and through the metaclass's
             // own `new` (Red's re-checks its experimental roles there)
@@ -9597,8 +9535,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
             if (ci->howObj.obj()) ci->howObj.obj()->attrs["__type"] = Value::typeObj(ci->name);
             noteSymbolMutation("runtime .new_type (user HOW)");
             ci->awaitingCompose = true;
-            classes_[ci->name] = ci;
-            return Value::typeObj(ci->name);
+            return made;
         }
     }
     // The HOW forms of the MOP operations take the type as their FIRST argument —
@@ -10037,7 +9974,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         if (m == "^name" && (inv.t == VT::Array || inv.t == VT::Hash) && !inv.isList &&
             !inv.ofType().empty() && inv.ofType() != "Mu" &&
             inv.typeName().find('[') == std::string::npos)
-            return Value::str(inv.typeName() + "[" + inv.ofType() + "]");
+            return Value::str(withoutOwnMark(inv.typeName() + "[" + inv.ofType() + "]"));
         // plain .name is NOT a universal method: only code, parameters and
         // attributes have one (answered before this point). `42.name`,
         // `Int.name`, `Less.name` and a user-class instance with no name

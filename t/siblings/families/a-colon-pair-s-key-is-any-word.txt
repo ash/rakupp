@@ -1,0 +1,18 @@
+# `f :token{ $c++; "s3cr3t" }` was a parse error: the lexer took `token {` for
+# a rule declaration and read the block as a regex (issue #417).
+# The class: a word right after a `:` is a colon pair's key, whatever else the
+# word can begin, and the block after it is a block.
+=== each-declarator-word
+sub f(*%h) { say %h.map({ .key ~ "=" ~ .value.() }).sort.join(",") }; my $c = 0; f :token{ $c++; "a" }; f :rule{ $c++; "b" }; f :regex{ $c++; "c" }; say $c;
+=== in-parentheses-and-among-others
+sub f(*%h) { say %h.map({ .key ~ "=" ~ .value.() }).sort.join(",") }; f(:token{ my $x = 1; $x }, :rule{ "e" }, regex => { "r" }); f :a{ 1 }, :token{ "b"; "c" };
+=== a-named-parameter-of-the-name
+sub f(:&token) { say token() }; my $c = 0; f :token{ $c++; "s3cr3t" }; f :token({ $c++; "t" }); say $c;
+=== a-method-s-argument
+class C { method m(:&rule, :&regex) { say rule() ~ regex() } }; C.m: :rule{ my $a = "x"; $a }, :regex{ "y" }; C.new.m(:regex{ "q" }, :rule{ "p" });
+=== a-hash-entry
+my %h = :token{ my $a = "h"; $a }, :rule{ "i" }; say %h<token>.(), %h<rule>.(); say (:regex{ 7; }).value.();
+=== the-other-forms-of-the-pair
+say (:token).raku; say (:!rule).raku; say (:regex<z>).raku; say (:token[1, 2]).raku; my $token = 5; say (:$token).raku;
+=== a-declaration-is-still-one
+grammar G { token TOP { <x> }; proto token x {*}; token x:sym<b> { b }; rule r { a b }; regex e { c } }; say so G.parse("b"); my $t = token { a }; say so "a" ~~ $t; my $u = False ?? 1 !! token { a }; say so "a" ~~ $u; my %h = k => token { z }; say so "z" ~~ %h<k>;

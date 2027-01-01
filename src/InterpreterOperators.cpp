@@ -2100,7 +2100,8 @@ bool gatherCancelling() { return false; }
 // payload (`throw RakuError{Value::typeObj("X::Foo"), msg}`) would be an
 // UNDEFINED type object — `$!.defined` must be True and `.message` must answer,
 // so wrap it into a defined instance of that class (registered on the fly).
-void Interpreter::warnUninit(const std::string& msg) {
+void Interpreter::warnUninit(const std::string& text) {
+    const std::string msg = withoutOwnMark(text);
     // …with the line it happened on, as `warn` shows it (Rakudo does both)
     if (quietDepth_ == 0 && !runControlWarn(msg)) std::cerr << msg << "\n" << warnFrame();
 }

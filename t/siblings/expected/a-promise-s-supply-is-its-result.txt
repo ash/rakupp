@@ -1,0 +1,76 @@
+=== react-over-a-kept-one
+| 42
+[exit 0]
+=== broken-quits-the-tap
+| quit X::AdHoc broken
+[exit 0]
+=== type-and-live
+| Supply
+| False
+| (1,)
+[exit 0]
+=== await-wait-list
+| 42
+| 42
+| (42,)
+| 42
+| (42,)
+[exit 0]
+=== a-list-stays-one-value
+| ((1, 2, 3),)
+| (2,)
+| (Nil,)
+[exit 0]
+=== steps
+| (3,)
+| 0
+| 2
+[exit 0]
+=== kept-later
+| [before 7 done]
+[exit 0]
+=== broken-later
+| [before quit oops]
+[exit 0]
+=== pending-is-waited-for
+| (8,)
+| True
+| 3
+[exit 0]
+=== broken-await-and-list
+| await bad
+| list bad
+[exit 0]
+=== each-tap-gets-it
+| [4 4]
+[exit 0]
+=== react-last-and-quit
+| 5
+| last
+| Q x
+| boom
+[exit 0]
+=== combined-promises
+| (Bool::True,)
+| (Bool::True,)
+| True
+[exit 0]
+=== combined-in-a-supply-block
+| [True done]
+| (Bool::True,)
+[exit 0]
+=== a-combined-one-never-kept-does-not-block
+| [timer done]
+[exit 0]
+=== a-process
+| Proc 0
+| (1,)
+| (Bool::True,)
+[exit 0]
+=== merged-and-zipped
+| (1, 42)
+| ($(1, Bool::True),)
+[exit 0]
+=== a-subclass
+| (9,)
+[exit 0]

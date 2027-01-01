@@ -883,6 +883,7 @@ struct GrammarFast {
             if (n->icase) flags += 'i';
             if (n->imark) flags += 'm';
             Home home(*this);
+            FrameCursor fc(*this, n->dynCode, pos);
             re = hooks->dynRule(n->dynCode, frameStart, pos, named, caps, gm.currentParams(), flags);
             if (!re) return false;
         }
@@ -947,6 +948,8 @@ struct GrammarFast {
         const auto& rule = *static_cast<const GrammarMatcher::Rule*>(meta.rule);
         const bool memoise = meta.ratchet && !meta.dynDep;
         uint64_t mkey = memoKey(meta.id, pos);
+        std::optional<FrameCursor> fc;
+        fc.emplace(*this, args, pos);
         if (memoise) {
             if (!args.empty())
                 for (auto& a : gm.splitArgs(args)) { for (char c : gm.evalArg(a)) mkey = mkey * 131 + (unsigned char)c; mkey = mkey * 131 + 1; }
@@ -959,6 +962,7 @@ struct GrammarFast {
         }
         std::map<std::string, std::string> bound;
         const Regex* re = gm.compiledFor(rule, name, args, bound);
+        fc.reset();   // (the callee's code has a cursor of its own)
         if (!re || !re->ok()) { if (memoise) memoFull[mkey]; return -1; }
         FRule& fr = ruleForRe(meta, name, re);
         if (meta.ratchet) {
@@ -997,7 +1001,8 @@ struct GrammarFast {
         Home home(*this);
         RxCursorCall cursor{&gm, nullptr, this};
         long end = -1; ParseNode pn;
-        const int r = hooks->callMethod(name, n->ruleArgs, pos, named, caps, params, cursor, end, pn);
+        int r;
+        { FrameCursor fc(*this, n->ruleArgs, pos); r = hooks->callMethod(name, n->ruleArgs, pos, named, caps, params, cursor, end, pn); }
         if (r <= 0 || end < pos) { noteFail(pos, name); return -1; }
         if (f.capKey.empty()) return end;
         if (pn.name.empty()) pn.name = name;
@@ -1407,6 +1412,34 @@ struct GrammarFast {
             if (stk[i].key && !stk[i].synth) named[*stk[i].key] = {stk[i].pn.from, stk[i].pn.to};
         return named;
     }
+    // The frame's match so far, for code handed no captures (RxCursor). Built
+    // only for text that can read it: it copies the frame's captures.
+    struct FrameCursor {
+        GrammarHooks::NamedMap named;
+        std::vector<std::pair<long, long>> caps;
+        ChildMap children; RepMap reps;
+        RxCursor cur;
+        std::optional<RxCursorHold> hold;
+        FrameCursor(const GrammarFast& g, const std::string& text, long pos) { if (rxReadsMatch(text)) { fill(g, pos); hold.emplace(cur, true); } }
+        FrameCursor(const GrammarFast& g, long pos) { fill(g, pos); }
+        FrameCursor(const FrameCursor&) = delete;
+        void fill(const GrammarFast& g, long pos) {
+            caps.assign((size_t)g.curRe->ncaps(), {-1, -1});
+            for (size_t i = g.frameBase; i < g.stk.size(); i++) {
+                const Ent& e = g.stk[i];
+                if (!e.key) {
+                    if (e.ci >= 0 && (size_t)e.ci < caps.size()) caps[(size_t)e.ci] = {e.pn.from, e.pn.to};
+                    if (e.listCap) reps[e.ci].push_back({e.pn.from, e.pn.to});
+                    continue;
+                }
+                if (!e.synth) named[*e.key] = {e.pn.from, e.pn.to};
+                children[*e.key].push_back(e.pn);
+            }
+            cur.from = g.frameStart; cur.to = pos; cur.named = &named; cur.caps = &caps;
+            cur.cc.children = &children; cur.cc.capReps = &reps;
+            cur.cc.listCaps = g.curRe->listCapsPtr(); cur.cc.listNames = g.curRe->listNamesPtr();
+        }
+    };
     // matchNode's K::VarMatch: a backreference, or a variable's text matched literally.
     long var(const FNode& f, long pos) {
         const Node* n = f.n;
@@ -1455,7 +1488,7 @@ struct GrammarFast {
         aboutToRun("variable in a rule");
         if (!hooks->str) return -1;
         std::string v;
-        { Home home(*this); v = hooks->str(lit, frameNamed(), gm.currentParams()); }
+        { Home home(*this); FrameCursor fc(*this, lit, pos); v = hooks->str(lit, frameNamed(), gm.currentParams()); }
         if (n->icase || n->imark) {
             Node ln; ln.k = K::Lit; ln.lit = std::move(v); ln.icase = n->icase; ln.imark = n->imark;
             long e = -1;
@@ -1468,10 +1501,11 @@ struct GrammarFast {
         return pos + (long)v.size();
     }
     // `** { … }`: the bounds, asked when the quantifier is entered
-    std::pair<long, long> repRange(const FNode& f) {
+    std::pair<long, long> repRange(const FNode& f, long pos) {
         aboutToRun("** { code }");
         if (!hooks->range) return {f.n->min, f.n->max};
         Home home(*this);
+        FrameCursor fc(*this, f.n->repCode, pos);
         return hooks->range(f.n->repCode, frameNamed(), gm.currentParams());
     }
     long code(const FNode& f, long pos) {
@@ -1485,24 +1519,11 @@ struct GrammarFast {
             }
         }
         aboutToRun("code in a rule");
-        GrammarHooks::NamedMap named;
-        std::vector<std::pair<long, long>> caps((size_t)curRe->ncaps(), {-1, -1});
-        ChildMap children; RepMap reps;
-        for (size_t i = frameBase; i < stk.size(); i++) {
-            const Ent& e = stk[i];
-            if (!e.key) {
-                if (e.ci >= 0 && (size_t)e.ci < caps.size()) caps[(size_t)e.ci] = {e.pn.from, e.pn.to};
-                if (e.listCap) reps[e.ci].push_back({e.pn.from, e.pn.to});
-                continue;
-            }
-            if (!e.synth) named[*e.key] = {e.pn.from, e.pn.to};
-            children[*e.key].push_back(e.pn);
-        }
+        FrameCursor fc(*this, pos);
+        const auto& named = fc.named; const auto& caps = fc.caps;
         const auto& params = gm.currentParams();
         Home home(*this);
-        RxCursorCaps cc;
-        cc.children = &children; cc.capReps = &reps;
-        cc.listCaps = curRe->listCapsPtr(); cc.listNames = curRe->listNamesPtr();
+        RxCursorCaps& cc = fc.cur.cc;
         if (n->runOnly) {
             cc.block = n->ltmStop;
             if (hooks->runCursor) hooks->runCursor(n->lit, frameStart, pos, named, caps, cc, params);
@@ -1746,7 +1767,7 @@ struct GrammarFast {
     bool repGrab(const FNode& f, long pos, long& q, long& cnt) {
         const Node* n = f.n;
         long mn = n->min, mx = n->max;
-        if (!n->repCode.empty()) { auto r = repRange(f); mn = r.first; mx = r.second; }
+        if (!n->repCode.empty()) { auto r = repRange(f, pos); mn = r.first; mx = r.second; }
         const FNode& child = f.kids[0];
         if (!f.hasSep && child.k == FK::Class && child.fastClass) {
             long run = 0; bool decided = true;
@@ -1784,7 +1805,7 @@ struct GrammarFast {
     bool repBack(const FNode& f, long pos, const FnRef& k) {
         const Node* n = f.n;
         long mn = n->min, mx = n->max;
-        if (!n->repCode.empty()) { auto r = repRange(f); mn = r.first; mx = r.second; }
+        if (!n->repCode.empty()) { auto r = repRange(f, pos); mn = r.first; mx = r.second; }
         const FNode& child = f.kids[0];
         if (!n->greedy || !(child.det && (!f.hasSep || f.kids[1].det))) return repCps(f, pos, mn, mx, k);
         if (!f.hasSep && child.k == FK::Class && child.fastClass) {

@@ -1,0 +1,21 @@
+# `await Promise.allof(…)` answered the Promise (issue #418); Rakudo keeps
+# a combined promise with True.
+# The class: whoever waits on an allof or an anyof gets True, whatever its
+# members are kept with and whether they are kept or broken: `await`, `.result`
+# and `whenever`, alone, in a list, or inside another combined promise.
+=== await
+say await Promise.allof: start { 1 }, start { 2 }; say await Promise.anyof: start { 1 }, Promise.in(5);
+=== no-members-and-one
+say await Promise.allof; say (await Promise.allof(start { 7 })).raku; say (await Promise.allof([start { 7 }, start { 8 }])).raku;
+=== a-broken-member
+say await Promise.allof: start { die "x" }, start { 2 }; say await Promise.anyof: start { die "x" }, Promise.in(5);
+=== in-a-list
+say (await Promise.allof(start { 1 }), start { 7 }).raku; say await(Promise.anyof(start { 1 }), Promise.allof(start { 2 })).join(",");
+=== one-inside-another
+say await Promise.allof(Promise.anyof(start { 1 }), Promise.allof(start { 2 }));
+=== held-in-a-variable
+my $p = Promise.allof(start { 1 }, Promise.in(.01)); say await $p; say await $p; say $p.status; say $p.result; say $p.^name;
+=== whenever
+react { whenever Promise.allof(start { 1 }, start { 2 }) { say .raku } }; react { whenever Promise.anyof(start { 1 }, Promise.in(5)) -> $v { say $v.raku } }; react { whenever Promise.allof(Promise.in(.01)) { say .raku } };
+=== then
+say await Promise.allof(start { 1 }).then({ .result }); say await Promise.anyof(start { 1 }).then({ .status });

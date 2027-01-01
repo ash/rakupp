@@ -1510,7 +1510,14 @@ void Interpreter::lexSubResolver(SubResolver& resolver, std::set<std::string>& l
                 }
                 ValueList av;
                 if (us != std::string::npos) {
-                    Value l = evalString("(" + name.substr(us + 1) + ",)");
+                    const std::string src = "(" + name.substr(us + 1) + ",)";
+                    Value l;
+                    if (const RxCursor* at = rxReadsMatch(src) ? rxCursor() : nullptr) {
+                        std::shared_ptr<std::string> orig;
+                        RxCodeRun run{subj, orig, -1, {}};
+                        l = runRxCode(run, src, {at->from, at->to, *at->named, *at->caps, &at->cc}, true);
+                    }
+                    else l = evalString(src);
                     if (l.arr()) av = *l.arr(); else av.push_back(l);
                 }
                 auto env = makeSlabShared<Env>(); env->parent = tctx().cur;
@@ -3196,7 +3203,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         return last;
     };
     auto runCode = [this, runStmts, &input, &gm, cursorAt, homes, argTab, parseCode, states, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
-                                             const NamedMap& named, const ParamMap& params,
+                                             const NamedMap& frameNamed, const ParamMap& params,
                                              const std::vector<std::pair<long, long>>* caps = nullptr,
                                              const RxCursorCaps* cc = nullptr, bool* parses = nullptr) -> Value {
         // the rule running this code was written somewhere else (a role's
@@ -3205,6 +3212,10 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         if (homes->any) homeSwap.enter(homes->eff, gm.currentHome(), homes->matchScope, tctx());
         const RuleCode rc = parseCode(code);   // (there too: the operators it is written with are that file's)
         if (!rc.prog) { if (parses) *parses = false; return Value::any(); }
+        // code that comes with no capture records of its own reads the engine's
+        const RxCursor* at = !cc && rxReadsMatch(code) ? rxCursor() : nullptr;
+        const NamedMap& named = at ? *at->named : frameNamed;
+        if (at) { from = at->from; to = at->to; caps = at->caps; cc = &at->cc; }
         // build $/ over [from..to] with the named sub-captures attached
         Value m;
         if (cc && cc->children) {

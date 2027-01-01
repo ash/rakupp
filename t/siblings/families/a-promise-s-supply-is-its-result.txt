@@ -1,0 +1,42 @@
+# `$promise.Supply` gave the Promise itself, at once (issue #414).
+# The class: a Promise's Supply waits for the promise, emits what it was kept
+# with and is done, or quits with the cause when it was broken. That holds for
+# every kind of promise (kept, pending, started, a timer, a combined one, a
+# process's), for every tap, and however the supply is read. A combined or a
+# process's promise in a `supply` block's `whenever` is waited for too.
+=== react-over-a-kept-one
+my $p = Promise.new; $p.keep: 42; react whenever $p.Supply { say $_ }
+=== broken-quits-the-tap
+my $b = start { die "broken" }; $b.Supply.tap: { say "value ", .^name }, done => { say "done" }, quit => { say "quit ", .^name, " ", .message }; sleep .3;
+=== type-and-live
+my $s = Promise.kept(1).Supply; say $s.^name; say $s.live; say $s.Supply.list.raku;
+=== await-wait-list
+my $p = Promise.kept(42); say await $p.Supply; say $p.Supply.wait; say $p.Supply.list.raku; say await $p.Supply.Promise; say $p.Supply.Channel.list.raku;
+=== a-list-stays-one-value
+say Promise.kept((1, 2, 3)).Supply.list.raku; say Promise.kept([1, 2]).Supply.map(*.elems).list.raku; say (start { }).Supply.list.raku;
+=== steps
+my $p = Promise.kept(2); say $p.Supply.map(* + 1).list.raku; say $p.Supply.grep(* > 5).list.elems; say await $p.Supply.head;
+=== kept-later
+my @g; my $p = Promise.new; $p.Supply.tap({ @g.push: $_ }, done => { @g.push: "done" }); @g.push: "before"; $p.keep(7); sleep .3; say @g;
+=== broken-later
+my @g; my $p = Promise.new; $p.Supply.tap({ @g.push: $_ }, done => { @g.push: "done" }, quit => { @g.push: "quit " ~ .message }); @g.push: "before"; $p.break("oops"); sleep .3; say @g;
+=== pending-is-waited-for
+say Promise.in(.05).then({ 8 }).Supply.list.raku; say await Promise.in(.05).Supply; my $q = Promise.new; start { sleep .05; $q.keep(3) }; say await $q.Supply.head;
+=== broken-await-and-list
+my $b = Promise.broken("bad"); try { await $b.Supply; CATCH { default { say "await ", .message } } }; try { $b.Supply.list.elems; CATCH { default { say "list ", .message } } };
+=== each-tap-gets-it
+my @g; my $s = Promise.kept(4).Supply; $s.tap({ @g.push: $_ }); $s.tap({ @g.push: $_ }); sleep .2; say @g;
+=== react-last-and-quit
+react { whenever Promise.in(.02).then({ 5 }).Supply { say $_; LAST say "last" } }; react { whenever (start { die "x" }).Supply { say "no"; QUIT { default { say "Q ", .message } } } }; try { react { whenever (start { die "boom" }).Supply { } }; CATCH { default { say .message } } };
+=== combined-promises
+say Promise.allof(start { 1 }, Promise.in(.02)).Supply.list.raku; say Promise.anyof(start { 1 }).Supply.list.raku; react { whenever Promise.allof(start { 1 }).Supply { .say } };
+=== combined-in-a-supply-block
+my $s = supply { whenever Promise.allof(Promise.in(.05), start { 1 }) { emit $_ } }; my @g; $s.tap({ @g.push: $_ }, done => { @g.push: "done" }); sleep .3; say @g; say supply { whenever Promise.anyof(Promise.in(.02), Promise.new) { emit $_ } }.list.raku;
+=== a-combined-one-never-kept-does-not-block
+my @g; supply { whenever Promise.anyof(Promise.new) { emit "never" }; whenever Promise.in(.05) { emit "timer"; done } }.tap({ @g.push: $_ }, done => { @g.push: "done" }); sleep .3; say @g;
+=== a-process
+react { whenever Proc::Async.new("true").start.Supply { say .^name, " ", .exitcode } }; say supply { whenever Proc::Async.new("false").start { emit .exitcode } }.list.raku; say supply { whenever Promise.allof(Proc::Async.new("true").start) { emit $_ } }.list.raku;
+=== merged-and-zipped
+say Supply.merge(Promise.kept(42).Supply, Promise.kept(1).Supply).list.sort.List.raku; say Supply.zip(Promise.kept(1).Supply, Promise.in(.02).Supply).list.raku;
+=== a-subclass
+my class P is Promise { }; my $p = P.new; $p.keep(9); say $p.Supply.list.raku;

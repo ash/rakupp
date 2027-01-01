@@ -1,0 +1,23 @@
+# `:("bla").raku` was `:($)`: a literal parameter printed as the anonymous one
+# (issue #419).
+# The class: a signature's text shows a literal parameter as the value it
+# accepts, whoever prints it: `.raku` and `.gist` of a Signature or a Parameter,
+# of a sub, a method, a multi, a block, a sub-signature or a residual one.
+=== strings
+say :("bla").raku; say :('a"b$c').raku; say :("a\nb").raku; say :("").raku; say :("a\tb\\").raku;
+=== numbers
+say :(42, 1.5, $x).raku; say :(-3).raku; say :(-1.5).raku; say :(+3).raku; say :(1e3).raku; say :(0xFF).raku; say :(1_000).raku; say :(.5).raku; say :(1e-5, -2e0).raku;
+=== large-and-not-finite
+say :(123456789012345678901234567890).raku; say :(Inf).raku; say :(-Inf).raku; say :(NaN).raku;
+=== among-other-parameters
+say :("bla", :$n).raku; say :(Int $x, "q" --> Int).raku; say :("a", *@r).raku; say :($a, "x";; 3).raku; say :(($x, "in")).raku;
+=== gist-and-one-parameter
+say :("bla"); say :("bla", 7).gist; say :("x").params[0].raku; say :("x", 7).params.map(*.gist).join("|");
+=== each-routine
+sub f("lit", $y) { }; say &f.signature; say (-> "a", $b { }).signature.raku; class C { method m("z", $q) { } }; say C.^find_method("m").signature.raku;
+=== a-multi-s-candidates
+multi m("a") { 1 }; multi m(3) { 2 }; multi m(-1) { 3 }; say &m.candidates.map(*.signature.raku).join("|"); say m("a"), m(3), m(-1);
+=== a-residual-signature
+say (sub ("a", $b) { }).assuming("a").signature.raku; say (sub ($b, "a") { }).assuming(1).signature.raku;
+=== what-it-accepts-is-the-same
+say \("bla") ~~ :("bla"); say \("no") ~~ :("bla"); say :("foo") ~~ :(Str); say :(Str) ~~ :("foo"); say :("x").arity, :("x").count;

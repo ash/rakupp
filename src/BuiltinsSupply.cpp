@@ -400,6 +400,66 @@ void Interpreter::closeTapHandle(const std::shared_ptr<TapHandle>& h) {
     // innermost setup is torn down first, as with LEAVE.
     for (auto it = phasers.rbegin(); it != phasers.rend(); ++it)
         if (it->t == VT::Code) { ValueList na; try { callCallable(*it, na); } catch (...) {} }
+    h->closeRan = true;
+}
+
+// Close a tap whose stream has ended, and return once what closing runs HAS
+// run: the thread that delivered the end may still be in the CLOSE phasers.
+void Interpreter::endTap(const Value& tap) {
+    if (!(tap.t == VT::Hash && tap.hashKind == "Tap" && tap.hash())) return;
+    ValueList na; methodCall(tap, "close", na);
+    auto it = tap.hash()->find("wired");
+    if (!tap.ext() || it == tap.hash()->end() || !it->second.truthy()) return;
+    auto h = std::static_pointer_cast<TapHandle>(tap.ext());
+    while (!h->closeRan) sleepYield(0.0002);
+}
+
+// `.wait`, and so `await`, on a supply fed by a Supplier or a supply block:
+// subscribe, and wait for the end of THAT subscription. It can end long before
+// the source does (`.head`, `.first`, a step that dies). Answers the last
+// value, Nil when there was none; a quit is thrown.
+Value Interpreter::waitSupply(const Value& s) {
+    struct End { std::atomic<int> how{0}; std::mutex m; Value last = Value::nil(), why; };   // how: 1 done, 2 quit
+    auto end = std::make_shared<End>();
+    auto code = [](auto fn) {
+        Value c; c.t = VT::Code; c.setCode(makePayload<Callable>());
+        c.code()->ciM().builtin = [fn](Interpreter&, ValueList& a) -> Value { fn(a); return Value::any(); };
+        return c;
+    };
+    Value emitCb = code([end](ValueList& a) {
+        std::lock_guard<std::mutex> lk(end->m);
+        if (!a.empty() && !end->how) end->last = a[0];
+    });
+    Value doneCb = code([end](ValueList&) { int z = 0; end->how.compare_exchange_strong(z, 1); });
+    Value quitCb = code([end](ValueList& a) {
+        std::lock_guard<std::mutex> lk(end->m);
+        if (end->how) return;
+        end->why = a.empty() ? Value::str("Supply quit") : a[0];
+        end->how = 2;
+    });
+    // a Supplier that has quit tells a new tap nothing
+    auto quitAlready = [&] {
+        auto it = s.hash()->find("supplier");
+        if (it == s.hash()->end() || it->second.t != VT::Hash || !it->second.hash()) return false;
+        std::lock_guard<RaceMutex> lk(supplierMutex(it->second.hash()));
+        auto q = it->second.hash()->find("quit_state");
+        return q != it->second.hash()->end() && q->second.truthy();
+    };
+    if (quitAlready()) throw RakuError{Value::typeObj("X::AdHoc"), "Supply quit"};
+    Value tap = tapSupply(s, emitCb, doneCb, quitCb);
+    // a block that waits on something nobody is left to deliver is over
+    const bool block = s.hash()->count("block") > 0;
+    while (!end->how) {
+        if (block && liveWorkers_.load() <= 0 && cuedLoads_.load() <= 0) break;
+        sleepYield(0.001);   // (releases the GIL, so the emitter can run)
+    }
+    endTap(tap);
+    std::lock_guard<std::mutex> lk(end->m);
+    if (end->how != 2) return end->last;
+    ValueList none;
+    std::string msg;
+    try { msg = methodCall(end->why, "message", none).toStr(); } catch (...) { msg = end->why.toStr(); }
+    throw RakuError{end->why, msg};
 }
 
 // A subscription's OWN copy of a supply's chain, each step with fresh state
@@ -425,6 +485,8 @@ Value Interpreter::drainSupplyBlock(const Value& s) {
     ValueList vals; bool quit = false; Value quitReason; std::string quitMsg;
     auto ctx = std::make_shared<SupplyTapCtx>();
     ctx->collect = &vals;
+    ctx->tap = std::make_shared<TapHandle>();
+    scanSupplyPhasers(blk, nullptr, nullptr, &ctx->tap->closePhasers);
     // a `die` inside one of the block's WHENEVERs quits the supply too: the
     // delivery reports it through quitCb, which records it here
     auto lateQuit = std::make_shared<std::pair<bool, Value>>(false, Value());
@@ -495,6 +557,7 @@ Value Interpreter::drainSupplyBlock(const Value& s) {
         sleepYield(0.0002);
     }
     ctx->collect = nullptr; // vals is about to go out of scope with this frame
+    closeTapHandle(ctx->tap);
     {
         auto closers = std::move(ctx->closers); // on-close callbacks registered during the drain
         for (auto& cb : closers) if (cb.t == VT::Code) { try { ValueList na; callCallable(cb, na); } catch (...) {} }
@@ -1677,9 +1740,22 @@ void Interpreter::replayPreserved(const Value& sup, Value& tapRec) {
                 ValueList one{exceptionFor(*died)}; callCallable(quitCb, one);
                 return;
             }
-            if (complete) { (*TH)["closed"] = Value::boolean(true); (*TH)["ended"] = Value::boolean(true); return; }
+            if (complete) {   // (a step that wants no more: the tap is done, as in a live emit)
+                (*TH)["closed"] = Value::boolean(true); (*TH)["ended"] = Value::boolean(true);
+                if (doneCb.t == VT::Code) { ValueList none; callCallable(doneCb, none); }
+                return;
+            }
         } else if (k == "done") {
             (*TH)["ended"] = Value::boolean(true);
+            bool complete = false;   // what the steps held back comes first
+            std::optional<RakuError> died;
+            ValueList outs = applyTapChain(tapRec, Value::any(), complete, /*flush=*/true, &died);
+            if (emitCb.t == VT::Code) for (auto& o : outs) { ValueList one{o}; sinkDiscarded(callCallable(emitCb, one)); }
+            if (died) {
+                if (quitCb.t != VT::Code) throw *died;
+                ValueList one{exceptionFor(*died)}; callCallable(quitCb, one);
+                return;
+            }
             if (doneCb.t == VT::Code) { ValueList none; callCallable(doneCb, none); }
             return;
         } else if (k == "quit") {
@@ -2026,8 +2102,8 @@ Value Interpreter::tapSupply(const Value& s, Value emitCb, Value doneCb, Value q
                     ValueList one{I.exceptionFor(*died)}; I.callCallable(quitCb, one);
                     throw DoneEx{};
                 }
+                if (auto hh = wh.lock()) I.closeTapHandle(hh);   // its CLOSE phasers, ahead of the tapper's done
                 if (doneCb.t == VT::Code) { ValueList na; I.callCallable(doneCb, na); }
-                if (auto hh = wh.lock()) I.closeTapHandle(hh);   // its CLOSE phasers
                 throw DoneEx{};
             };
             Value d2; d2.t = VT::Code; d2.setCode(makePayload<Callable>());

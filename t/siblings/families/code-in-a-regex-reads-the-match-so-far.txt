@@ -1,0 +1,31 @@
+# The arguments of a subrule call saw no captures, so `<p(+$<head><size>)>`
+# passed a number made of Nil (issue #415; #139 was the same in code blocks).
+# The class: every piece of code in a regex reads the match so far as its `$/`,
+# a capture's own captures included: a subrule's or a method's arguments,
+# `** { … }`, `<{ … }>` and `$( … )`, in a grammar's rules and in a plain regex.
+=== nested-in-an-argument
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token TOP { <head> " " {} <p(+$<head><size>)> } }; say G.parse("MSG 3 abc"); say G.parse("MSG 2 abc"); 
+=== spelled-otherwise
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token TOP { <head> " " {} <p(+$<head>{"size"})> } }; grammar H is B { token TOP { <head> " " {} <p(+$/<head><size>)> } }; grammar I is B { token TOP { <head> " " {} <p: +$<head><size>> } }; grammar J is B { token TOP { <head> " " {} <p($<head><size>.chars + 2)> } }; say so .parse("MSG 3 abc") for G, H, I, J;
+=== flat-deep-and-alias
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token TOP { <size> " " {} <p(+$<size>)> } }; say so G.parse("3 abc"); grammar H is B { token outer { <head> }; token TOP { <outer> " " {} <p(+$<outer><head><size>)> } }; say so H.parse("MSG 3 abc"); grammar I is B { token TOP { <h=head> " " {} <p(+$<h><size>)> } }; say so I.parse("MSG 3 abc");
+=== quantified
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token TOP { [<head> " "]+ {} <p(+$<head>[1]<size>)> } }; say so G.parse("MSG 3 MSG 2 ab"); grammar H is B { token TOP { [<head> " "]+ {} <p($<head>.elems)> } }; say so H.parse("MSG 3 MSG 7 ab");
+=== positional
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token TOP { (<head>) " " {} <p(+$0<head><size>)> } }; say so G.parse("MSG 3 abc"); grammar H is B { token hh { "M" (\d) }; token TOP { <hh> " " {} <p(+$<hh>[0])> } }; say so H.parse("M3 abc");
+=== named-several-and-multi
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token q(:$n) { . ** {$n} }; token TOP { <head> " " {} <q(:n(+$<head><size>))> } }; say so G.parse("MSG 3 abc"); grammar H is B { token q($a, $b) { . ** {$a + $b} }; token TOP { <head> " " <s2=size> " " {} <q(+$<head><size>, +$<s2>)> } }; say so H.parse("MSG 1 2 abc"); grammar I is B { multi token k(1) { "one" }; multi token k(2) { "two" }; token TOP { <head> " " {} <k(+$<head><size>)> } }; say so I.parse("MSG 2 two");
+=== rule-regex-proto-alternation
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { rule TOP { <head> {} <p(+$<head><size>)> } }; say so G.parse("MSG 3 abc"); grammar H is B { regex q($n) { . ** {$n} }; regex TOP { <head> " " {} <q(+$<head><size>)> } }; say so H.parse("MSG 3 abc"); grammar I is B { proto token hh {*}; token hh:sym<a> { "a" <size> }; token TOP { <hh> " " {} [ <p(+$<hh><size>)> | zzzzz ] } }; say so I.parse("a3 abc");
+=== each-time-its-own
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token fr { <head> " " {} <p(+$<head><size>)> }; token TOP { <fr>+ } }; say G.parse("MSG 3 abcMSG 1 xMSG 2 yz")<fr>.map(*<p>.Str);
+=== a-string-argument
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token TOP { <head> " " {} <lit("<$<head><size>>")> } }; say so G.parse("MSG 3 <3>"); grammar H is B { token TOP { <head> " " {} <lit($<head><size> ~ "x")> } }; say so H.parse("MSG 3 3x"); grammar I is B { token w($z) { <lit("$z-")> }; token TOP { <w("x")> <lit(q|$q|)> } }; say so I.parse(q|x-$q|);
+=== a-method-s-argument
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; my $seen; grammar G is B { method mm($x) { $seen = ~$x; self }; token TOP { <head> {} <.mm($<head><size>)> .* } }; G.parse("MSG 3 abc"); say $seen;
+=== counts-patterns-and-atoms
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; grammar G is B { token TOP { <head> " " . ** { +$<head><size> } } }; say so G.parse("MSG 3 abc"); grammar H is B { token TOP { <head> " " . ** { 1..$<head><size> } } }; say so H.parse("MSG 3 abc"); grammar I is B { token TOP { <head> " " <{ ~$<head><size> }> } }; say so I.parse("MSG 3 3"); grammar J is B { token TOP { <head> " " {} $($<head><size>) } }; say so J.parse("MSG 3 3");
+=== an-action-s-made
+grammar B { token size { \d+ }; token head { "MSG " <size> }; token p($n) { . ** {$n} }; token lit($s) { $s } }; class A { method head($/) { make +$<size> } }; grammar G is B { token TOP { <head> " " {} <p($<head>.made)> } }; say so G.parse("MSG 3 abc", :actions(A));
+=== plain-regex
+my token size { \d+ }; my token head { M <size> }; my token p($n) { . ** {$n} }; say so "M3 abc" ~~ /^ <head> " " {} <p(+$<head><size>)> $/; say so "3 abc" ~~ /^ (\d) " " {} <p(+$0)> $/; say so "M3 abc" ~~ /^ <head> " " {} . ** { +$<head><size> } $/; say so "M3 3" ~~ /^ <head> " " {} <{ ~$<head><size> }> $/; say so "3abc" ~~ /^ (\d) {} . ** { +$0 } $/;

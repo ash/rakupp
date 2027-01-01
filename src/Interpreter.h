@@ -1723,6 +1723,7 @@ inline void stmtLinesGoThreaded() {
 struct TapHandle {
     std::mutex m;
     bool closed = false;
+    std::atomic<bool> closeRan{false};   // …and its closers and CLOSE phasers have run to the end
     std::vector<std::function<void()>> closers;
     ValueList closePhasers;
 };
@@ -3309,6 +3310,7 @@ public:
     static unsigned rxCodeWants(const std::string& pat);
     void rxCodeHooks(struct GrammarHooks& h, unsigned wants, struct RxCodeRun& run);
     Value runRxCode(struct RxCodeRun& run, const std::string& code, const struct RxCodeAt& at, bool assertion);
+    Value runRxCodeAtCursor(struct RxCodeRun& run, const std::string& code);
     Value evalRxCode(const std::string& code, bool block, RxStates* states);
     bool rxCallsDeclared(const std::string& pat);
     friend struct CallRegex;
@@ -4230,6 +4232,12 @@ public:
     // under the name plus kOwnTypeMark, shows the plain name (ClassInfo::dispName), and is what the name
     // means only where its declaration is in scope (ownNamesake: its registry name there, else null).
     static constexpr const char* kOwnTypeMark = "\x1e";
+    // `Metamodel::ClassHOW.new_type(:name<Same>)` is a new type whatever is called Same already. The first of
+    // a name is registered under it; any other under the name, a number in two control characters, and
+    // kOwnTypeMark, and shows the plain name (ClassInfo::shownName). Registers `ci`, named as it was asked for.
+    Value registerRuntimeType(const std::shared_ptr<ClassInfo>& ci);
+    std::string runtimeTypeKey(const std::string& name);   // (InterpreterBinding.cpp)
+    std::atomic<unsigned> runtimeNamesakes_{0};
     const std::string* ownNamesake(std::string_view name, Env* scope = nullptr);   // (MethodCallEntry.cpp; `scope`: a routine's declaring scope, else the running one)
     const std::string& paramTypeFor(const struct Param* p, const Value& cand);    // a parameter's type as its routine's scope reads it
     void retypeNamesake(const std::string& type, Value* slot, Env* de, const std::string& name);   // a predeclared `my Int $x`, once `class Int` has run
@@ -5535,6 +5543,8 @@ public:
     // Legacy eager semantics: run an on-demand supply block now, collecting its
     // emits into a values-backed Supply (what `supply {…}` used to return).
     Value drainSupplyBlock(const Value& s);
+    void endTap(const Value& tap);
+    Value waitSupply(const Value& s);
     void closeTapHandle(const std::shared_ptr<TapHandle>& h); // run closers + CLOSE phasers once
     void maybeFinishSupply(const std::shared_ptr<SupplyTapCtx>& ctx); // fire done when block returned + no live inner taps
     void closeOverRunningBody();                                      // a supply body's CLOSE sees its lexicals
@@ -5565,6 +5575,7 @@ public:
     // Keep (or break) promise `p` with `v`: its waiters wake, its hash shows the
     // status, its `.then` continuations run. (MethodCallPart1c.cpp)
     void settlePromise(Value p, bool broken, const Value& v);
+    Value supplyOver(const Value& src);
     // Settle the promise a Proc::Async's `.ready` gave out from what is known
     // of the process now; `final`: the spawn has been tried, no PID will come.
     void procReadySettle(const Value& proc, bool final = false);
@@ -6993,8 +7004,22 @@ struct TypeScopeGuard {
     ~TypeScopeGuard() { if (on) Interpreter::tctx().typeScope = saved; }
 };
 // …and such a class's registry name, as it prints: the plain name (kOwnTypeMark off)
-inline std::string plainTypeName(std::string n) { if (!n.empty() && n.back() == Interpreter::kOwnTypeMark[0]) n.pop_back(); return n; }
-inline std::string withoutOwnMark(std::string s) { s.erase(std::remove(s.begin(), s.end(), Interpreter::kOwnTypeMark[0]), s.end()); return s; }   // …and a message that names some
+// (with the number of a type made at run time before it: Interpreter::runtimeTypeKey)
+inline std::string plainTypeName(std::string n) {
+    if (!n.empty() && n.back() == Interpreter::kOwnTypeMark[0]) {
+        n.pop_back();
+        while (!n.empty() && (n.back() == '\x1c' || n.back() == '\x1d')) n.pop_back();
+    }
+    return n;
+}
+inline std::string withoutOwnMark(const std::string& s) {   // …and a message that names some
+    std::string out;
+    for (char c : s) {
+        if (c != Interpreter::kOwnTypeMark[0]) { out += c; continue; }
+        while (!out.empty() && (out.back() == '\x1c' || out.back() == '\x1d')) out.pop_back();
+    }
+    return out;
+}
 // A plain value for the zero-argument arms: no enum, allomorph or native tag
 inline bool rtQueryPlain(const Value& v) {
     return v.hashKind.empty() && v.enumName().empty() && v.enumType().empty() && !v.natBits() && !v.natFloat;

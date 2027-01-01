@@ -29,7 +29,7 @@ extern const size_t kBuiltinRakuSrcsN;
 // the snippets, each beside its one caller or in BuiltinRakuSrc.cpp
 extern const char* const kCatHandleSrc;        // CatHandleSrc.cpp: IO::CatHandle
 extern const char* const kIoNotificationSrc;   // MethodCallPart1c.cpp: IO::Notification
-extern const char* const kChannelSupplySrc;    // $channel.Supply
+extern const char* const kSourceSupplySrc;     // $channel.Supply, $promise.Supply
 extern const char* const kSupplyStableSrc;     // $supply.stable($t)
 extern const char* const kSupplyDelayedSrc;    // $supply.delayed($t)
 extern const char* const kSupplyMapSrc;        // supply { … }.map(&f)

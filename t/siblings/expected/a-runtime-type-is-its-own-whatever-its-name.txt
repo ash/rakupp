@@ -1,0 +1,63 @@
+=== two-of-a-name
+| a
+| b
+| False
+| ab
+| (0 1 2 3)
+[exit 0]
+=== names-shown
+| Same Same Same
+| (Same)SameSame.new
+| (Same, [Same])
+| Array[Same] Array[Same]
+| Same
+| Same
+| ((Same) (Any) (Mu))
+[exit 0]
+=== names-in-messages
+| Type check failed in binding to parameter '$x'; expected Int but got Same (Same.new)
+| Type check failed in assignment to $i; expected Int but got Same (Same.new)
+| Same+{Zed}
+| True
+[exit 0]
+=== matching
+| TrueFalseTrueFalseTrueFalse
+| 2
+| 1
+| B
+[exit 0]
+=== parents-and-roles
+| 12
+| TrueFalse
+| TrueFalse
+[exit 0]
+=== attributes
+| 12
+| (1 1)
+[exit 0]
+=== a-declared-class-keeps-its-own
+| declared made
+| FalseFalseFalse
+| Foo
+| ok
+| refused
+[exit 0]
+=== a-core-type-an-enum-a-subset
+| mine False Int Int
+| FalseTrueFalse
+| TrueFalse
+[exit 0]
+=== other-metaclasses
+| False Mo
+| False Mo
+| False Mo
+| FalseUmUm
+[exit 0]
+=== set-name-to-a-taken-one
+| Same21
+| OtherSameOther
+[exit 0]
+=== no-name-and-versions
+| False
+| v1v2
+[exit 0]

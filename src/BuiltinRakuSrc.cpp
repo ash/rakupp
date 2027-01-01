@@ -9,7 +9,9 @@ namespace rakupp {
 
 // Channel.Supply: through the channel's queue on the scheduler, as Rakudo's
 // (MethodCallPart1c.cpp binds $__rakupp_chan before evaluating it).
-const char* const kChannelSupplySrc = "supply { whenever $__rakupp_chan -> \\v { emit v } }";
+// Promise.Supply is the same block: the result and done once it is kept, a
+// quit once it is broken, for each tap (Interpreter::supplyOver).
+const char* const kSourceSupplySrc = "supply { whenever $__rakupp_src -> \\v { emit v } }";
 // .stable / .delayed: a supply block with a Promise.in per value
 // (MethodCallPart2.cpp). Cro's `cro run` debounces its watcher with .stable(1).
 // .delayed ends as Rakudo's Delayed tappable does (Supply-factories.rakumod):
@@ -34,7 +36,7 @@ const char* const kHandleSupplySrc =
     "last unless $bin ?? c.elems !! c.chars; emit c } } })";
 
 const BuiltinRakuSrc kBuiltinRakuSrcs[] = {
-    {"Channel.Supply",   kChannelSupplySrc,  nullptr},
+    {"Channel.Supply",   kSourceSupplySrc,   nullptr},
     {"Supply.stable",    kSupplyStableSrc,   nullptr},
     {"Supply.delayed",   kSupplyDelayedSrc,  nullptr},
     {"Supply.map",       kSupplyMapSrc,      nullptr},

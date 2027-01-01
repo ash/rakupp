@@ -1,0 +1,27 @@
+# Two types made by `Metamodel::ClassHOW.new_type` with one name were one type
+# (issue #413): the second replaced the first one's methods.
+# The class: every new_type is a new type, whatever is called that already — an
+# earlier one, a declared class, an enum, a subset or a core type — and whichever
+# metaclass makes it. It still shows the name it was given, everywhere.
+=== two-of-a-name
+sub nt($v) { my $t := Metamodel::ClassHOW.new_type: :name<Same>; $t.^add_method: "value", method { $v }; $t.^compose; $t }; my $a := nt "a"; my $b := nt "b"; say $a.value; say $b.value; say $a === $b; say $a.new.value, $b.new.value; say (^4).map({ nt($_) }).map(*.value);
+=== names-shown
+sub nt($v) { my $t := Metamodel::ClassHOW.new_type: :name<Same>; $t.^add_method: "value", method { $v }; $t.^compose; $t }; my $a := nt "a"; my $b := nt "b"; my $o = $b.new; say $b.^name, " ", $o.^name, " ", $b.^shortname; say $b.gist, $b.raku, $o.raku; say ($b, [$b]).raku; say Array[$b].^name, " ", Array[$b].raku; say $b.WHO.gist; say $b.HOW.name($b); say $b.^mro;
+=== names-in-messages
+sub nt { my $t := Metamodel::ClassHOW.new_type: :name<Same>; $t.^compose; $t }; nt; my $o = nt.new; sub f(Int $x) { }; try f($o); say $!.message; my Int $i; try $i = $o; say $!.message; say ($o but role Zed { }).^name; { my $t := $o.WHAT; my $s = ~$t; CONTROL { when CX::Warn { say .message.contains("Same in string"); .resume } } };
+=== matching
+sub nt { my $t := Metamodel::ClassHOW.new_type: :name<Same>; $t.^compose; $t }; my $a := nt; my $b := nt; my $o = $b.new; say $o ~~ $b, $o ~~ $a, $o.isa($b), $o.isa($a), $o.WHAT === $b, $a.WHICH eq $b.WHICH; say (set $a, $b).elems; say ($o, $a.new, 3).grep($b).elems; given $o { when $a { say "A" }; when $b { say "B" } };
+=== parents-and-roles
+sub nt($v) { my $t := Metamodel::ClassHOW.new_type: :name<Same>; $t.^add_method: "value", method { $v }; $t.^compose; $t }; my $a := nt 1; my $b := nt 2; my ($c, $d) = ($a, $b).map: -> \p { my $k := Metamodel::ClassHOW.new_type: :name<Kid>; $k.^add_parent(p); $k.^compose; $k }; say $c.new.value, $d.new.value; say $d.new ~~ $b, $d.new ~~ $a; role R { }; my $e := Metamodel::ClassHOW.new_type: :name<Same>; $e.^add_role(R); $e.^compose; say $e ~~ R, $a ~~ R;
+=== attributes
+my @t = (1, 2).map: { my $t := Metamodel::ClassHOW.new_type(:name<At>); $t.^add_attribute(Attribute.new(:name("\$!x"), :type(Int), :package($t), :has_accessor)); $t.^compose; $t }; say @t[0].new(x => 1).x, @t[1].new(x => 2).x; say @t.map(*.^attributes.elems);
+=== a-declared-class-keeps-its-own
+class Foo { method value { "declared" } }; my $f := Metamodel::ClassHOW.new_type: :name<Foo>; $f.^add_method: "value", method { "made" }; $f.^compose; say Foo.value, " ", $f.value; say Foo === $f, Foo.new ~~ $f, $f.new ~~ Foo; say $f.^name; sub g(Foo $x) { "ok" }; say g(Foo.new); say (try g($f.new)) // "refused";
+=== a-core-type-an-enum-a-subset
+my $i := Metamodel::ClassHOW.new_type: :name<Int>; $i.^add_method: "v", method { "mine" }; $i.^compose; say $i.v, " ", 3 ~~ $i, " ", 3.^name, " ", $i.^name; enum En <p q>; my $e := Metamodel::ClassHOW.new_type: :name<En>; $e.^compose; say $e === En, p ~~ En, p ~~ $e; subset Big of Int where * > 9; my $s := Metamodel::ClassHOW.new_type: :name<Big>; $s.^compose; say 10 ~~ Big, 10 ~~ $s;
+=== other-metaclasses
+for Metamodel::ModuleHOW, Metamodel::PackageHOW, Metamodel::GrammarHOW -> \how { my $x := how.new_type(:name<Mo>); my $y := how.new_type(:name<Mo>); say $x === $y, " ", $y.^name }; class MH is Metamodel::ClassHOW { }; my $x := MH.new_type(:name<Um>); my $y := MH.new_type(:name<Um>); say $x === $y, $x.^name, $y.^name;
+=== set-name-to-a-taken-one
+sub nt($v, $n) { my $t := Metamodel::ClassHOW.new_type: :name($n); $t.^add_method: "value", method { $v }; $t.^compose; $t }; my $a := nt 1, "Same"; my $b := nt 2, "Orig"; $b.^set_name("Same"); say $b.^name, $b.value, $a.value; $b.^set_name("Other"); say $b.^name, $a.^name, $b.new.^name;
+=== no-name-and-versions
+my $x := Metamodel::ClassHOW.new_type; my $y := Metamodel::ClassHOW.new_type; say $x === $y; my $v := Metamodel::ClassHOW.new_type(:name<Ve>, :ver(v1)); my $w := Metamodel::ClassHOW.new_type(:name<Ve>, :ver(v2)); say $v.^ver, $w.^ver;

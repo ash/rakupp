@@ -1,0 +1,57 @@
+=== strings
+| :("bla")
+| :("a\"b\$c")
+| :("a\nb")
+| :("")
+| :("a\tb\\")
+[exit 0]
+=== numbers
+| :(42, 1.5, $x)
+| :(-3)
+| :(-1.5)
+| :(3)
+| :(1000e0)
+| :(255)
+| :(1000)
+| :(0.5)
+| :(1e-05, -2e0)
+[exit 0]
+=== large-and-not-finite
+| :(123456789012345678901234567890)
+| :(Inf)
+| :(-Inf)
+| :(NaN)
+[exit 0]
+=== among-other-parameters
+| :("bla", :$n)
+| :(Int $x, "q" --> Int)
+| :("a", *@r)
+| :($a, "x";; 3)
+| :($ ($x, "in"))
+[exit 0]
+=== gist-and-one-parameter
+| ("bla")
+| ("bla", 7)
+| "x"
+| "x"|7
+[exit 0]
+=== each-routine
+| ("lit", $y)
+| :("a", $b)
+| :(C $:: "z", $q, *%_)
+[exit 0]
+=== a-multi-s-candidates
+| :("a")|:(3)|:(-1)
+| 123
+[exit 0]
+=== a-residual-signature
+| :($b)
+| :("a")
+[exit 0]
+=== what-it-accepts-is-the-same
+| True
+| False
+| True
+| False
+| 11
+[exit 0]

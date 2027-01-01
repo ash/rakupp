@@ -1,0 +1,31 @@
+# `await supply { …; CLOSE { … } }` gave the value and never ran the CLOSE
+# phaser (issue #416).
+# The class: a supply block's CLOSE runs when its activation ends, whoever
+# started it (`await`, `.wait`, `.list`, `for`, a method that reads the whole
+# stream, `.tap`) and however it ends: done, the end of the block, a die, or a
+# step that wants no more. Where the end is asked for, it runs before the
+# tapper's done.
+=== await-after-done
+my $s = supply { whenever Promise.in(.02) { emit 5; done }; CLOSE { say "closed" } }; say await $s; say await $s;
+=== await-after-the-end-of-the-block
+say await supply { emit 1; emit 2; CLOSE { say "closed" } }; say await supply { emit 1; done; CLOSE { say "closed" } };
+=== await-with-no-value
+say (await supply { whenever Promise.in(.02) { done }; CLOSE { say "closed" } }).raku;
+=== await-after-a-die
+try { await supply { whenever Supply.interval(.02) { die "x" if $_ == 2; emit $_ }; CLOSE { say "closed" } } }; say $!.message; try { await supply { emit 1; CLOSE { say "closed" }; die "y" } }; say $!.message;
+=== wait-and-promise
+my $s = supply { whenever Promise.in(.02) { emit 5; done }; CLOSE { say "closed" } }; say $s.wait; say await $s.Promise;
+=== list-and-for
+my $s = supply { emit 2; emit 1; CLOSE { say "closed" } }; say $s.list; for $s.list { .say }; say supply { whenever Promise.in(.02) { emit 5; done }; CLOSE { say "closed" } }.list;
+=== methods-that-read-it-whole
+my $s = supply { emit 2; emit 1; CLOSE { say "closed" } }; say await $s.sort; say $s.sort.list; say $s.reverse.list; say $s.tail.list; say await $s.map(* + 1);
+=== several-in-reverse
+say await supply { CLOSE { say "c1" }; whenever Promise.in(.02) { emit 1; done }; CLOSE { say "c2" } };
+=== it-sees-the-body-s-variables
+my $x = 0; my $s = supply { my $y = 3; emit $y++; CLOSE { $x = $y } }; say await $s; say $x; $x = 0; say $s.list; say $x;
+=== a-source-that-goes-on
+my $i = Supplier.new; start loop { sleep .02; $i.emit: ++$ }; say await supply { whenever $i.Supply { emit $_ min 3; done if $_ > 2 }; CLOSE { say "closed" } }; exit;
+=== tap-and-the-order-with-done
+supply { emit 1; emit 2; emit 3; CLOSE { say "closed" } }.head(2).tap({ .say }, done => { say "done" }); supply { emit 1; done; CLOSE { say "closed" } }.tap({ .say }, done => { say "done" }); supply { emit 1; CLOSE { say "closed" } }.tap({ .say }, done => { say "done" });
+=== on-demand-s-closing
+say await Supply.on-demand({ .emit(1); .emit(3); .done }, closing => { say "closing" });

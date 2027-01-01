@@ -32,6 +32,18 @@ void Interpreter::settlePromise(Value p, bool broken, const Value& v) {
     for (auto& f : fire) f();
 }
 
+// `supply { whenever $src { emit $_ } }`: what `.Supply` of a Channel and of a
+// Promise answer. On demand, so each tap follows the source for itself.
+Value Interpreter::supplyOver(const Value& src) {
+    auto env = makeSlabShared<Env>();
+    env->parent = tctx().cur ? tctx().cur : global_;
+    env->define("$__rakupp_src", src);
+    auto saved = tctx().cur;
+    tctx().cur = env;
+    struct Restore { ExecContext& t; std::shared_ptr<Env> e; ~Restore() { t.cur = e; } } restore{tctx(), saved};
+    return evalString(kSourceSupplySrc);   // BuiltinRakuSrc.cpp
+}
+
 // The promise `.ready` of a Proc::Async gave out, settled once from what is
 // known of the process: nothing before `.start`; then broken with X::OS when
 // the program is not there, kept with the PID when there is one. A process
@@ -947,13 +959,7 @@ std::optional<Value> Interpreter::methodCallPart1c(const Value& inv, const MName
             // handler feeds the user's block through `.Channel.Supply`, so the
             // block's `await $message.body` waits for fragments that the frame
             // parser — the emitter — has yet to deliver.
-            auto env = makeSlabShared<Env>();
-            env->parent = tctx().cur ? tctx().cur : global_;
-            env->define("$__rakupp_chan", inv);
-            auto saved = tctx().cur;
-            tctx().cur = env;
-            struct Restore { ExecContext& t; std::shared_ptr<Env> e; ~Restore() { t.cur = e; } } restore{tctx(), saved};
-            return evalString(kChannelSupplySrc);   // BuiltinRakuSrc.cpp
+            return supplyOver(inv);
         }
         if (m == "elems") { std::lock_guard<std::recursive_mutex> lk(chm); return Value::integer((long long)q.size()); }
     }

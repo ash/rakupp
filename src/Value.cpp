@@ -1428,7 +1428,7 @@ std::string Value::gist() const {
                 if (sep != std::string::npos) short_ = short_.substr(sep + 2);
                 // …and a definiteness-constrained one keeps its smiley: `(Int:U)`
                 const char* sm = i == 1 ? ":D" : i == 2 ? ":U" : "";
-                return "(" + (ofType().empty() ? short_ : short_ + "[" + ofType() + "]") + sm + ")";
+                return "(" + withoutOwnMark(ofType().empty() ? short_ : short_ + "[" + ofType() + "]") + sm + ")";
             }
         // a Regex gists as the literal that makes it, `rx/a/` — not as its bare
         // pattern text (which is what .Str answers, and what the engine consumes)
@@ -1544,7 +1544,7 @@ std::string Value::gist() const {
             if (hashKind == "Attribute" && hash()) { // Str $!name
                 std::string tn = hash()->count("type") ? hash()->at("type").s.copyText() : std::string("Mu");
                 std::string nm = hash()->count("name") ? hash()->at("name").s.copyText() : std::string();
-                return (tn.empty() ? "Mu" : tn) + " " + nm;
+                return (tn.empty() ? "Mu" : withoutOwnMark(tn)) + " " + nm;
             }
             // $*RAKU / $*RAKU.compiler. These carry no data of their own — every
             // accessor is computed in methodCallInner — so gist fell through to

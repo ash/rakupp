@@ -3894,6 +3894,9 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                 if (n->imark) flags += 'm';
                 const auto& params = st.grammar ? st.grammar->currentParams() : kNoParams;
                 if (st.grammar) st.grammar->codeFrame = {&st, nullptr, st.startPos};
+                const bool reads = rxReadsMatch(n->dynCode);
+                const RxCursor cur = reads ? cursorOf(this, st, pos) : RxCursor();
+                RxCursorHold hold(cur, reads);
                 const Regex* re = st.hooks->dynRule(n->dynCode, st.startPos, pos, st.named, st.caps, params, flags);
                 return re ? matchInlineSub(n, re, st, pos, k) : false;
             }
@@ -3901,6 +3904,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
             // resolution is cached on the node, for this matcher (nodeMeta).
             if (st.grammar) {
                 nodeMeta(n, *st.grammar);
+                if (!n->ruleArgs.empty()) st.rx = this;
                 if (n->noBack)
                     return st.grammar->matchSubCommitted(*n->metaCache, n->ruleName, n->ruleArgs,
                                             n->ruleCapture ? (n->ruleAlias.empty() ? n->ruleName : n->ruleAlias) : std::string(),
@@ -3985,7 +3989,12 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
             RxMatch sub;
             // pass a parameterised call's args to the resolver, encoded after \x1f
             std::string call = n->ruleArgs.empty() ? n->ruleName : (n->ruleName + "\x1f" + n->ruleArgs);
-            if (!(*st.resolver)(call, st.s, pos, sub)) return false;
+            {
+                const bool reads = !n->ruleArgs.empty() && rxReadsMatch(n->ruleArgs);
+                const RxCursor cur = reads ? cursorOf(this, st, pos) : RxCursor();
+                RxCursorHold hold(cur, reads);
+                if (!(*st.resolver)(call, st.s, pos, sub)) return false;
+            }
             if (n->ruleCapture && !capKey.empty()) {
                 const std::string& rn = n->ruleName;
                 auto savedN = st.named.count(capKey) ? st.named[capKey] : std::pair<long,long>{-1,-1};
@@ -4480,7 +4489,10 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
             if (!st.hooks || !st.hooks->str) return false;
             const auto& params = st.grammar ? st.grammar->currentParams() : kNoParams;
             if (st.grammar) st.grammar->codeFrame = {&st, nullptr, st.startPos};
-            std::string v = st.hooks->str(n->lit, st.named, params);
+            const bool reads = rxReadsMatch(n->lit);
+            const RxCursor cur = reads ? cursorOf(this, st, pos) : RxCursor();
+            std::string v;
+            { RxCursorHold hold(cur, reads); v = st.hooks->str(n->lit, st.named, params); }
             // `:i $x` / `:m "{…}"` — the value matches as a literal written there
             // would, through the same fold-aware matcher (ß against SS). A
             // variable is no part of the declarative prefix, so the literal-run
@@ -4643,6 +4655,9 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
             if (!n->repCode.empty() && st.hooks && st.hooks->range) { // `** { … }` runtime bounds
                 const auto& params = st.grammar ? st.grammar->currentParams() : kNoParams;
                 if (st.grammar) st.grammar->codeFrame = {&st, nullptr, st.startPos};
+                const bool reads = rxReadsMatch(n->repCode);
+                const RxCursor cur = reads ? cursorOf(this, st, pos) : RxCursor();
+                RxCursorHold hold(cur, reads);
                 auto rng = st.hooks->range(n->repCode, st.named, params); mn = rng.first; mx = rng.second;
             }
             // FAST PATH: a run of one plain character class (`\w+`, `<[a..z]>**5`,
@@ -5442,6 +5457,23 @@ bool Regex::matchAt(const std::string& subject, long pos, RxMatch& out, const Su
     return false;
 }
 
+bool rxReadsMatch(const std::string& e) {
+    for (size_t i = e.find_first_of("$@%"); i != std::string::npos; i = e.find_first_of("$@%", i + 1)) {
+        const unsigned char c = i + 1 < e.size() ? (unsigned char)e[i + 1] : 0;
+        if (c == '/' || c == '<' || c == '(' || c == 0xC2 || ascii::isdigit(c)) return true;   // (0xC2 begins `¢` and `«`)
+    }
+    return false;
+}
+const RxCursor*& rxCursor() { static thread_local const RxCursor* c = nullptr; return c; }
+RxCursor Regex::cursorOf(const Regex* rx, const MState& st, long pos) {
+    RxCursor c;
+    c.from = st.startPos; c.to = pos;
+    c.named = &st.named; c.caps = &st.caps;
+    c.cc.children = &st.children; c.cc.capReps = &st.capReps;
+    if (rx) { c.cc.listCaps = rx->listCapsPtr(); c.cc.listNames = rx->listNamesPtr(); }
+    return c;
+}
+
 // ---- GrammarMatcher: backtrackable grammar engine ------------------------------
 
 // Resolve a `\c[…]` character name: full Unicode name, common control abbreviation, or number.
@@ -5507,7 +5539,9 @@ std::string GrammarMatcher::evalArg(const std::string& e0) const {
         size_t i = 1; std::string o;
         for (; i < e.size() && e[i] != e[0]; i++) {
             if (e[i] == '\\' && i + 1 < e.size()) { i++; o += (e[i] == 'n' ? '\n' : e[i] == 't' ? '\t' : e[i]); } else o += e[i]; }
-        if (i + 1 >= e.size() || !hooks.argVal) return o;   // the whole argument is the one literal
+        // (…unless it is one that interpolates)
+        const bool plain = e[0] == '\'' || e.find_first_of("$@%&{") == std::string::npos;
+        if ((i + 1 >= e.size() && plain) || !hooks.argVal) return o;   // the whole argument is the one literal
     }
     // The cheap literals keep off the interpreter: an integer, True, False.
     {
@@ -6065,7 +6099,10 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
         RxCursorCall cursor{this, &st};
         codeFrame = {&st, nullptr, st.startPos};
         long end = -1; ParseNode pn;
-        int r = st.hooks->callMethod(name, args, pos, st.named, st.caps, currentParams(), cursor, end, pn);
+        const bool reads = rxReadsMatch(args);
+        const RxCursor cur = reads ? Regex::cursorOf(st.rx, st, pos) : RxCursor();
+        int r;
+        { RxCursorHold hold(cur, reads); r = st.hooks->callMethod(name, args, pos, st.named, st.caps, currentParams(), cursor, end, pn); }
         if (r <= 0 || end < pos) { noteFail(pos, name); return false; }
         if (capKey.empty()) return k(end);
         // capturing `<method>`: record what the method matched under the key,
@@ -6258,9 +6295,12 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
         // Dynamic-var-dependent rules skip the memo: their match can depend on caller state
         // ($*IND, …) not in the key, and any `:my` side effects are rolled back on exit.
         bool memoise = !meta.dynDep;
+        const bool reads = rxReadsMatch(args);
+        const RxCursor cur = reads ? Regex::cursorOf(st.rx, st, pos) : RxCursor();
         uint64_t mkey = (uint64_t)meta.id * 1099511628211ULL + (uint64_t)pos * 131ULL;
         codeFrame = {&st, nullptr, st.startPos};   // (the arguments are the caller's code)
         if (memoise) {
+            RxCursorHold hold(cur, reads);
             if (!args.empty()) // fold param VALUES (not text) into the key — they vary by caller scope
                 for (auto& a : splitArgs(args)) { for (char c : evalArg(a)) mkey = mkey * 131 + (unsigned char)c; mkey = mkey * 131 + 1; }
             auto mit = memo_.find(mkey);
@@ -6276,8 +6316,12 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
             }
         }
         std::map<std::string, std::string> bound;
-        Regex* re = (args.empty() && meta.noArg) ? meta.noArg
-                  : compiledFor(*static_cast<const Rule*>(meta.rule), name, args, bound);
+        Regex* re;
+        {
+            RxCursorHold hold(cur, reads);
+            re = (args.empty() && meta.noArg) ? meta.noArg
+               : compiledFor(*static_cast<const Rule*>(meta.rule), name, args, bound);
+        }
         if (!re || !re->ok()) { if (memoise) memo_[mkey].matched = false; return false; }
         Regex::MState sub{st.s, std::vector<std::pair<long, long>>(re->ncaps(), {-1, -1}), {}, {}, nullptr, this};
         sub.startPos = pos; sub.hooks = st.hooks; sub.curSym = symPtr;
@@ -6340,8 +6384,14 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
     // non-ratchet `regex`: thread `k` through so the caller can backtrack into the callee
     std::map<std::string, std::string> bound;
     codeFrame = {&st, nullptr, st.startPos};
-    Regex* re = (args.empty() && meta.noArg) ? meta.noArg
-              : compiledFor(*static_cast<const Rule*>(meta.rule), name, args, bound);
+    Regex* re;
+    {
+        const bool reads = rxReadsMatch(args);
+        const RxCursor cur = reads ? Regex::cursorOf(st.rx, st, pos) : RxCursor();
+        RxCursorHold hold(cur, reads);
+        re = (args.empty() && meta.noArg) ? meta.noArg
+           : compiledFor(*static_cast<const Rule*>(meta.rule), name, args, bound);
+    }
     if (!re || !re->ok()) return false;
     Regex::MState sub{st.s, std::vector<std::pair<long, long>>(re->ncaps(), {-1, -1}), {}, {}, nullptr, this};
     sub.startPos = pos; sub.hooks = st.hooks; sub.curSym = symPtr; // propagate hooks + candidate sym

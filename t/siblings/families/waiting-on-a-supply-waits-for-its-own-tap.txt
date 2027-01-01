@@ -1,0 +1,29 @@
+# `await $supplier.Supply.head` waited for the SOURCE to end, and never
+# returned when it does not (issue #412).
+# The class: waiting on a supply waits for the end of the subscription it makes,
+# which a step can end long before the source does, or for its quit. `await`
+# and `.wait` of a supply fed by a Supplier or by a supply block.
+=== head-of-a-live-supply
+my $i = Supplier.new; start loop { sleep .02; $i.emit: ++$ }; say await $i.Supply.head; say (await $i.Supply.head) ~~ Int; exit;
+=== head-of-several-and-of-none
+my $i = Supplier.new; start loop { sleep .02; $i.emit: 7 }; say await $i.Supply.head(3); say (await $i.Supply.head(1)).raku; exit;
+=== after-other-steps
+my $i = Supplier.new; start loop { sleep .02; $i.emit: ++$ }; say await $i.Supply.map(* * 0 + 10).head(2); say await($i.Supply.grep(* %% 2).head(2)) %% 2; exit;
+=== first
+my $i = Supplier.new; start loop { sleep .02; $i.emit: ++$ }; say await $i.Supply.first(* > 2); exit;
+=== wait-and-in-a-worker
+my $i = Supplier.new; start loop { sleep .02; $i.emit: 4 }; say $i.Supply.head(2).wait; say await start { $i.Supply.head.wait }; say await start { await $i.Supply.head }; exit;
+=== an-endless-block
+my $s = supply { whenever Supply.interval(.02) { emit $_ }; CLOSE { say "closed" } }; say await $s.head(2); say $s.head(3).wait; say $s.head(2).list; exit;
+=== a-preserving-supplier
+my $i = Supplier::Preserving.new; $i.emit(7); start loop { sleep .02; $i.emit: 1 }; say await $i.Supply.head; exit;
+=== the-end-of-the-source
+my $i = Supplier.new; my $p = start { await $i.Supply }; sleep .2; $i.emit(1); $i.emit(2); $i.done; say await $p; my $j = Supplier.new; my $q = start { await $j.Supply.reduce(&[+]) }; sleep .2; $j.emit(1); $j.emit(2); $j.done; say await $q;
+=== a-quit
+my $i = Supplier.new; start { sleep .2; $i.emit(1); $i.quit("bad") }; try { await $i.Supply }; say $!.message; exit;
+=== a-step-that-dies
+my $i = Supplier.new; start loop { sleep .02; $i.emit: ++$ }; try { await $i.Supply.map({ die "m" if $_ == 2; $_ }) }; say $!.message; exit;
+=== a-supply-from-a-list
+say await Supply.from-list(1, 2, 3).head(2); say (await Supply.from-list()).raku; say await Supply.interval(.01).head(2);
+=== a-preserving-supplier-already-done
+my $i = Supplier::Preserving.new; $i.emit(1); $i.emit(2); $i.done; say await $i.Supply.reduce(&[+]); my $j = Supplier::Preserving.new; $j.emit(1); $j.emit(2); $j.done; $j.Supply.head.tap({ .say }, done => { say "done" });

@@ -212,6 +212,26 @@ struct RxCursorCaps {
     bool block = true;   // the code is a `{ … }` or an assertion, not a `:my …;`
     std::shared_ptr<const void>* made = nullptr;   // where a `make` in the code goes, the frame's (MState::made)
 };
+// The cursor — the match so far of the frame whose code is about to be read —
+// for the code a hook evaluates with no captures of its own among its
+// arguments: a subrule's arguments, `** { … }`, `<{ … }>` and `$( … )`. The
+// engine sets it round every such call whose text rxReadsMatch says can look at
+// the match, and the hook that meets such text builds its `$/` from it.
+struct RxCursor {
+    long from = 0, to = 0;
+    const GrammarHooks::NamedMap* named = nullptr;
+    const std::vector<std::pair<long, long>>* caps = nullptr;
+    RxCursorCaps cc;
+};
+bool rxReadsMatch(const std::string& code);   // does the text name `$/`, `$0`, `$<x>`, `$¢`?
+const RxCursor*& rxCursor();                  // this thread's, null outside such a call
+struct RxCursorHold {
+    const RxCursor* was;
+    bool on;
+    RxCursorHold(const RxCursor& c, bool use) : was(nullptr), on(use) { if (on) { was = rxCursor(); rxCursor() = &c; } }
+    RxCursorHold(const RxCursorHold&) = delete;
+    ~RxCursorHold() { if (on) rxCursor() = was; }
+};
 struct ParseNode {
     std::string name;
     std::string actualRule; // proto entry: the winning `name:sym<…>` candidate (else empty)
@@ -612,6 +632,7 @@ public:
         long capTo = -1;                                   // `)>` capture-end position (overall match .to), -1 = none
         const GrammarHooks* hooks = nullptr;               // interpreter callbacks (null = lenient/no runtime eval)
         const std::string* curSym = nullptr;               // proto candidate's sym value, so `<sym>` matches it
+        const Regex* rx = nullptr;                         // whose body calls a subrule with arguments (its list captures)
         long firstCode = -1;                               // string pos at the first bare `{…}` block (ends the LTM declarative prefix)
         // Depth of the Alt RANKING probe. Ranking must not execute user code —
         // the probe measures how far each branch reaches, and a bare `{…}` is
@@ -680,6 +701,7 @@ public:
                       std::map<int, std::vector<std::pair<long, long>>>& capReps) const;
     // Subrule capture keys under a repetition quantifier (null = none) — shared
     // into ParseNode/RxMatch so Match building can honour Rakudo's list arity.
+    static RxCursor cursorOf(const Regex* rx, const MState& st, long pos);   // `st`'s match so far, for RxCursorHold
     std::shared_ptr<const std::set<std::string>> listNamesPtr() const { return listNames_; }
     // the rule's list-valued positional capture indices, frozen on first request
     std::shared_ptr<const std::set<int>> listCapsPtr() const {

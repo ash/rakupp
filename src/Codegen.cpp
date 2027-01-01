@@ -2366,7 +2366,7 @@ struct Codegen {
                      (src.isRaw ? RSP_RAW : 0);
         return "{" + cesc(p->name) + ", " + cesc(p->type) + ", " +
                cesc(p->namedKey) + ", " + cesc(p->coerceFrom) + ", " + cesc(p->defaultRaku) + ", " +
-               cesc(ak) + ", " + std::to_string(f) + "u, " + std::to_string((int)(unsigned char)p->sigil) +
+               cesc(p->litRaku) + ", " + cesc(ak) + ", " + std::to_string(f) + "u, " + std::to_string((int)(unsigned char)p->sigil) +
                ", " + std::to_string((int)p->slurpyKind) + ", " + std::to_string(p->defConstraint) + "}";
     }
     std::string sigWrap(const std::string& mk, const std::vector<Param>& ps, const std::string& name,
