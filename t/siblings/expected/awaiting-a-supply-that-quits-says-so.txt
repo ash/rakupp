@@ -1,0 +1,20 @@
+=== a-promise-and-its-supply
+| Truea
+| Truea
+[exit 0]
+=== a-supply-block
+| Trueb
+| Truec
+[exit 0]
+=== a-supplier
+| Trued
+| Truee
+[exit 0]
+=== its-own-type
+| TrueTrue3n is 3
+| 4
+| caught 5
+[exit 0]
+=== awaited-twice
+| Truex
+[exit 0]

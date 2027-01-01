@@ -462,6 +462,55 @@ Value Interpreter::waitSupply(const Value& s) {
     throw RakuError{end->why, msg};
 }
 
+// `.list` / `.Seq` of a supply fed by a Supplier: subscribed here, read later.
+// The emitting thread and the reading one meet in `Feed`, under its lock.
+Value Interpreter::liveSupplyList(const Value& s, bool seq) {
+    struct Feed { std::mutex m; std::deque<Value> got; int how = 0; Value why; };   // how: 1 done, 2 quit
+    auto feed = std::make_shared<Feed>();
+    auto code = [](auto fn) {
+        Value c; c.t = VT::Code; c.setCode(makePayload<Callable>());
+        c.code()->ciM().builtin = [fn](Interpreter&, ValueList& a) -> Value { fn(a); return Value::any(); };
+        return c;
+    };
+    auto end = [feed](int how, Value why) {
+        std::lock_guard<std::mutex> lk(feed->m);
+        if (!feed->how) { feed->how = how; feed->why = std::move(why); }
+    };
+    Value emitCb = code([feed](ValueList& a) {
+        std::lock_guard<std::mutex> lk(feed->m);
+        if (!a.empty() && !feed->how) feed->got.push_back(a[0]);
+    });
+    tapSupply(s, emitCb, code([end](ValueList&) { end(1, Value::nil()); }),
+              code([end](ValueList& a) { end(2, a.empty() ? Value::str("Supply quit") : a[0]); }));
+    Value o = Value::array(); o.isList = true;
+    if (seq) o.s = "Seq";
+    auto st = std::make_shared<LazySeqState>();
+    st->streaming = st->finiteSource = true;
+    st->listView = !seq;
+    st->appendNext = [this, feed](ValueList& out) -> bool {
+        for (;;) {
+            // (asked before the feed is looked at: what the last worker sent is in it)
+            const bool nobody = !t_hot.poll.isWorker && liveWorkers_.load() <= 0 && cuedLoads_.load() <= 0;
+            {
+                std::unique_lock<std::mutex> lk(feed->m);
+                if (!feed->got.empty()) { out.push_back(std::move(feed->got.front())); feed->got.pop_front(); return true; }
+                if (feed->how == 1) return false;
+                if (feed->how == 2) {
+                    const Value why = feed->why;
+                    lk.unlock();
+                    std::string msg;
+                    try { msg = methodCall(why, "message", ValueList{}).toStr(); } catch (const RakuError&) { msg = why.toStr(); }
+                    throw RakuError{why, msg};
+                }
+            }
+            if (nobody) return false;   // nobody is left to send: what came is the list
+            sleepYield(0.001);          // (releases the GIL, so the emitter can run)
+        }
+    };
+    o.extM() = st;
+    return o;
+}
+
 // A subscription's OWN copy of a supply's chain, each step with fresh state
 // (head/skip/unique count per subscription, exactly as in tapSupply).
 static std::shared_ptr<Value> freshChainRec(const Value& supply) {

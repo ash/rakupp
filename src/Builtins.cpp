@@ -1356,10 +1356,18 @@ size_t danglingNewlinePrefix(const std::string& s) {
 
 // Run one emitted value through a live-Supply tap's transform chain (grep/map/head/…).
 // Threads the value(s) through each step in order; per-step mutable state lives in the
-// step's "state" hash. Sets `complete` when a head/first step reaches its limit.
+// step's "state" hash. Sets `complete` when a head/first step reaches its limit:
+// for the steps after it that is the end of their source, so they still take the
+// values that reached it, and then have their last word.
 ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete, bool flush,
                                      std::optional<RakuError>* died) {
     complete = false;
+    bool ended = false;   // a step has had all it wanted
+    auto stepDone = [&] {
+        if (!complete) return;
+        complete = false; ended = flush = true;
+        if (died) died->reset();   // (it had that before an earlier step died)
+    };
     ValueList cur;
     if (!flush) cur.push_back(in);
     if (!(tap.t == VT::Hash && tap.hash()->count("chain"))) return cur;
@@ -1376,11 +1384,12 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
             }
             catch (RakuError& e) { if (!died) throw; *died = e; flush = false; }   // (nothing follows a quit)
             cur = std::move(next);
-            if (complete) break;
+            stepDone();
             continue;
         }
         try {
         for (auto& v : cur) {
+            if (complete) break;
             if (op == "map") { next.push_back(arg.t == VT::Code ? callCallable(arg, ValueList{v}) : v); }
             else if (op == "grep") {
                 bool match;
@@ -1647,9 +1656,9 @@ ValueList Interpreter::applyTapChain(Value& tap, const Value& in, bool& complete
             (*state.hash())["buf"] = Value::str("");
         }
         cur = std::move(next);
-        if (complete) break;
+        stepDone();
     }
-    if (complete && died) died->reset();   // (a later step had all it wanted before that)
+    complete = ended && !(died && *died);
     return cur;
 }
 // Realize a Proc::Async .start promise: the process has been RUNNING since
@@ -6381,6 +6390,7 @@ std::optional<Value> methodViaOwnList(Interpreter& I, const Value& inv, const st
                                       const std::vector<ExprPtr>* rwArgs);   // MethodCallEntry.cpp
 Value Interpreter::methodCall(const Value& inv, const std::string& m, ValueList args, const std::vector<ExprPtr>* rwArgs,
                               bool skipOwn, bool noMethodBack) {
+    if (RAKUPP_UNLIKELY(unlistedMarks_.load(std::memory_order_relaxed))) listMark(inv, m);
     // (a class with a `find_method` of its own: CustomHow.cpp)
     if (RAKUPP_UNLIKELY(haveCustomHows_.load(std::memory_order_relaxed)) && !skipOwn && (inv.t == VT::Type || inv.t == VT::Object))
         if (Value out; foundByHow(inv, m, args, rwArgs, out)) return out;

@@ -193,6 +193,7 @@ struct GrammarFast {
     bool& effectsDone;               // code has run: there is no way back to parse()
     size_t& flushed;                 // fires[0..flushed) have been fired already
     long frameStart = 0;             // where the current rule was called
+    std::shared_ptr<const void> made;   // what its own code `make`d so far (MState::made)
     struct FullMemo { bool matched = false; bool fired = true; long end = -1; ParseNode pn; };
     std::unordered_map<uint64_t, FullMemo> memoFull;
     std::shared_ptr<State> state;
@@ -723,6 +724,7 @@ struct GrammarFast {
         const size_t fb0 = frameBase; const std::string* sym0 = curSym; const Regex* re0 = curRe;
         const FRule* rule0 = curRule; const long fs0 = frameStart;
         frameBase = base; curRe = fr.re; curRule = &fr; frameStart = pos;
+        auto made0 = std::exchange(made, nullptr);
         const int ph0 = probeHere; probeHere = 0;
         const long hits0 = gm.probeMethodHits_;
         if (fr.hasSym) curSym = &fr.sym;
@@ -736,6 +738,7 @@ struct GrammarFast {
         if (savedScope) { hooks->restoreState(savedScope); gm.dynScopeDepth_--; }
         scopeOut();
         frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
+        const auto own = std::exchange(made, std::move(made0));
         probeHere = ph0;
         // (a probe that passed a stand-in measured that, not the rule: no memo)
         const bool keep = fr.effects && memoise && gm.probeMethodHits_ == hits0;
@@ -746,7 +749,7 @@ struct GrammarFast {
             if (stk.size() > base) stk.erase(stk.begin() + (long)base, stk.end());
             return end;
         }
-        ParseNode pn; pn.name = name; pn.from = pos; pn.to = end;
+        ParseNode pn; pn.name = name; pn.from = pos; pn.to = end; pn.made = own;
         pn.caps.assign((size_t)fr.re->ncaps(), {-1, -1});
         RepMap frameReps;
         freeze(base, pn, &frameReps);
@@ -782,6 +785,7 @@ struct GrammarFast {
         const FRule* rule0 = curRule; const long fs0 = frameStart;
         const std::string* symIn = fr.hasSym ? &fr.sym : curSym;
         frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn; frameStart = pos;
+        auto made0 = std::exchange(made, nullptr);
         const int ph0 = probeHere; probeHere = 0;
         bool completed = false;
         std::shared_ptr<void> savedScope = (meta.scoped && hooks->saveState) ? hooks->saveState() : nullptr;
@@ -792,7 +796,7 @@ struct GrammarFast {
             // this completion's node, from a copy: the frame itself goes aside
             // while the caller runs and comes back if the caller says no
             std::vector<Ent> live(stk.begin() + (long)base, stk.end());
-            ParseNode pn; pn.name = name; pn.from = pos; pn.to = end;
+            ParseNode pn; pn.name = name; pn.from = pos; pn.to = end; pn.made = made;
             pn.caps.assign((size_t)fr.re->ncaps(), {-1, -1});
             RepMap frameReps;
             freeze(base, pn, &frameReps);
@@ -807,18 +811,18 @@ struct GrammarFast {
             if (fr.fire) fires.push_back({pn, 0, end, false, false});
             if (!capKey.empty()) push(capKey, alsoRule ? &name : nullptr, std::move(pn));
             frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
-            probeHere = ph0;
+            probeHere = ph0; made.swap(made0);
             scopeOut();   // the continuation is the caller's
             if (k(end)) return true;
             scopeIn(meta, bound);
             frameBase = base; curRe = fr.re; curRule = &fr; curSym = symIn; frameStart = pos;
-            probeHere = 0;
+            probeHere = 0; made.swap(made0);
             stk.erase(stk.begin() + (long)base, stk.end());
             for (auto& e : live) stk.push_back(std::move(e));
             return false;
         });
         if (savedScope) { hooks->restoreState(savedScope); gm.dynScopeDepth_--; }
-        if (!ok) scopeOut();   // (a taken answer left it out already)
+        if (!ok) { scopeOut(); made = std::move(made0); }   // (a taken answer left it out already)
         frameBase = fb0; curSym = sym0; curRe = re0; curRule = rule0; frameStart = fs0;
         probeHere = ph0;
         if (!completed && !fr.inl) noteFail(pos, name);
@@ -1437,6 +1441,7 @@ struct GrammarFast {
             }
             cur.from = g.frameStart; cur.to = pos; cur.named = &named; cur.caps = &caps;
             cur.cc.children = &children; cur.cc.capReps = &reps;
+            cur.cc.made = const_cast<std::shared_ptr<const void>*>(&g.made);
             cur.cc.listCaps = g.curRe->listCapsPtr(); cur.cc.listNames = g.curRe->listNamesPtr();
         }
     };
@@ -1508,15 +1513,16 @@ struct GrammarFast {
         FrameCursor fc(*this, f.n->repCode, pos);
         return hooks->range(f.n->repCode, frameNamed(), gm.currentParams());
     }
+    long standIn(long pos) {
+        gm.probeMethodHits_++;
+        if (pos > gm.probeMethodPos_) gm.probeMethodPos_ = pos;
+        return pos;
+    }
     long code(const FNode& f, long pos) {
         const Node* n = f.n;
         if (probeDepth) {
             if (n->runOnly) { if (probeHere) return pos; }
-            else if (n->lit.find(".made") != std::string::npos || n->lit.find(".ast") != std::string::npos) {
-                gm.probeMethodHits_++;
-                if (pos > gm.probeMethodPos_) gm.probeMethodPos_ = pos;
-                return pos;
-            }
+            else if (readsMade(n->lit)) return standIn(pos);
         }
         aboutToRun("code in a rule");
         FrameCursor fc(*this, pos);
@@ -1526,7 +1532,13 @@ struct GrammarFast {
         RxCursorCaps& cc = fc.cur.cc;
         if (n->runOnly) {
             cc.block = n->ltmStop;
-            if (hooks->runCursor) hooks->runCursor(n->lit, frameStart, pos, named, caps, cc, params);
+            if (probeDepth && hooks->runCursor && n->lit.find("make") != std::string::npos) {
+                // (a probe's `make` is the real one, or a stand-in: matchNode's K::Code)
+                if (canFire && readsMade(n->lit)) return standIn(pos);
+                try { hooks->runCursor(n->lit, frameStart, pos, named, caps, cc, params); }
+                catch (const RakuError&) { return standIn(pos); }
+            }
+            else if (hooks->runCursor) hooks->runCursor(n->lit, frameStart, pos, named, caps, cc, params);
             else if (hooks->runCaps) hooks->runCaps(n->lit, frameStart, pos, named, caps, params);
             else if (hooks->run) hooks->run(n->lit, frameStart, pos, named, params);
             return pos;
@@ -1552,13 +1564,14 @@ struct GrammarFast {
     // A capturing group matched pos..np: record it (matchNode's K::Group).
     // g0 = where the stack stood when the group was entered: what a
     // capture-scoping group takes out of the enclosing match starts there.
-    void pushGroup(const FNode& f, long pos, long np, size_t g0) {
+    // `own` = what the code in a capture-scoping group `make`d: `$0.made`, not `$/.made`.
+    void pushGroup(const FNode& f, long pos, long np, size_t g0, const std::shared_ptr<const void>& own) {
         const Node* n = f.n;
         const int ci = n->capIndex;
         const std::string& cn = n->capName.empty() ? n->scopeKey : n->capName;
         if (!cn.empty()) {
             ParseNode leafPn; leafPn.from = pos; leafPn.to = np;
-            leafPn.capLocal = n->capLocal;
+            leafPn.capLocal = n->capLocal; leafPn.made = own;
             // its own positional children, in its own numbering
             if (!n->scopeCaps.empty()) {
                 leafPn.caps.assign(n->scopeCaps.size(), {-1, -1});
@@ -1603,12 +1616,12 @@ struct GrammarFast {
                     for (size_t j = i + 1; j < stk.size() && last; j++) if (stk[j].key && *stk[j].key == *e.key) last = false;
                     if (!last) continue;
                     if (e.pn.from != pos || e.pn.to != np) continue;
-                    if (!e.pn.kids && e.pn.named.empty() && e.pn.caps.empty()) continue;
+                    if (!e.pn.kids && e.pn.named.empty() && e.pn.caps.empty() && !e.pn.made) continue;
                     if (!pick || *e.key < *pick->key) pick = &e;
                 }
                 if (pick) {
                     leafPn.name = cn;
-                    leafPn.kids = pick->pn.kids;
+                    leafPn.kids = pick->pn.kids; leafPn.made = pick->pn.made;
                     leafPn.named = pick->pn.named;
                     leafPn.caps = pick->pn.caps;
                     leafPn.listNames = pick->pn.listNames;
@@ -1677,8 +1690,11 @@ struct GrammarFast {
             case FK::Group: return first(f.kids[0], pos);
             case FK::NGroup: {
                 const size_t g0 = stk.size();
-                long e = first(f.kids[0], pos);
-                if (e >= 0) pushGroup(f, pos, e, g0);
+                std::shared_ptr<const void> around;
+                if (f.n->nestNames) around.swap(made);
+                const long e = first(f.kids[0], pos);
+                const auto own = f.n->nestNames ? std::exchange(made, std::move(around)) : nullptr;
+                if (e >= 0) pushGroup(f, pos, e, g0, own);
                 return e;
             }
             case FK::Sub: {
@@ -1705,6 +1721,7 @@ struct GrammarFast {
                 // an isolated frame: nothing it captures is kept, `<sym>` is not its caller's
                 const Mark m = mark();
                 const size_t fb0 = frameBase; const std::string* sym0 = curSym; const long fs0 = frameStart;
+                const auto made0 = made;
                 if (f.n->behind) {
                     // matchNode's lookbehind: the inner pattern from each place
                     // within its own width of `pos`, nearest first, for a match
@@ -1724,14 +1741,14 @@ struct GrammarFast {
                     for (long j = pos - lookMin; j >= lo && !hit; j--) {
                         frameBase = stk.size(); curSym = nullptr; frameStart = j;
                         hit = mk(f.kids[0], j, [&](long e) { return e == pos; });
-                        frameBase = fb0; curSym = sym0; frameStart = fs0;
+                        frameBase = fb0; curSym = sym0; frameStart = fs0; made = made0;
                         cut(m);
                     }
                     return (hit != n->negate) ? pos : -1;
                 }
                 frameBase = stk.size(); curSym = nullptr; frameStart = pos;
                 const long e = first(f.kids[0], pos);
-                frameBase = fb0; curSym = sym0; frameStart = fs0;
+                frameBase = fb0; curSym = sym0; frameStart = fs0; made = made0;
                 cut(m);
                 return ((e >= 0) != f.n->negate) ? pos : -1;
             }
@@ -1950,17 +1967,22 @@ struct GrammarFast {
             case FK::NGroup: {
                 const size_t g0 = stk.size();
                 if (!f.n->nestNames)
-                    return mk(f.kids[0], pos, [&](long np) { pushGroup(f, pos, np, g0); return k(np); });
+                    return mk(f.kids[0], pos, [&](long np) { pushGroup(f, pos, np, g0, nullptr); return k(np); });
                 // a scoping group rearranges what is below the top of the
                 // stack: put it back as it was before the child tries again
-                return mk(f.kids[0], pos, [&](long np) {
+                auto around = std::exchange(made, nullptr);
+                const bool matched = mk(f.kids[0], pos, [&](long np) {
                     std::vector<Ent> was(stk.begin() + (long)g0, stk.end());
-                    pushGroup(f, pos, np, g0);
+                    const auto own = std::exchange(made, around);
+                    pushGroup(f, pos, np, g0, own);
                     if (k(np)) return true;
                     stk.erase(stk.begin() + (long)g0, stk.end());
                     for (auto& e : was) stk.push_back(std::move(e));
+                    made = own;
                     return false;
                 });
+                if (!matched) made = std::move(around);
+                return matched;
             }
             default: break;
         }
@@ -2033,7 +2055,7 @@ struct GrammarFast {
             return true;
         });
         if (!ok) return false;
-        out.name = top; out.from = startPos; out.to = endPos;
+        out.name = top; out.from = startPos; out.to = endPos; out.made = made;
         out.caps.assign((size_t)fr.re->ncaps(), {-1, -1});
         std::map<int, std::vector<std::pair<long, long>>> lr;
         freeze(0, out, &lr);

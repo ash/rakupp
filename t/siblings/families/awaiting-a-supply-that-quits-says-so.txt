@@ -1,0 +1,14 @@
+# `await` raised the error of a supply that quit as it was, without the
+# X::Await::Died that says it was awaited; a broken promise's had it.
+# The class: what `await` raises does X::Await::Died, whatever was awaited,
+# and is otherwise the error itself: its type, its message, its attributes.
+=== a-promise-and-its-supply
+my $p = start { die "a" }; try await $p; say $! ~~ X::Await::Died, $!.message; my $q = start { die "a" }; try await $q.Supply; say $! ~~ X::Await::Died, $!.message;
+=== a-supply-block
+try await supply { die "b" }; say $! ~~ X::Await::Died, $!.message; try await supply { whenever start { die "c" } { emit 1 } }; say $! ~~ X::Await::Died, $!.message;
+=== a-supplier
+my $s = Supplier.new; start { sleep .1; $s.quit("d") }; try await $s.Supply; say $! ~~ X::Await::Died, $!.message; my $t = Supplier.new; start { sleep .1; $t.emit(1) }; try await $t.Supply.map({ die "e" }); say $! ~~ X::Await::Died, $!.message;
+=== its-own-type
+class E is Exception { has $.n; method message { "n is $!n" } }; try await supply { E.new(:n(3)).throw }; say $! ~~ E, $! ~~ X::Await::Died, $!.n, $!.message; try await supply { whenever Supply.from-list(1) { E.new(:n(4)).throw } }; say $!.n; { await supply { E.new(:n(5)).throw }; CATCH { when E { say "caught ", .n } } };
+=== awaited-twice
+my $p = start { await supply { die "x" } }; try await $p; say $! ~~ X::Await::Died, $!.message;

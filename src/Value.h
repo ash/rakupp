@@ -2583,6 +2583,7 @@ struct ClassInfo {
     signed char langRev = -1; // the language revision it was declared under (`.^language-revision`)
     bool isMonitor = false; // `monitor Foo {…}` — per-instance lock around every method call
     bool synthEx = false;   // a built-in exception class made by its first throw (makeTypedEx): its `message` slot is no attribute
+    bool unlisted = false;  // a mark's class that classes_ does not have yet (Interpreter::markDied)
     // A `POPULATE` method — Rakudo's name for the routine that runs an object's
     // build plan, and the one a metaclass wraps or supplies to get at every
     // construction (OO::Monitors makes the instance's lock there). Flagged so

@@ -98,8 +98,20 @@ static Value mixinAttrDefault(const ClassAttr& a) {
     return Value::any();
 }
 
+// `.WHAT` and the metamethods go by the class's name: list a marked exception's
+// class when one is called on it. Never over a class of that name already there,
+// which another thread may hold.
+void Interpreter::listMark(const Value& ex, const std::string& m) {
+    if (ex.t != VT::Object || !ex.obj() || !ex.obj()->cls || !ex.obj()->cls->unlisted) return;
+    if (m.empty() || (m[0] != '^' && m != "WHAT" && m != "HOW")) return;
+    std::lock_guard<std::mutex> lk(markMu_);
+    if (classes_.count(ex.obj()->cls->name)) return;
+    noteSymbolMutation("exception mark");
+    classes_[ex.obj()->cls->name] = ex.obj()->cls;
+}
+
 Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsIsLiteralList,
-                              const std::vector<std::pair<std::string, Value>>* presets, bool enumAsRole) {
+                              const std::vector<std::pair<std::string, Value>>* presets, bool enumAsRole, bool mark) {
     // Collect the role(s) and attribute Pair(s) from the RHS (a single role type,
     // a list of them, or a `:name(value)` Pair mixing one attribute).
     std::vector<ClassInfo*> roleInfos;
@@ -494,8 +506,19 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
         nc->attrs.push_back(ca);
         obj->attrs[p.s] = p.pairVal() ? *p.pairVal() : Value::any();
     }
-    noteSymbolMutation("does/but mixin");
-    classes_[nc->name] = nc;
+    // A mark made while other threads run is not registered, as exceptionFor does
+    // not register a type then: threads awaiting failures at once each put a
+    // class of the one name here, and freed one another's (a crash in about half
+    // the runs of `start { await start { die } }` by the hundred). The object
+    // holds its class, which is all a throw and a CATCH need; listMark is for
+    // the program that asks for more.
+    if (mark && symbolsFrozen_.load(std::memory_order_relaxed)) {
+        nc->unlisted = true;
+        unlistedMarks_.store(true, std::memory_order_relaxed);
+    } else {
+        noteSymbolMutation("does/but mixin");
+        classes_[nc->name] = nc;
+    }
     obj->cls = nc;
     // Mixing into a TYPE OBJECT answers a type object, as Rakudo does: `C but R`
     // is `C+{R}` with `.DEFINITE` False, and `.new`/`.parse` on it behave like

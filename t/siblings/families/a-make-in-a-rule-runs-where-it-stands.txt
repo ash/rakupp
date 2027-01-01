@@ -1,0 +1,43 @@
+# `{ make … }` in a grammar's rule was put off until the parse was over, so
+# nothing that ran during the match saw what it made: `$<n>.made` was Nil.
+# The class: a `make` in a rule runs where the match comes to it, and its value
+# is the rule's from there on: in a later block, assertion, count, pattern or
+# argument, of the rule itself and of its callers.
+=== a-caller-s-block
+grammar G { token TOP { <n> { say $<n>.made, " ", $<n>.ast } .* }; token n { \d { make +$/ * 2 } } }; G.parse("3a");
+=== an-argument
+grammar G { token TOP { <n> {} <p($<n>.made)> }; token n { \d { make 3 } }; token p($x) { { say $x.raku } .* } }; G.parse("3abc"); grammar H { token TOP { <n> {} <p($<n>.made)> }; token n { \d { make +$/ } }; token p($x) { . ** {$x} } }; say so H.parse("3abc"); say so H.parse("2abc");
+=== an-assertion
+grammar G { token TOP { <n> <?{ $<n>.made == 3 }> .* }; token n { \d { make +$/ } } }; say so G.parse("3a"); say so G.parse("4a"); grammar H { token TOP { <n> <!{ $<n>.made == 3 }> .* }; token n { \d { make +$/ } } }; say so H.parse("3a");
+=== a-count-and-a-pattern
+grammar G { token TOP { <n> . ** { $<n>.made } }; token n { \d { make +$/ } } }; say so G.parse("3abc"); say so G.parse("4abc"); grammar H { token TOP { <n> <{ $<n>.made }> }; token n { \d { make "x" ~ $/ } } }; say so H.parse("3x3"); say so H.parse("4x3");
+=== nested-and-same-span
+grammar G { token TOP { <a> { say $<a>.made, " ", $<a><n>.made } .* }; token a { <n> { make $<n>.made * 2 } }; token n { \d { make +$/ } } }; say G.parse("3a")<a>.made; grammar H { token TOP { <a> { say $<a>.made, $<a><b>.made } }; token a { <b> { make "A" } }; token b { \d { make "B" } } }; my $m = H.parse("3"); say $m<a>.made, $m<a><b>.made;
+=== a-list
+grammar G { token TOP { <n>+ { say $<n>».made.List; make [+] $<n>».made } .* }; token n { \d { make +$/ } } }; say G.parse("345a").made;
+=== the-rule-s-own
+grammar G { token TOP { <n> }; token n { \d { make 5 } { say $/.made } { make $/.made + 1 } <?{ $/.made == 6 }> } }; say G.parse("3")<n>.made;
+=== in-order
+my @log; grammar G { token TOP { <n> { @log.push: "after" } .* }; token n { { @log.push: "before" } \d { @log.push: "make"; make 1 } } }; G.parse("3a"); say @log;
+=== with-a-rule-s-variable
+grammar G { token TOP { <n> }; token n { :my $z = 7; \d { $z++ } { make $z } } }; say G.parse("3")<n>.made; grammar H { token TOP { :my $*k = 4; <n> .* }; token n { \d { make +$/ * $*k } } }; say H.parse("3a")<n>.made;
+=== under-another-name
+grammar G { token TOP { <v=n> { say $<v>.made } <w=.n> { say $<w>.made } }; token n { \d { make +$/ } } }; G.parse("34"); grammar H { token TOP { <n> { say $<n>.made } }; proto token n {*}; token n:sym<a> { \d { make +$/ } }; token n:sym<b> { z { make "zz" } } }; H.parse("3"); H.parse("z");
+=== a-group-s-own
+grammar G { token TOP { (\d { make 1 }) { say $0.made.raku; make 2 } { say $0.made, $/.made } } }; my $m = G.parse("3"); say $m.made, $m[0].made;
+=== a-regex-that-gives-back
+my @log; grammar G { regex TOP { <n> \d "a" }; regex n { \d+ { @log.push: ~$/; make +$/ } } }; my $m = G.parse("123a"); say @log; say $m<n>.made;
+=== in-a-branch
+grammar G { token TOP { [ <n> "x" || <n> "y" ] { say $<n>.made } }; token n { \d { make +$/ } } }; say G.parse("3y")<n>.made; grammar H { token TOP { [ <a> | <b> ] { say ($<a> // $<b>).made } }; token a { \d { make "a" } }; token b { \d\w { make "b" } } }; H.parse("3"); H.parse("3y");
+=== a-recursive-rule
+grammar G { token TOP { <e> }; token e { <t>+ % "+" { make [+] $<t>».made } }; token t { | "(" <e> ")" { make $<e>.made } | \d+ { make +$/ } } }; say G.parse("1+(2+(3+4))+5")<e>.made;
+=== beside-actions
+class A { method n($/) { make $/.made + 1 } }; grammar G { token TOP { <n> { say $<n>.made } .* }; token n { \d { make 1 } } }; say G.parse("3a", actions => A)<n>.made; class B { method n($/) { make +$/ } }; grammar H { token TOP { <w> { say $<w>.made } .* }; token w { <n> { make $<n>.made * 10 } }; token n { \d } }; say H.parse("3a", actions => B)<w>.made;
+=== a-match-that-fails
+my @log; grammar G { token TOP { <n> "q" }; token n { \d { @log.push: "ran"; make 1 } } }; say G.parse("3a").defined; say @log;
+=== a-die
+grammar G { token TOP { <n> }; token n { \d { make (die "boo") } } }; try G.parse("3"); say $!.message;
+=== subparse-and-rule
+grammar G { token TOP { <n> }; token n { \d { make +$/ } } }; say G.subparse("3a")<n>.made; say G.parse("3", :rule<n>).made; say G.parse("x").defined;
+=== plain-regex
+my token n { \d { make +$/ } }; "3a" ~~ /<n> { say $<n>.made } <?{ $<n>.made == 3 }>/; say $<n>.made;

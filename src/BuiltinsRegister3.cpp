@@ -26,6 +26,33 @@ static std::string causeMessageOf(Interpreter& I, const Value& cause, const std:
     return stored.empty() ? std::string("Promise broken") : stored;
 }
 
+// The error of what was awaited — a broken promise, a supply that quit.
+void Interpreter::throwAwaited(RakuError err, const decltype(RakuError::bt)& awaitBt) {
+    // It says that it was awaited: it does X::Await::Died, whose gist leads
+    // with where. Every awaiter gets its OWN copy: attaching frames writes to
+    // the object, and several threads may await one broken promise at once.
+    if (err.payload.t == VT::Object && err.payload.obj()) {
+        Value own = err.payload;
+        own.setObj(makePayload<ObjectData>(*err.payload.obj()));
+        err.payload = own;
+    }
+    Value ex = exceptionFor(err);
+    // (once: an `await` of a promise broken by an inner `await`'s
+    // error passes it on as it is, as Rakudo does)
+    if (ex.t == VT::Object && ex.obj() &&
+        !(ex.obj()->cls && ex.obj()->cls->doesRole("X::Await::Died"))) {
+        Value mixed = markDied(ex, "X::Await::Died");
+        if (mixed.t == VT::Object && mixed.obj()) {
+            if (awaitBt && !awaitBt->frames.empty()) {
+                Value h = Value::any(); h.extM() = awaitBt;
+                mixed.obj()->attrs["__awaitbt"] = std::move(h);
+            }
+            err.payload = mixed;
+        }
+    }
+    throw err;
+}
+
 // registerBuiltins, continued. Split for compile time: each piece ends by
 // calling the next, so the registrations run in the original order (a later
 // one of the same name still replaces an earlier one).
@@ -1077,14 +1104,18 @@ void Interpreter::registerBuiltinsPart5() {
             // no `$!` when the quit happens while it is still subscribing; the
             // sheet flags that as a bug and it is not imitated here.)
             if (p.t == VT::Hash && p.hashKind == "Supply" && p.hash()) {
-                if (p.hash()->count("quit-reason"))
-                    throw RakuError{(*p.hash())["quit-reason"],
-                                    p.hash()->count("quit-message") ? (*p.hash())["quit-message"].toStr() : "Supply quit"};
+                if (p.hash()->count("quit-reason")) {
+                    RakuError err{(*p.hash())["quit-reason"],
+                                  p.hash()->count("quit-message") ? (*p.hash())["quit-message"].toStr() : "Supply quit"};
+                    const auto at = err.bt;
+                    I.throwAwaited(std::move(err), at);
+                }
                 if (p.hash()->count("values")) {
                     auto& vals = *(*p.hash())["values"].arr();
                     return vals.empty() ? Value::nil() : vals.back();
                 }
-                ValueList na; return I.methodCall(p, "wait", na);
+                try { ValueList na; return I.methodCall(p, "wait", na); }
+                catch (const RakuError& e) { const auto at = e.bt; I.throwAwaited(e, at); }
             }
             // a plain VALUE is nothing to await: Rakudo refuses it, in words that
             // changed with 6.d
@@ -1109,31 +1140,7 @@ void Interpreter::registerBuiltinsPart5() {
                         err.altLabel = "Awaited at:";
                         err.bt = ps->causeBt;
                     }
-                    // …and the exception says so: it does X::Await::Died, whose
-                    // gist leads with where it was awaited (a copy — every
-                    // awaiter of the promise gets its own)
-                    // every awaiter gets its OWN copy: attaching frames writes to the
-                    // object, and several threads may await one broken promise at once
-                    if (err.payload.t == VT::Object && err.payload.obj()) {
-                        Value own = err.payload;
-                        own.setObj(makePayload<ObjectData>(*err.payload.obj()));
-                        err.payload = own;
-                    }
-                    Value ex = I.exceptionFor(err);
-                    // (once: an `await` of a promise broken by an inner `await`'s
-                    // error passes it on as it is, as Rakudo does)
-                    if (ex.t == VT::Object && ex.obj() &&
-                        !(ex.obj()->cls && ex.obj()->cls->doesRole("X::Await::Died"))) {
-                        Value mixed = I.mixinValue(ex, Value::typeObj("X::Await::Died"), true);
-                        if (mixed.t == VT::Object && mixed.obj()) {
-                            if (awaitBt && !awaitBt->frames.empty()) {
-                                Value h = Value::any(); h.extM() = awaitBt;
-                                mixed.obj()->attrs["__awaitbt"] = std::move(h);
-                            }
-                            err.payload = mixed;
-                        }
-                    }
-                    throw err;
+                    I.throwAwaited(std::move(err), awaitBt);
                 }
                 return ps->result;
             }

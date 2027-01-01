@@ -223,6 +223,7 @@ struct RxCursor {
     const std::vector<std::pair<long, long>>* caps = nullptr;
     RxCursorCaps cc;
 };
+bool readsMade(const std::string& code);      // …or `.made` / `.ast`, what an action or a block gave?
 bool rxReadsMatch(const std::string& code);   // does the text name `$/`, `$0`, `$<x>`, `$¢`?
 const RxCursor*& rxCursor();                  // this thread's, null outside such a call
 struct RxCursorHold {
@@ -268,7 +269,7 @@ struct ParseNode {
     // Null whenever the parse declared no dynamics, which is the usual case and
     // reduces the cost for most grammars to one null pointer per node.
     std::shared_ptr<const void> dynScope;
-    std::shared_ptr<const void> made;   // what the callee's own code `make`d (outside a grammar), opaque too: RegexCode.h
+    std::shared_ptr<const void> made;   // what the callee's own code `make`d, opaque too: RegexCode.h
 };
 
 // Result of a regex match against a subject string (byte offsets).
@@ -893,6 +894,7 @@ public:
         std::shared_ptr<const std::set<std::string>> listNames; // the rule's quantified capture keys
         std::shared_ptr<const std::set<int>> listCaps; // list-valued positional capture indices
         std::shared_ptr<const std::map<int, std::vector<std::pair<long, long>>>> capReps; // their per-iteration spans
+        std::shared_ptr<const void> made; // what the rule's own code `make`d
         bool fired = false; // its action has run (a completion inside a probe has not; a later replay fires it)
     };
     // Completions inside a legacy proto RANKING pass (no NFA for the proto)

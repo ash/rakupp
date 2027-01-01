@@ -4400,6 +4400,18 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
                     cc.listNames = listNamesPtr();
                     cc.block = n->ltmStop;
                     cc.made = &st.made;
+                    if (st.probeAbove && st.grammar && n->lit.find("make") != std::string::npos) {
+                        // A probe's `make` is what a memoised match of this rule will
+                        // carry, so it has to be the real one: where it cannot be —
+                        // it reads what an action made, and none has run, or it
+                        // dies — it is a stand-in, as an assertion is below.
+                        const bool reads = st.hooks->onRule && readsMade(n->lit);
+                        try { if (!reads) { st.hooks->runCursor(n->lit, st.startPos, pos, st.named, st.caps, cc, params); return k(pos); } }
+                        catch (const RakuError&) {}
+                        st.grammar->probeMethodHits_++;
+                        if (pos > st.grammar->probeMethodPos_) st.grammar->probeMethodPos_ = pos;
+                        return k(pos);
+                    }
                     st.hooks->runCursor(n->lit, st.startPos, pos, st.named, st.caps, cc, params);
                 }
                 else if (st.hooks && st.hooks->runCaps) st.hooks->runCaps(n->lit, st.startPos, pos, st.named, st.caps, params);
@@ -4411,8 +4423,7 @@ bool Regex::matchNode(const Node* n, MState& st, long pos, const FnRef& k) const
             // has no answer while measuring: it is a stand-in there, as a skipped
             // method is. The branch still ranks, and the token around it is not
             // memoised on the probe's word (which was Nil's).
-            if ((st.probing || st.probeAbove) && st.grammar &&
-                (n->lit.find(".made") != std::string::npos || n->lit.find(".ast") != std::string::npos)) {
+            if ((st.probing || st.probeAbove) && st.grammar && readsMade(n->lit)) {
                 st.grammar->probeMethodHits_++;
                 if (pos > st.grammar->probeMethodPos_) st.grammar->probeMethodPos_ = pos;
                 return k(pos);
@@ -5464,12 +5475,14 @@ bool rxReadsMatch(const std::string& e) {
     }
     return false;
 }
+bool readsMade(const std::string& e) { return e.find(".made") != std::string::npos || e.find(".ast") != std::string::npos; }
 const RxCursor*& rxCursor() { static thread_local const RxCursor* c = nullptr; return c; }
 RxCursor Regex::cursorOf(const Regex* rx, const MState& st, long pos) {
     RxCursor c;
     c.from = st.startPos; c.to = pos;
     c.named = &st.named; c.caps = &st.caps;
     c.cc.children = &st.children; c.cc.capReps = &st.capReps;
+    c.cc.made = const_cast<std::shared_ptr<const void>*>(&st.made);
     if (rx) { c.cc.listCaps = rx->listCapsPtr(); c.cc.listNames = rx->listNamesPtr(); }
     return c;
 }
@@ -6225,6 +6238,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
     // the snapshot has to be taken while the scope is still live and carried
     // here. Left null elsewhere, where record() can take it itself.
     std::shared_ptr<const void> dynAtExit;
+    std::shared_ptr<const void> madeHere;   // …and what its own code `make`d, for the same node
 
     // Record a completed sub-match (span + subtree) under `capKey` in the caller frame,
     // then run the caller's continuation `k`; on failure, roll the recording back.
@@ -6240,7 +6254,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
         // `<( … )>` in the rule body trims what the CAPTURE reports; the parse
         // still continues at the real end.
         long cf = capFrom >= 0 ? capFrom : pos, ct = capTo >= 0 ? capTo : end;
-        ParseNode pn; pn.name = name; pn.from = cf; pn.to = ct;
+        ParseNode pn; pn.name = name; pn.from = cf; pn.to = ct; pn.made = madeHere;
         pn.caps = caps; pn.named = named; pn.kids = std::move(kids);
         pn.listNames = std::move(listNames);
         pn.listCaps = std::move(listCaps); pn.capReps = std::move(capReps);
@@ -6283,7 +6297,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
             fp.to = e.capTo >= 0 ? e.capTo : e.end;
             fp.caps = e.caps; fp.named = e.named; fp.kids = e.kids;
             fp.listNames = e.listNames; fp.listCaps = e.listCaps; fp.capReps = e.capReps;
-            fp.dynScope = std::move(dyn);
+            fp.dynScope = std::move(dyn); fp.made = e.made;
             st.hooks->onRule(std::move(fp));
         };
         // Packrat: a ratchet token's match at (rule, params, pos) is deterministic. Serve
@@ -6311,6 +6325,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
                     fire(me, dynScopeDepth_ && st.hooks && st.hooks->captureDyn ? st.hooks->captureDyn() : nullptr);
                 candDeclEnd_ = me.declEnd;
                 candLitPrefix_ = me.litPrefix;
+                madeHere = me.made;
                 return record(me.end, me.caps, me.named, me.kids, me.listNames, me.listCaps, me.capReps,
                               me.capFrom, me.capTo);
             }
@@ -6343,7 +6358,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
             me.capFrom = sub.capFrom; me.capTo = sub.capTo; // rule-body `<( … )>`
             me.declEnd = (sub.firstCode >= 0 ? sub.firstCode : end);
             me.litPrefix = (sub.litPrefix >= 0 ? sub.litPrefix - pos : 0);
-            me.caps = sub.caps; me.named = sub.named;
+            me.caps = sub.caps; me.named = sub.named; me.made = sub.made;
             if (!sub.capReps.empty())
                 me.capReps = std::make_shared<const std::map<int, std::vector<std::pair<long,long>>>>(std::move(sub.capReps));
             // the frame reports the rule body's OWN `$0 $1 …`
@@ -6364,6 +6379,7 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
         // a FRESH completion fires its action method now (memo replays reuse it) —
         // Rakudo fires actions during the match, and a later failure keeps them
         if (me.matched) fire(me, dynAtExit); // dynamics captured above, before the restore
+        madeHere = me.made;
         // a probe that skipped a method inside the body measured a stand-in,
         // not the rule's match: it must not answer for the real one later
         if (!memoise || probeMethodHits_ != methodHits0) {
@@ -6423,12 +6439,13 @@ bool GrammarMatcher::matchSubMeta(const GrammarRuleMeta& meta, const std::string
         CapRepsPtr myReps = sub.capReps.empty() ? nullptr
             : std::make_shared<const std::map<int, std::vector<std::pair<long,long>>>>(sub.capReps);
         localizeFrame(re, myCaps, myList, myReps);
+        madeHere = sub.made;
         if (!st.probing && !st.probeAbove && !noFire_ && // (a probe only measures, as above)
             st.hooks && st.hooks->onRule && st.hooks->hasAction && st.hooks->hasAction(name)) {
             ParseNode fp; fp.name = name;
             fp.from = sub.capFrom >= 0 ? sub.capFrom : pos;
             fp.to = sub.capTo >= 0 ? sub.capTo : end;
-            fp.caps = myCaps; fp.named = sub.named; fp.kids = kidsCopy;
+            fp.caps = myCaps; fp.named = sub.named; fp.kids = kidsCopy; fp.made = sub.made;
             fp.listNames = re->listNamesPtr(); fp.listCaps = myList; fp.capReps = myReps;
             if (dynScopeDepth_ && st.hooks->captureDyn) fp.dynScope = st.hooks->captureDyn(); // still inside the rule
             st.hooks->onRule(std::move(fp));
@@ -6530,7 +6547,7 @@ bool GrammarMatcher::parse(const std::string& input, const std::string& top, boo
     // `<( … )>` in the entry rule trims the capture, as it does for every subrule
     // (`.Str` of `token TOP { "0r" <( \w+ }` is "XIV"); matching still ends at endPos.
     out.name = top; out.from = st.capFrom >= 0 ? st.capFrom : startPos; out.to = st.capTo >= 0 ? st.capTo : endPos;
-    out.caps = st.caps; out.named = st.named;
+    out.caps = st.caps; out.named = st.named; out.made = st.made;
     out.kids = st.children.empty() ? nullptr : std::make_shared<const ChildMap>(std::move(st.children));
     out.listNames = re->listNamesPtr();
     // …and the POSITIONAL list captures, which only the subrule path carried:

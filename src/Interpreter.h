@@ -4774,7 +4774,7 @@ public:
     // builds by its frozen child map (held, so the address cannot be reused)
     // and hands the same Match back next time: a grammar's code blocks see the
     // same completed captures again and again.
-    struct MatchMemoEntry { std::shared_ptr<const void> hold; long from, to; Value v; };
+    struct MatchMemoEntry { std::shared_ptr<const void> hold; long from, to; Value v; std::shared_ptr<const void> made; };
     using MatchMemo = std::unordered_map<const void*, MatchMemoEntry>;
     // `fired`, when given, answers a rule's node with the Match a grammar
     // already built for it (and fired its action on) mid-parse, `.made` and all.
@@ -5543,6 +5543,8 @@ public:
     // Legacy eager semantics: run an on-demand supply block now, collecting its
     // emits into a values-backed Supply (what `supply {…}` used to return).
     Value drainSupplyBlock(const Value& s);
+    Value liveSupplyList(const Value& s, bool seq);   // a Supplier-fed supply's `.list` or `.Seq`, read as the values come
+    [[noreturn]] void throwAwaited(RakuError err, const decltype(RakuError::bt)& awaitBt);   // what `await` raises: the error, as an X::Await::Died
     void endTap(const Value& tap);
     Value waitSupply(const Value& s);
     void closeTapHandle(const std::shared_ptr<TapHandle>& h); // run closers + CLOSE phasers once
@@ -6318,7 +6320,15 @@ private:
     // set on a mixed-into object BEFORE the role's BUILD and TWEAK run
     Value mixinValue(Value base, const Value& rhs, bool copy, bool rhsIsLiteralList = true,
                      const std::vector<std::pair<std::string, Value>>* presets = nullptr,
-                     bool enumAsRole = false);
+                     bool enumAsRole = false, bool mark = false);
+    // …an exception on its way out, marked as what it died in (X::Await::Died,
+    // X::React::Died, X::HyperRace::Died): a copy, whose class stays out of
+    // classes_ once other threads may be reading it, until something asks the
+    // exception about its type (listMark, from methodCall)
+    Value markDied(const Value& ex, const char* role) { return mixinValue(ex, Value::typeObj(role), true, true, nullptr, false, true); }
+    std::atomic<bool> unlistedMarks_{false};
+    std::mutex markMu_;
+    void listMark(const Value& ex, const std::string& m);
     Value evalUnary(Unary* u);
     Value postfixI(Value v); // postfix:<i> — multiply by the imaginary unit
 public:

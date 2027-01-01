@@ -1,0 +1,35 @@
+# `.list` on a supply fed by a Supplier answered with what had arrived when it
+# was read, so `$supplier.Supply.head(2).list` was empty.
+# The class: the list of a live supply subscribes where it is made and is read
+# as the values come; a reader that has them all waits for the next one, for
+# the end of its own subscription, or for the quit, which reading raises.
+=== the-list
+my $s = Supplier.new; start { sleep .2; $s.emit($_) for 1, 2, 3; $s.done }; say $s.Supply.list;
+=== head-of-one-that-goes-on
+my $s = Supplier.new; start { sleep .2; $s.emit($_) for 1, 2, 3 }; say $s.Supply.head(2).list; my $t = Supplier.new; start { sleep .2; $t.emit($_) for 1, 2, 3 }; say $t.Supply.first(* > 1).list;
+=== after-other-steps
+my $s = Supplier.new; my &go = { start { sleep .2; $s.emit($_) for 1, 2, 3, 3; $s.done } }; go; say $s.Supply.map(* + 1).list; $s = Supplier.new; go; say $s.Supply.grep(* > 1).list; $s = Supplier.new; go; say $s.Supply.skip(1).list; $s = Supplier.new; go; say $s.Supply.unique.list; $s = Supplier.new; go; say $s.Supply.tail(2).list; $s = Supplier.new; go; say $s.Supply.batch(:elems(3)).list;
+=== map-and-head-either-way
+my $s = Supplier.new; start { sleep .2; $s.emit($_) for 1, 2, 3 }; say $s.Supply.map(* * 2).head(2).list; my $t = Supplier.new; start { sleep .2; $t.emit($_) for 1, 2, 3 }; say $t.Supply.head(2).map(* * 2).list;
+=== read-by-a-loop
+my $s = Supplier.new; start { sleep .2; $s.emit($_) for 1, 2, 3 }; for $s.Supply.head(2).list { .say }; my $t = Supplier.new; start { sleep .2; $t.emit($_) for 1, 2, 3 }; .say for $t.Supply.head(2).Seq;
+=== into-an-array
+my $s = Supplier.new; start { sleep .2; $s.emit($_) for 1, 2, 3 }; my @a = $s.Supply.head(2).list; say @a; my $t = Supplier.new; start { sleep .2; $t.emit($_) for 1, 2, 3 }; say $t.Supply.head(2).list.elems;
+=== emitted-before-it-is-read
+my $s = Supplier.new; my $l = $s.Supply.list; $s.emit(1); $s.emit(2); $s.done; say $l; my $t = Supplier.new; my $h = $t.Supply.map(* + 1).head(2).list; $t.emit($_) for 1, 2, 3; say $h;
+=== one-at-a-time
+my $s = Supplier.new; my $i = $s.Supply.head(2).Seq.iterator; start { for 1, 2, 3 { sleep .1; $s.emit($_) } }; say $i.pull-one; say $i.pull-one; say $i.pull-one =:= IterationEnd;
+=== nothing-came
+my $s = Supplier.new; start { sleep .2; $s.done }; say $s.Supply.list.elems; say $s.Supply.list.^name, " ", $s.Supply.Seq.^name;
+=== a-quit
+my $s = Supplier.new; start { sleep .2; $s.emit(1); $s.quit("bad") }; my $l = $s.Supply.list; my $r = try $l.elems; say $r.raku, " ", $!.message;
+=== a-step-that-dies
+my $s = Supplier.new; start { sleep .2; $s.emit($_) for 1, 2; $s.done }; my $l = $s.Supply.map({ die "md" if $_ == 2; $_ }).list; try $l.elems; say $!.message;
+=== two-readers
+my $s = Supplier.new; my $a = $s.Supply.list; my $b = $s.Supply.head(1).list; start { sleep .2; $s.emit($_) for 1, 2; $s.done }; say $a; say $b;
+=== in-a-worker
+my $s = Supplier.new; my $p = start { $s.Supply.head(2).list.List }; start { for 1 .. 50 { sleep .02; $s.emit("v") } }; say await $p; exit;
+=== what-follows-a-step-that-has-enough
+my $s = Supplier.new; $s.Supply.head(2).map({ "m$_" }).tap({ .say }); $s.emit($_) for 1, 2, 3; my $t = Supplier.new; $t.Supply.head(3).batch(:elems(2)).tap({ .say }, done => { say "done" }); $t.emit($_) for 1 .. 5; my $u = Supplier.new; $u.Supply.first(* > 1).map(* * 10).tap({ .say }); $u.emit($_) for 1, 2, 3;
+=== the-same-in-other-places
+my $s = Supplier.new; $s.Supply.head(3).reduce(* + *).tap({ .say }); $s.emit($_) for 1 .. 5; supply { emit $_ for 1 .. 4 }.head(2).map(* + 1).tap({ .say }); react { whenever Supply.from-list(1 .. 4).head(2).map({ "r$_" }) { .say } }; my $t = Supplier.new; $t.Supply.head(1).map({ die "md" }).tap({ .say }, quit => { say "quit ", .message }); $t.emit(1);

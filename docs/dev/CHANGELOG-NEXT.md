@@ -50,6 +50,20 @@ here.*
   `<{ … }>` and `$( … )`. Captures read as `Nil` there (#415).
 - A subrule's `"…"` argument interpolates: `<lit("$q-")>` passed the text as
   it is written.
+- `{ make … }` in a grammar's rule runs where the match comes to it, so
+  `$<n>.made` has its value in the blocks, assertions, counts and arguments that
+  follow. It was put off until the parse was over, and they read `Nil`. A `die`
+  in such a block leaves the parse; it was dropped.
+- `.list` and `.Seq` of a supply fed by a Supplier wait for its values as they
+  are read: `$supplier.Supply.head(2).list` was empty. A quit is raised by the
+  reading.
+- On a live supply, a step after `.head(n)` or `.first` sees the last value and
+  the end: `.head(2).map({ … })` passed the second value on as it was.
+- What `await` raises for a supply that quit does `X::Await::Died`, as for a
+  broken promise.
+- Threads that awaited a failure at the same time could crash the program:
+  `start { await start { die } }`, a hundred at once. Each put the class of its
+  marked exception into a table the others were reading.
 
 ### Platforms and packaging
 

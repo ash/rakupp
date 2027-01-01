@@ -1,0 +1,71 @@
+=== the-list
+| (1 2 3)
+[exit 0]
+=== head-of-one-that-goes-on
+| (1 2)
+| (2)
+[exit 0]
+=== after-other-steps
+| (2 3 4 4)
+| (2 3 3)
+| (2 3 3)
+| (1 2 3)
+| (3 3)
+| ((1 2 3) (3))
+[exit 0]
+=== map-and-head-either-way
+| (2 4)
+| (2 4)
+[exit 0]
+=== read-by-a-loop
+| 1
+| 2
+| 1
+| 2
+[exit 0]
+=== into-an-array
+| [1 2]
+| 2
+[exit 0]
+=== emitted-before-it-is-read
+| (1 2)
+| (2 3)
+[exit 0]
+=== one-at-a-time
+| 1
+| 2
+| True
+[exit 0]
+=== nothing-came
+| 0
+| List Seq
+[exit 0]
+=== a-quit
+| Any bad
+[exit 0]
+=== a-step-that-dies
+| md
+[exit 0]
+=== two-readers
+| (1 2)
+| (1)
+[exit 0]
+=== in-a-worker
+| (v v)
+[exit 0]
+=== what-follows-a-step-that-has-enough
+| m1
+| m2
+| (1 2)
+| (3)
+| done
+| 20
+[exit 0]
+=== the-same-in-other-places
+| 6
+| 2
+| 3
+| r1
+| r2
+| quit md
+[exit 0]

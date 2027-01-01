@@ -1321,23 +1321,13 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
         // its list taps it and waits for the stream to finish — which, for
         // `Supply.interval(0.02).head(3)`, is when the chain has had its three.
         // S-50: on a LIVE supply the subscription is made HERE, and the list is
-        // filled as the events arrive — so values emitted between this call and
-        // the moment the list is read are kept, not lost. The Array handed back
-        // shares its storage with the tap, which is what makes that work without
-        // blocking the thread that is about to do the emitting.
+        // read as it is asked for: values emitted between this call and the
+        // reading are kept, and a reader that has them all waits for the next
+        // one, or for the end (the reading, not this call, which may be made by
+        // the thread that is about to do the emitting).
         if ((m == "list" || m == "List" || m == "Seq" || m == "eager") &&
-            !listy && inv.hash()->count("supplier") && !inv.hash()->count("kind")) {
-            Value o = Value::array(); o.isList = true;
-            if (m == "Seq") o.s = "Seq";
-            auto cell = o.arrS();
-            Value emitCb; emitCb.t = VT::Code; emitCb.setCode(makePayload<Callable>());
-            emitCb.code()->ciM().builtin = [cell](Interpreter&, ValueList& a) -> Value {
-                if (!a.empty()) cell->push_back(a[0]);
-                return Value::any();
-            };
-            tapSupply(inv, emitCb, Value::nil(), Value::nil());
-            return o;
-        }
+            !listy && inv.hash()->count("supplier") && !inv.hash()->count("kind"))
+            return liveSupplyList(inv, m == "Seq");
         if ((m == "list" || m == "List" || m == "Seq" || m == "eager") &&
             !listy && (inv.hash()->count("kind") || (inv.hash()->count("block") && inv.hash()->count("chain")))) {
             auto out = makePayload<ValueList>();

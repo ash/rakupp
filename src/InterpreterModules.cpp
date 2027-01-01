@@ -4071,7 +4071,7 @@ void Interpreter::runParallel(size_t n, size_t batch, size_t degreeWanted,
             RakuError err = e;
             Value ex = exceptionFor(err);
             if (ex.t == VT::Object && ex.obj()) {
-                Value mixed = mixinValue(ex, Value::typeObj("X::HyperRace::Died"), true);
+                Value mixed = markDied(ex, "X::HyperRace::Died");
                 if (mixed.t == VT::Object && mixed.obj()) err.payload = mixed;
             }
             throw err;

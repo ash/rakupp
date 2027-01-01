@@ -1858,9 +1858,9 @@ Value Interpreter::matchFromNode(const ParseNode& c, const std::string& subject,
             if (const Value* done = (*fired)(n)) return *done;
         if (!memo || !n.kids) return matchFromNode(n, subject, orig, memo, fired);
         auto it = memo->find(n.kids.get());
-        if (it != memo->end() && it->second.from == n.from && it->second.to == n.to) return it->second.v;
+        if (it != memo->end() && it->second.from == n.from && it->second.to == n.to && it->second.made == n.made) return it->second.v;
         Value v = matchFromNode(n, subject, orig, memo, fired);
-        (*memo)[n.kids.get()] = {n.kids, n.from, n.to, v};
+        (*memo)[n.kids.get()] = {n.kids, n.from, n.to, v, n.made};
         return v;
     };
     Value cv = Value::matchVal(subject.substr(c.from, c.to - c.from), c.from, c.to);
@@ -2898,8 +2898,11 @@ static void fillMatchLevel(Value& mv, const ParseNode& pn, Sub&& subMatch, Build
             mv.hashRef()[kv.first] = subMatch(kv.second.first, kv.second.second);
     // a leaf with no rule name is a plain $<x>=[…] capture: just its span, no actions
     auto buildChild = [&](const ParseNode& child) -> Value {
-        if (child.name.empty())
-            return subMatch(child.from, child.to);
+        if (child.name.empty()) {
+            Value v = subMatch(child.from, child.to);
+            giveMade(v, child.made);
+            return v;
+        }
         return buildRule(child);
     };
     if (pn.kids) for (auto& kv : *pn.kids) {
@@ -2946,13 +2949,18 @@ Value lazyMatch(const std::shared_ptr<MatchLazyCtx>& cx, const std::string& gram
     // nothing to put off: no captures of any kind
     if ((!pn.kids || pn.kids->empty()) && pn.caps.empty() && pn.named.empty() &&
         (!pn.listNames || pn.listNames->empty()))
-        return lazySpan(cx, grammar, pn.from, pn.to);
+    {
+        Value v = lazySpan(cx, grammar, pn.from, pn.to);
+        giveMade(v, pn.made);
+        return v;
+    }
     Value v; v.t = VT::Match; v.s = cx->target->substr(pn.from, pn.to - pn.from);
     ValueExt& x = v.xw(); x.rFrom = pn.from; x.rTo = pn.to;
     auto m = makePayload<MatchData>();
     m->grammar = grammar;
     m->lazyCtx = cx; m->lazyNode = &pn;
     m->pending.v.store(true, std::memory_order_release);
+    if (pn.made) m->made = *static_cast<const PRef<Value>*>(pn.made.get());   // (not by giveMade, which would build it)
     v.setMatch(std::move(m));
     v.extM() = cx->target;
     return v;
@@ -3098,13 +3106,6 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         v.extM() = targetStr;
         return v;
     };
-    // Inline `{ make … }` blocks in a token run during matching; their made value is
-    // recorded here by span and applied to the node in build().
-    auto pendingMakes = std::make_shared<std::map<std::pair<long, long>, Value>>();
-    // A block containing `make` is DEFERRED: it runs in build() with $/ = the fully-built
-    // match (so `{ make $/.values[0].ast }` sees children's .made). A queue per span
-    // disambiguates a parent and child that happen to share the same span (innermost-first).
-    auto pendingMakeCode = std::make_shared<std::map<std::pair<long, long>, std::vector<std::string>>>();
     // Actions fire DURING the match, as Rakudo's do: a completed subrule that
     // has an action method is built and fired then and there (gm.hooks.onRule
     // below), so the rest of the parse sees what it did — `$<tag>.made` in the
@@ -3124,6 +3125,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         std::shared_ptr<const void> hold;   // the child map: its address is part of the key
         std::vector<std::pair<long, long>> caps;
         Value v;
+        std::shared_ptr<const void> made;   // (by the rule's own code: a `regex` may make another on its next try)
     };
     auto fired = std::make_shared<std::unordered_multimap<size_t, FiredNode>>();
     auto firedNames = std::make_shared<std::unordered_set<std::string>>();
@@ -3143,7 +3145,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         for (; it != end; ++it) {
             const FiredNode& f = it->second;
             if (f.from == n.from && f.to == n.to && f.hold.get() == (const void*)n.kids.get() &&
-                *f.name == firedName(n) && f.caps == n.caps) return &f.v;
+                *f.name == firedName(n) && f.caps == n.caps && f.made == n.made) return &f.v;
         }
         return nullptr;
     };
@@ -3154,7 +3156,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
             for (; it != end; ++it) {
                 const FiredNode& f = it->second;
                 if (f.from == n.from && f.to == n.to && f.hold.get() == (const void*)n.kids.get() &&
-                    *f.name == firedName(n) && f.caps == n.caps) return &f.v;
+                    *f.name == firedName(n) && f.caps == n.caps && f.made == n.made) return &f.v;
             }
             return nullptr;
         });
@@ -3202,7 +3204,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         for (size_t i = 0; i < stmts.size(); i++) last = exec(stmts[i].get(), i + 1 != stmts.size());
         return last;
     };
-    auto runCode = [this, runStmts, &input, &gm, cursorAt, homes, argTab, parseCode, states, pendingMakes, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
+    auto runCode = [this, runStmts, &input, &gm, cursorAt, homes, argTab, parseCode, states, subMatch, targetStr, blockMemo, firedLookup](const std::string& code, long from, long to,
                                              const NamedMap& frameNamed, const ParamMap& params,
                                              const std::vector<std::pair<long, long>>* caps = nullptr,
                                              const RxCursorCaps* cc = nullptr, bool* parses = nullptr) -> Value {
@@ -3256,6 +3258,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
                 }
             }
         }
+        if (cc && cc->made) giveMade(m, *cc->made);   // what the rule's code made so far
         // save & overlay $/ + params; restore them after (but let :my vars persist)
         // A name with no binding of its own in this scope is UNDEFINED again on the
         // way out: restoring it as Nil left a Nil shadow that the next block's
@@ -3301,7 +3304,9 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
             }
             overlay(p.first, rxArgDecode(p.second, argTab.get()));
         }
-        Value makeTarget; tctx().makeTargets.push_back(&makeTarget); // capture an inline `make`
+        Value makeTarget = m;   // (a copy of the cursor, by which `$/.make(…)` knows its target)
+        const Value* made0 = makeTarget.pairVal();
+        tctx().makeTargets.push_back(&makeTarget);
         Value last = Value::any();
         try { RxCodeScope scope(*this, code, rc.facts, cc && cc->block, states.get()); last = runStmts(rc); }
         catch (FeatureNotBuilt&) { tctx().makeTargets.pop_back(); throw; } // a stub fired INSIDE the block: loud
@@ -3310,7 +3315,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         catch (WorkerAbortEx&) { tctx().makeTargets.pop_back(); throw; }
         catch (...) {}
         tctx().makeTargets.pop_back();
-        if (makeTarget.pairVal()) (*pendingMakes)[{from, to}] = *makeTarget.pairVal(); // record the inline make
+        if (makeTarget.pairVal() != made0 && cc && cc->made) *cc->made = rxMade(makeTarget.pairValS());
         for (auto it = restore.rbegin(); it != restore.rend(); ++it) {
             if (it->second) tctx().cur->define(it->first, *it->second);
             else tctx().cur->undefine(it->first);
@@ -3339,20 +3344,18 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         const Value v = runCode(code, from, to, nm, pm, &caps, &cc, &parses);
         return !parses || v.truthy();
     };
-    gm.hooks.run = [runCode, pendingMakeCode](const std::string& code, long from, long to, const NamedMap& nm, const ParamMap& pm) {
-        // a `make` block is deferred to build() (it may reference children's .made);
-        // other blocks (`:my`, indentation assignments) run now for their side effects.
-        if (code.find("make") != std::string::npos) (*pendingMakeCode)[{from, to}].push_back(code);
-        else runCode(code, from, to, nm, pm);
+    // A `{ … }` runs where the match comes to it, a `make` in it too: what it
+    // makes is the rule's from there on (RxCursorCaps::made), for the blocks,
+    // assertions and arguments after it and for the callers' `$<rule>.made`.
+    gm.hooks.run = [runCode](const std::string& code, long from, long to, const NamedMap& nm, const ParamMap& pm) {
+        runCode(code, from, to, nm, pm);
     };
     // The same, with the cursor's capture lists — preferred by the engine when set,
     // and the only way a mid-match `$<n>` sees a repeated name as the list it is.
-    gm.hooks.runCursor = [runCode, pendingMakeCode](const std::string& code, long from, long to,
-                                                    const NamedMap& nm,
-                                                    const std::vector<std::pair<long, long>>& caps,
-                                                    const RxCursorCaps& cc, const ParamMap& pm) {
-        if (code.find("make") != std::string::npos) (*pendingMakeCode)[{from, to}].push_back(code);
-        else runCode(code, from, to, nm, pm, &caps, &cc);
+    gm.hooks.runCursor = [runCode](const std::string& code, long from, long to, const NamedMap& nm,
+                                   const std::vector<std::pair<long, long>>& caps,
+                                   const RxCursorCaps& cc, const ParamMap& pm) {
+        runCode(code, from, to, nm, pm, &caps, &cc);
     };
     gm.hooks.str = [this, runCode](const std::string& expr, const NamedMap& nm, const ParamMap& pm) -> std::string {
         // Fast path: a bare `$param` atom (e.g. `$indent`) is by far the most common
@@ -3590,94 +3593,8 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         }
         Value mv = subMatch(pn.from, pn.to);
         fillMatchLevel(mv, pn, subMatch, build);
-        // a deferred inline `{ make … }` runs now, with $/ = this fully-built match
-        // (so it can read `$/.values[0].ast` etc.) and this node as the make target.
-        // Pop the innermost queued make for this span — but only when THIS rule's
-        // body actually contains the block: a parent and its only child share the
-        // span (`token TOP { <number> {make …} }`), and the make is the parent's.
-        auto mc = pendingMakeCode->find({pn.from, pn.to});
-        static const bool debugMake = std::getenv("RAKUPP_DEBUG_MAKE") != nullptr; // per NODE otherwise (profiled)
-        if (debugMake)
-            fprintf(stderr, "[make] node=%s span=%ld..%ld queued=%s\n", pn.name.c_str(), pn.from, pn.to,
-                    mc != pendingMakeCode->end() && !mc->second.empty() ? mc->second.front().c_str() : "(none)");
-        size_t makePick = 0;
-        if (mc != pendingMakeCode->end() && !mc->second.empty()) {
-            const std::string* rulePat = g ? g->findRule(
-                pn.actualRule.empty() ? pn.name : pn.actualRule) : nullptr;
-            // Pick the queued block that belongs to THIS rule. Several rules can
-            // share one span — a parent and its only child, and (under LTM) every
-            // protoregex candidate that matched, not just the winner. A blind FIFO
-            // pop then hands a node a loser's block and drops the node's own:
-            // YAMLish's `element:<int>`/`<float>` both match "42", so TOP's
-            // `make $/.values[0].ast` was discarded and every number came out Nil.
-            auto ownedBy = [&](const std::string& code) {
-                if (rulePat && rulePat->find(code) != std::string::npos) return true;
-                // a proto's tree node keeps the PROTO name while the make block
-                // lives in the winning `name:sym<…>` candidate — accept it if
-                // any candidate's pattern contains the code
-                std::string prefix = pn.name + ":";
-                for (const ClassInfo* ci = g; ci; ci = ci->parent.get())
-                    for (auto& rk : ci->rules)
-                        if (rk.first.rfind(prefix, 0) == 0 &&
-                            rk.second.find(code) != std::string::npos) return true;
-                return false;
-            };
-            // Is this block the body of some rule the grammar actually declares?
-            auto ownedBySomeRule = [&](const std::string& code) {
-                for (const ClassInfo* ci = g; ci; ci = ci->parent.get())
-                    for (auto& rk : ci->rules)
-                        if (rk.second.find(code) != std::string::npos) return true;
-                return false;
-            };
-            if (!rulePat) {
-                // No pattern to compare against: this node is a BUILT-IN assertion
-                // (`<sym>`, a char class), not a declared rule. Keep FIFO order
-                // only for a block no declared rule claims — otherwise `<sym>`
-                // inside `token match:sym<*> { <sym> { make … } }` swallowed the
-                // candidate's own block, and `$<match>.made` came out empty.
-                if (ownedBySomeRule(mc->second.front())) mc = pendingMakeCode->end();
-                else makePick = 0;
-            }
-            else {
-                makePick = (size_t)-1;
-                for (size_t i = 0; i < mc->second.size(); i++)
-                    if (ownedBy(mc->second[i])) { makePick = i; break; }
-                if (makePick == (size_t)-1) mc = pendingMakeCode->end();
-            }
-        }
-        if (mc != pendingMakeCode->end() && !mc->second.empty()) {
-            std::string code = mc->second[makePick];
-            mc->second.erase(mc->second.begin() + makePick);
-            // the block runs where its rule was written (RuleHomes)
-            RuleHomeSwap homeSwap;
-            if (homes->any) {
-                int mh = 0;
-                auto ri = gm.rules.find(pn.actualRule.empty() ? pn.name : pn.actualRule);
-                if (ri != gm.rules.end() && ri->second.pattern.find(code) != std::string::npos) mh = ri->second.home;
-                else
-                    for (auto& r : gm.rules)
-                        if (r.second.pattern.find(code) != std::string::npos) { mh = r.second.home; break; }
-                homeSwap.enter(homes->eff, mh, homes->matchScope, tctx());
-            }
-            if (const RuleCode rc = parseCode(code); rc.prog) {
-                Value* slot = matchVarSlot(); Value saved = slot ? *slot : Value::nil();
-                setMatchVar(mv);
-                CursorSelf cursorSelf(cursorAt(pn.from, nullptr), tctx().cur.get());
-                tctx().makeTargets.push_back(&mv);
-                try { RxCodeScope scope(*this, code, rc.facts, true, states.get()); runStmts(rc); }
-                catch (const RakuError& e) {
-                    if (std::getenv("RAKUPP_DEBUG_MAKE"))
-                        fprintf(stderr, "[make] threw: %s\n", e.message.c_str());
-                }
-                catch (...) {
-                    if (std::getenv("RAKUPP_DEBUG_MAKE")) fprintf(stderr, "[make] threw (non-Raku)\n");
-                }
-                tctx().makeTargets.pop_back();
-                if (Value* s2 = matchVarSlot()) *s2 = saved;
-            }
-        }
-        auto pm = pendingMakes->find({pn.from, pn.to});
-        if (pm != pendingMakes->end() && !mv.pairVal()) mv.setPairVal(makePayload<Value>(pm->second));
+        // (what the rule's own code `make`d, where it stands in the rule)
+        giveMade(mv, pn.made);
         // an action-class method (if any) can still override; a proto node
         // dispatches to the winning candidate's method (`x:sym<y>`), falling
         // back to a method named after the proto itself.
@@ -3699,7 +3616,7 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
             auto ni = firedNames->find(fn);
             if (ni == firedNames->end()) ni = firedNames->insert(fn).first;
             fired->emplace(pn.name.empty() ? firedHash(pn) : pnHash,
-                           FiredNode{&*ni, pn.from, pn.to, pn.kids, pn.caps, mv});
+                           FiredNode{&*ni, pn.from, pn.to, pn.kids, pn.caps, mv, pn.made});
         }
         return mv;
     };
@@ -3905,12 +3822,11 @@ Value Interpreter::grammarParse(ClassInfo* g, const std::string& input, bool sub
         // comment warning) leaves no node in the tree, and Rakudo fires its
         // action all the same: it fired when it completed. The build below
         // fires what is left, and takes the rest as the parse built it.
-        // build with the match scope still current: a deferred `{ make … }`
-        // may read the rule's `:my` vars (Cro's route matcher makes `$cap`)
+        // (with the match scope still current: an action may read the rule's `:my` vars)
         Value mv;
         // Without actions, nothing happens at a node but the filing of its
         // captures, so that can wait until somebody reads them.
-        if (lazyBuild && !haveActions && pendingMakes->empty() && pendingMakeCode->empty()) {
+        if (lazyBuild && !haveActions) {
             auto cx = std::make_shared<MatchLazyCtx>();
             cx->tree = std::move(tree); cx->target = targetStr;
             mv = lazyMatch(cx, std::string(), cx->tree);

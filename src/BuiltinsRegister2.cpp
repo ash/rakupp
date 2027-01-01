@@ -1209,7 +1209,7 @@ void Interpreter::registerBuiltinsPart4() {
             Value ex = I.exceptionFor(e);
             if (ex.t != VT::Object || !ex.obj() || ex.obj()->attrs.count("__reactbt")) return;
             Value mixed;
-            try { mixed = I.mixinValue(ex, Value::typeObj("X::React::Died"), /*copy=*/true); }
+            try { mixed = I.markDied(ex, "X::React::Died"); }
             catch (...) { return; }
             if (mixed.t != VT::Object || !mixed.obj()) return;
             Value h = Value::any();
