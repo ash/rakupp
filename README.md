@@ -20,7 +20,7 @@ with it; it targets the *language*, measured against
 | Roast files fully passing, of 1,425* | **1,425** | v6.0.0 |
 | Roast tests, skip and todo left out* | **219,402 of 219,402** | v6.0.0 |
 | Local regression suite | **2,628** | v6.0.0 |
-| Official documentation examples byte-identical on both engines | **1,006** | v5.0.0 |
+| Official documentation examples byte-identical on both engines | **1,020** | v6.0.0 |
 | Module battery, each against its own suite | **44 of 59** | v5.3.0 |
 | [Ecosystem](https://raku.online/modules/ecosystem/) distributions passing their own tests | **1,322 of 2,629** | main, 2026-12-26 |
 
