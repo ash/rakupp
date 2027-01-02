@@ -588,7 +588,6 @@ bare-blocks-bind-the-same-on-every-call/its-value-is-not-decontainerized
 bare-blocks-bind-the-same-on-every-call/state-temp-and-let
 bare-blocks-bind-the-same-on-every-call/what-the-topic-s-container-is
 a-bare-block-s-topic-is-its-argument/a-flattened-or-parenthesized-argument
-a-bare-block-s-topic-is-its-argument/a-list-method-s-block
 a-bare-block-s-topic-is-its-argument/an-attribute
 a-bare-block-s-topic-is-its-argument/the-caller-s-variable-at-once
 a-bare-block-s-topic-is-its-argument/the-topic-handed-back
@@ -797,3 +796,6 @@ a-big-quotient-is-exact/parse-base-with-a-long-fraction
 kernel-num-container/divided-by-zero
 the-first-of-equal-numbers-is-the-least/chain-of-infixes
 splice-stores-as-push-does/a-nil-out-of-an-array
+a-hyper-call-hands-over-the-element/a-capture-s-part
+a-hyper-call-hands-over-the-element/a-method-in-a-variable
+a-hyper-call-hands-over-the-element/a-routine-s-list-of-containers

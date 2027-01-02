@@ -19,6 +19,7 @@
 #include "InterpreterParts.h"
 #include "BuiltinsShared.h"
 #include "HeldPlaces.h"
+#include "BindPlan.h"
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -756,6 +757,160 @@ bool Interpreter::viewContainers(Expr* e, ValueList& out) {
     }
     return true;
 }
+// ---- a call handed a container that no expression names -----------------------
+// `X».&f` calls f on each leaf of X as `f(@a[0])` would: an `is rw` parameter,
+// a `\x`, a block's `$_` and a capture's part are that element's container,
+// and a leaf that is in none is refused as `f(5)` is.
+
+// Can this code store through its first argument, or through one of the `more`
+// after it? Only code that plainly cannot answers false, and is handed values.
+bool Interpreter::storesIntoArg(const Value& code, size_t more) {
+    if (code.t != VT::Code || !code.code()) return false;
+    Callable& c = *code.code();
+    for (auto& k : c.cold().candidates) if (storesIntoArg(k, more)) return true;
+    if (c.ci().isMultiDispatcher || c.cold().isNative || c.ci().isMethod) return false;
+    if (c.ci().isWhateverCode) return true;
+    if (c.ci().builtin) {   // (--exe compiles no routine that stores into its argument)
+        const std::string& n = c.ci().name;
+        return !c.ci().programCode() && (n == "postfix:<++>" || n == "postfix:<-->" || n == "prefix:<++>" || n == "prefix:<-->");
+    }
+    if (c.ci().params && !c.ci().params->empty()) {
+        size_t at = 0;
+        for (auto& p : *c.ci().params) {
+            if (p.named || p.invocant) continue;
+            if (namesContainer(p) || p.isCapture()) return true;
+            if (p.slurpy || at++ == more) break;
+        }
+        return false;
+    }
+    return c.ci().isBlock && !c.ci().hadSig && c.ci().placeholders.empty() && !topicReadOnly(this, c);
+}
+
+// The place of item `i` of a list: the container it is, the Array's own slot —
+// the list may be a view of one (`@a.reverse`) — or none (Any).
+Value Interpreter::placeOfElem(const Value& list, size_t i) {
+    const Value& el = (*list.arr())[i];
+    if (isContainerElem(el)) return el;
+    Value home = list;
+    if (!realArray(list)) {
+        if (!viewElemSlot(list, i)) return Value::any();
+        const ElemView& vw = *list.elemView();
+        home = Value::array();
+        home.setArr(vw.src);
+        home.ofTypeM() = vw.elemType;
+        i = vw.at(i);
+    }
+    if (home.elemDefault() && unset((*home.arr())[i])) return elementProxy(home, Value(), Value::integer((long long)i), false, "");   // (a hole reads as the default)
+    const std::string natT = nativeElemTypeOf(home);
+    const Value guard = natT.empty() ? elemAliasGuard(home, false, "") : Value::any();
+    return makeArraySlotProxy(home.arrS(), i, natT, &guard);
+}
+// …and of a Hash's value, or of a BagHash's weight
+Value Interpreter::placeOfValue(const Value& h, const std::string& key) {
+    auto it = h.hash()->find(key);
+    if (it == h.hash()->end()) return Value::any();
+    if (isContainerElem(it->second)) return it->second;
+    if (isFixedQuant(h) || (!isQuant(h) && !h.hashKind.empty())) return Value::any();
+    if (isQuant(h) || h.objKeyed) {   // (the key itself, not the string it is filed under)
+        const std::shared_ptr<Value> quant = isQuant(h) ? quantElem(*h.hash(), it->first, it->second) : nullptr;
+        return elementProxy(h, Value(), quant ? *quant : hashEntryKey(h, key, it->second), true, "");
+    }
+    const Value guard = elemAliasGuard(h, true, "");
+    return makeHashSlotProxy(h.hashS(), key, &guard);
+}
+
+// Can the items be found again without running anything of the program's?
+static bool readsTwice(Interpreter& I, const Expr* e) {
+    if (quietExpr(e)) return true;
+    if (e->kind == NK::ListExpr) {
+        Value c;
+        for (auto& x : static_cast<const ListExpr*>(e)->items) if (!readsTwice(I, x.get()) && !I.quietContainer(x.get(), c)) return false;
+        return true;
+    }
+    bool same;
+    const Expr* in = e->kind == NK::Index || (e->kind == NK::MethodCall && !static_cast<const MethodCall*>(e)->args.empty()) ? nullptr : viewedBy(e, same);
+    return in && readsTwice(I, in);
+}
+// The places behind a list that has been answered already, and holds values:
+// `($x, $y)`, `%h<a b>`, `%h.values`, and a slice's missing elements, which a
+// store makes. True with none: the list holds bare values, and is known to
+// (`1, 2`, `$l` holding such a List). False: some routine answered it (`.map`,
+// a sub's `($x, $y)`), and what it read its items from is not known.
+bool Interpreter::placesAnswered(Expr* e, const Value& got, ValueList& out) {
+    if (got.t != VT::Array || !got.arr() || !got.isList || got.holdsContainers() || got.elemView()) return true;
+    if (!e) return false;
+    if (Value held; viewed(e, held) && held.holdsContainers() && held.arr() && held.arr()->size() == got.arr()->size()) {
+        out = *held.arr();   // (`my $l = ($x, 5)`, read as values)
+        for (auto& x : out) if (!isContainerElem(x)) x = Value::any();
+        return true;
+    }
+    const bool kv = e->kind == NK::MethodCall && static_cast<MethodCall*>(e)->method == "kv";   // (its values have places)
+    if ((immutableLoopSource(e) && !kv) || (e->kind == NK::VarExpr && got.s != "Seq") || e->kind == NK::NameTerm) return true;
+    if (!readsTwice(*this, e)) return false;
+    LoopView view{*this, true};
+    const size_t n = got.arr()->size();
+    Value rest;
+    bool found = false;
+    auto* ix = e->kind == NK::Index ? static_cast<Index*>(e) : nullptr;
+    if (e->kind == NK::ListExpr) found = listContainers(static_cast<ListExpr*>(e)->items, out, rest);
+    else if (ix && ix->isHash && sliceKey(ix->index.get())) found = sliceContainers(ix, out);
+    for (auto& x : out) if (!x.isCell() && !isProxy(x)) x = Value::any();   // (a value among the variables)
+    if (!found) { out.clear(); found = viewContainers(e, out); }
+    if (ix && !ix->isHash && plainIndex(ix) && out.size() != n && viewed(ix->base.get(), rest) && realArray(rest)) {
+        out.clear();
+        for (auto& k : eval(ix->index.get()).flatten()) {
+            if (k.t != VT::Int || k.toInt() < 0) break;
+            const size_t at = (size_t)k.toInt();
+            out.push_back(at < rest.arr()->size() ? placeOfElem(rest, at) : elementProxy(rest, Value(), k, false, containerNameOf(ix->base.get(), '@')));
+        }
+        found = true;
+    }
+    if (found && out.size() == n) return true;
+    out.clear();
+    return false;
+}
+
+// `code(PLACE, …)`: the call is made with an expression that names the place,
+// so the binder, the multi dispatcher and a block's topic treat it as they
+// treat a variable, a value with no place (Any) as they treat a literal, and
+// one whose place is not known (Nil) as a variable holding a copy.
+Value Interpreter::callWithPlace(const Value& code, const Value& val, const Value& place, const ValueList& extra,
+                                 const std::vector<ExprPtr>* argExprs) {
+    static const std::string kPlace = "$\x01p";
+    ValueList as;
+    as.reserve(extra.size() + 1);
+    as.push_back(place.isCell() ? *place.cellS() : isProxy(place) ? deproxy(place) : val);   // (a hole reads as its array's default)
+    for (auto& x : extra) as.push_back(x);
+    struct Lent {   // (none of them is the call's: the AST's, and the one below)
+        std::vector<ExprPtr> v;
+        ~Lent() { for (auto& e : v) (void)e.release(); }
+    } lent;
+    const bool fixed = place.t == VT::Any && !place.isCell();
+    static BoolLit literal(true);
+    // (a closure may keep the parameter, and with it this expression and the
+    // scope it is read in: the scope holds both)
+    std::shared_ptr<VarExpr> named = fixed ? nullptr : std::make_shared<VarExpr>(kPlace);
+    lent.v.emplace_back(fixed ? static_cast<Expr*>(&literal) : named.get());
+    if (argExprs) for (auto& e : *argExprs) lent.v.emplace_back(e.get());
+    // (an argument that is a place is read as it is now: an earlier leaf's call may have written it)
+    if (argExprs && argExprs->size() == extra.size())
+        for (size_t i = 0; i < extra.size(); i++) {
+            const Expr* e = (*argExprs)[i].get();
+            const bool var = e->kind == NK::VarExpr && static_cast<const VarExpr*>(e)->name[0] == '$';
+            if ((var || (e->kind == NK::Index && plainIndex(static_cast<const Index*>(e)))) && quietExpr(e)) as[i + 1] = eval(const_cast<Expr*>(e));
+        }
+    if (fixed) return callCallable(code, std::move(as), &lent.v);
+    auto env = std::make_shared<Env>();
+    env->parent = tctx().cur;
+    env->define(kPlace, place.t == VT::Nil ? val : place);
+    Value keep = Value::array();
+    keep.extM() = std::move(named);
+    env->define(kPlace + "e", std::move(keep));
+    struct Cur { ExecContext& t; std::shared_ptr<Env> was; ~Cur() { t.cur = std::move(was); } } back{tctx(), tctx().cur};
+    tctx().cur = std::move(env);
+    return callCallable(code, std::move(as), &lent.v);
+}
+
 // Can a block store through what it is handed? `{ $_++ }`, `-> $x is rw {…}`,
 // `&f`; a WhateverCode (`* > 1`) and a block that only reads cannot.
 static bool blockStores(Interpreter* I, const Expr* b, Env* from) {

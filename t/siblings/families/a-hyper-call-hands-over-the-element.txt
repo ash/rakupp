@@ -1,0 +1,57 @@
+# `@a».&f` with `sub f($x is rw) { $x++ }` left @a as it was: the hyper called
+# f on a copy of each element. So did `@a».&{ $_++ }`, and `(1, 2)».&f`, which
+# has nothing to write to, was not refused.
+# The class: a hyper call hands the code each leaf as `f(@a[0])` hands it. An
+# `is rw`, `is raw` or `\x` parameter and a block's `$_` are the container the
+# leaf stands in, wherever the list shows it from; a value in no container is
+# refused as a literal is.
+=== every-parameter-that-takes-a-container
+my @a = 1, 2; sub f($x is rw) { $x++ }; sub r($x is raw) { $x++ }; sub s1(\x) { x++ }; sub i(Int $x is rw) { $x++ }; sub cp($x is copy) { $x++ }; say @a».&f; say @a; @a>>.&f; say @a; @a».&r; say @a; @a».&s1; say @a; @a».&i; say @a; @a».&cp; say @a;
+=== code-held-in-a-variable
+sub f($x is rw) { $x++ }; my $c = &f; my @a = 1, 2; @a».&$c; say @a; @a».$c; say @a; my &d = -> $x is rw { $x *= 2 }; @a».&d; say @a; my &e = -> \x { x = x + 1 }; @a».&e; say @a; my &w = *++; @a».&w; say @a; my &b = { $_++ }; @a».&b; say @a; @a».&postfix:<++>; say @a;
+=== a-block-and-its-topic
+my @a = 1, 2; say @a».&{ $_++ }; say @a; @a».&{ $_ = 7 }; say @a; @a».&(-> $x is rw { $x++ }); say @a; sub f($x is rw) { $x++ }; @a».&{ f($_) }; say @a; my @s = <ab cb>; @s».&{ s/b/x/ }; say @s; @s».&{ .=uc }; say @s; @s».&{ $_ ~ 1 }; say @s;
+=== with-more-arguments
+sub g($x is rw, $n, :$k) { $x += $n }; my @a = 1, 2; @a».&g(3); say @a; @a».&g(:k, 3); say @a; my $n = 5; @a».&g($n); say @a; @a».&g($n, :k); say @a; my @e = 5, 6; sub h($x is rw, $y, $z) { $x = $y + $z }; @a».&h(|@e); say @a; sub v($x is rw, *@r) { $x += @r.sum }; @a».&v(1, 2); say @a;
+=== an-argument-after-it-is-read-write-too
+sub acc($x is rw, $y is rw) { $y += $x; $x = 0 }; my @a = 1, 2; my $t = 0; @a».&acc($t); say @a, $t; sub add($x, $y is rw) { $y += $x }; @a = 3, 4; my @t = 0; @a».&add(@t[0]); say @t; my $p = 1; sub ad($x is rw, $y) { $x += $y; $p++ }; @a».&ad($p); say @a;
+=== hashes-and-nested-lists
+sub f($x is rw) { $x++ }; my %h = a => 1, b => [2, 3], c => { d => 4 }; %h».&f; say %h.sort; my @a = [1, 2], [3, [4, 5]], { k => 6 }; @a».&f; say @a; @a[0]».&f; say @a[0]; %h<c>».&f; say %h<c>;
+=== views-of-the-list
+sub f($x is rw) { $x++ }; my @a = 1, 2, 3; @a.grep(* > 1)».&f; say @a; say @a.reverse».&f; say @a; @a.head(2)».&f; say @a; @a.tail(1)».&f; say @a; @a.skip(2)».&f; say @a; @a.values».&f; say @a; @a.list».&f; say @a; @a.Seq».&f; say @a; @a[*]».&f; say @a; (|@a)».&f; say @a; @a.sort».&f; say @a;
+=== slices
+sub f($x is rw) { $x++ }; my @a = 1, 2, 3; @a[0, 2]».&f; say @a; my %h = a => 1, b => 2; %h<a b>».&f; say %h.sort; %h{*}».&f; say %h.sort; %h.values».&f; say %h.sort; my $n = 0; @a[{ $n++; 0, 1 }()]».&f; say @a, $n; my @b = 1; @b[0, 2]».&{ $_ = 4 }; say @b; my %g = a => 1; %g<a z>».&{ $_ = 4 }; say %g.sort;
+=== a-list-of-variables
+sub f($x is rw) { $x++ }; my ($p, $q) = 1, 2; ($p, $q)».&f; say "$p $q"; my $l = ($p, $q); $l».&f; say "$p $q"; my $m = ($p, 5); for ^2 { $m».&f; CATCH { default { say .^name } } }; say $p; my @a = 1, 2; (@a[0], @a[1])».&f; say @a; class O { has $.x is rw = 1 }; my $o = O.new; ($o.x, $p)».&f; say $o.x;
+=== other-names-of-an-array
+sub f($x is rw) { $x++ }; my $a = [1, 2]; $a».&f; say $a; $a[]».&f; say $a; my @b = 1, 2; my $r := @b; $r».&f; say @b; my @c := @b; @c».&f; say @b; sub g(@p) { @p».&f }; g(@b); say @b; sub h { @b }; h()».&f; say @b; class A { has @.v = 1, 2; method m { @!v».&f } }; my $o = A.new; $o.m; say $o.v; $o.v».&f; say $o.v; class L is Array { }; my $i = L.new(1, 2); $i».&f; say $i;
+=== an-element-that-is-a-variable
+sub f($x is rw) { $x++ }; my $v = 5; my @a; @a[0] := $v; @a[1] = 2; @a».&f; say @a, $v;
+=== typed-native-and-shaped
+sub f($x is rw) { $x++ }; sub z($x is rw) { $x = 'q' }; my Int @a = 1, 2; @a».&f; say @a; for ^2 { @a».&z; CATCH { default { say .^name } } }; say @a; my int @n = 1, 2; @n».&f; say @n; my num @m = 1e0, 2e0; @m».&{ $_ = 3e0 }; say @m; my @s[2] = 1, 2; @s».&f; say @s; my Int %h = a => 1; %h».&f; say %h; for ^2 { %h».&{ $_ = 'x' }; CATCH { default { say .^name } } }; my %o{Int} = 1 => 1; %o».&f; say %o{1}; %o.values».&f; say %o{1};
+=== holes
+sub f($x is rw) { $x++ }; my @a; @a[2] = 1; @a».&f; say @a; my @d is default(5); @d[1] = 1; @d».&f; say @d; my Int @t; @t[1] = 4; @t».&{ $_ = 2 }; say @t;
+=== weights
+my $b = <a a b>.BagHash; sub f($x is rw) { $x++ }; $b».&f; say $b<a b>; my $m = (a => 1.5).MixHash; $m».&f; say $m<a>; $b».&{ $_ = 0 }; say $b.elems; my $s = <a b>.SetHash; $s».&{ $_ = False }; say $s.elems; my $c = <a a b>.Bag; for ^2 { $c».&f; CATCH { default { say .^name } } };
+=== a-value-is-refused
+sub f($x is rw) { $x++ }; sub s1(\x) { x++ }; my $d = 5; constant @c = 1, 2; my $l = (1, 2); my $m = Map.new('a', 1); for { (1, 2)».&f }, { (1 .. 3)».&f }, { <1 2>».&f }, { $d».&f }, { @c».&f }, { $l».&f }, { $m».&f }, { (1, 2)».&s1 }, { (1, 2)».&{ $_ = 3 } }, { $d».&{ $_ = 3 } } -> &t { t(); CATCH { default { say .^name } } };
+=== the-candidate-a-container-chooses
+multi a($x is rw) { $x = 'rw' }; multi a($x) { 'ro' }; my @a = 1, 2; @a».&a; say @a; say (1, 2)».&a; multi b(Int $x is rw) { $x++ }; multi b(Str $x is rw) { $x ~= '!' }; my @b = 1, 'a'; @b».&b; say @b; sub w($x is rw where * > 1) { $x = 0 }; my @c = 2, 3; @c».&w; say @c;
+=== a-nodal-routine-is-handed-the-node
+sub n($x is rw) is nodal { $x = 7 }; sub m(\x) is nodal { x = 8 }; my @a = [1, 2], 3; @a».&n; say @a; @a».&m; say @a;
+=== what-it-answers-is-a-copy
+sub id(\x) { x }; my @a = 1, 2; my $r = @a».&id; @a[0] = 9; say $r; $r[0] = 5; say @a; my @b = @a».&{ $_ }; @b[0] = 50; say @a; sub f($x is rw) { $x++ }; say @a».&f».&{ $_ + 1 }; say @a;
+=== kept-after-the-call
+sub c($x is rw) { -> { $x++ } }; my @a = 1, 2; my @c = @a».&c; @c[0](); @c[1](); @c[1](); say @a; sub t($x is rw) { temp $x = 9 }; @a».&t; say @a; sub o($x is rw) { t($x); c($x)() }; @a».&o; say @a;
+=== a-raw-slurpy-and-a-bound-element
+sub f(+v) { v[0]++ }; sub g(*@v is raw) { @v[0]++ }; my @a = 1, 2; @a».&f; say @a; @a».&g; say @a; my $e := @a[0]; f($e); say @a; g($e); say @a; my &w = *++; w($e); say @a; sub i($x is rw) { $x++ }; sub h(|c) { i(|c) }; h($e); say @a; @a».&h; say @a; { temp $e = 50; say @a }; say @a;
+=== the-list-changes-during-the-call
+my @a = 1, 2; sub g($x is rw) { @a.push(9) if @a < 6; $x = 0 }; @a».&g; say @a; my $n = 0; my @b = 1, 2; sub src { $n++; @b }; sub f($x is rw) { $x++ }; src().grep(* > 0)».&f; say @b, $n;
+=== a-substitution-in-a-block
+my @a = <a b>; @a».&{ s/a/x/ }; say @a; @a.map({ s/x/y/ }).eager; say @a; @a».&{ tr/y/z/ }; say @a; { s/z/q/ }(@a[0]); say @a; my $s = 'a'; $s.&{ s/a/x/ }; say $s; say @a».&{ S/q/w/ }; say @a;
+=== a-routine-s-list-of-containers
+sub f($x is rw) { $x++ }; my @a = 1, 2; @a.map({ $_ })».&f; say @a; my ($p, $q) = 1, 2; sub l { ($p, $q) }; l()».&f; say "$p $q"; my %h = a => 1; %h.pairs».value».&f; say %h; @a.unique».&f; say @a; (flat @a, 5)».&{ $_ = 3 if $_ < 5 }; say @a;
+=== a-method-in-a-variable
+my $m = method ($s is rw:) { $s++ }; my @a = 1, 2; @a».$m; say @a; my $n = method { self + 1 }; say @a».$n; say @a;
+=== a-capture-s-part
+sub c(|c) { c[0]++ }; my @a = 1, 2; @a».&c; say @a; my $v = 1; c($v); say $v;

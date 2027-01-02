@@ -554,17 +554,18 @@ Value Interpreter::mixinValue(Value base, const Value& rhs, bool copy, bool rhsI
 // the whole point of the operation, so it is the only part they still write.
 // A hyper over a Set/Bag/Mix maps each WEIGHT and answers the same kind —
 // a Set keeps the keys whose answer is true, a Bag the positive counts
-Value Interpreter::hyperQuantWeights(const Value& inv, const std::function<Value(const Value&)>& f) {
+Value Interpreter::hyperQuantWeights(const Value& inv, const std::function<Value(const Value&, const std::string&)>& f) {
     Value out = Value::makeHash(); out.hashKind = inv.hashKind; out.ofTypeM() = inv.ofType();
     const std::string& k = inv.hashKind.str();
     const bool setty = k == "Set" || k == "SetHash", mixy = k == "Mix" || k == "MixHash";
-    for (auto& kv : *inv.hash()) {
-        Value w = f(kv.second);
+    const ValueHash weights = *inv.hash();   // (`f` may store a weight, and a spent one takes its key away)
+    for (auto& kv : weights) {
+        Value w = f(kv.second, kv.first);
         Value stored;
         if (setty) { if (!boolify(w)) continue; stored = Value::boolean(true); }
         else if (mixy) { if (w.toNum() == 0) continue; stored = w; }
         else { Value n = w.t == VT::Int ? w : Value::integer((long long)w.toNum()); if (n.toInt() <= 0) continue; stored = n; }
-        stored.pairKeyRawM() = quantElem(*inv.hash(), kv.first, kv.second);
+        stored.pairKeyRawM() = quantElem(weights, kv.first, kv.second);
         (*out.hash())[kv.first] = std::move(stored);
     }
     return out;
@@ -2825,6 +2826,13 @@ Value Interpreter::evalTempLet(Call* c) {
         std::shared_ptr<Env> se = tctx().cur;
         while (se && !se->local(nm)) se = se->parent;
         if (!se) return false;
+        // (a name bound to an element, `my $e := @a[0]` or an `is rw` parameter,
+        // holds a Proxy over it: what comes back is the element's value)
+        if (const Value held = *se->local(nm); isContainerElem(held) && !held.isCell()) {
+            Value snapshot = snap(deproxy(held));
+            restores.push_back([this, held, snapshot]() { try { proxyStore(held, snapshot); } catch (...) {} });
+            return true;
+        }
         Value snapshot = snap(*se->local(nm));
         restores.push_back([se, nm, snapshot]() {
             // by name, not by pointer: a map slot moves on rehash. local()

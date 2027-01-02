@@ -3242,7 +3242,9 @@ public:
     void registerNamedRegex(const std::string& name, const std::string& pattern, const std::string& kind) {
         namedRegex_[name] = pattern; namedRegexKind_[name] = kind; // (used by codegen)
     }
-    Value hyperCodeCall(const Value& inv, const Value& mv, const ValueList& extra, bool allMode = false);   // `».&code`
+    // `».&code`; `invExpr` and `argExprs` are what it was written with, when that is known
+    Value hyperCodeCall(const Value& inv, const Value& mv, const ValueList& extra, bool allMode = false,
+                        Expr* invExpr = nullptr, const std::vector<ExprPtr>* argExprs = nullptr);
     Value scalarAsListIndex(const Value& base, const Value& key, std::string adverb, bool inContainer); // `5[0]`, both tiers
     Value whateverKeySlice(const Value& base);             // `X{*}`: X{X.keys}, both tiers
     Value idxW(const Value& base, Value key, bool isHash); // index with a Whatever/WhateverCode key (@a[*-1], @a[*])
@@ -3699,6 +3701,13 @@ public:
     bool listContainers(const std::vector<ExprPtr>& items, ValueList& out, Value& rest, size_t from = 0);
     ValueList heldValues(const ValueList& items);
     Value containerArray(ValueList&& items);
+    // A call handed the container itself, as `f($x)` hands it (`».&f`)
+    bool storesIntoArg(const Value& code, size_t more);   // can it store through an argument?
+    Value placeOfElem(const Value& list, size_t i);
+    Value placeOfValue(const Value& hash, const std::string& key);
+    bool placesAnswered(Expr* e, const Value& got, ValueList& out);   // …behind the items `e` answered with
+    Value callWithPlace(const Value& code, const Value& val, const Value& place, const ValueList& extra,
+                        const std::vector<ExprPtr>* argExprs);
     bool viewContainers(Expr* e, ValueList& out);
     bool readsContainers(const MethodCall* mc);   // `(@g[0], $x).map({ $_++ })`
     bool readsContainers(const Call* c);          // `map { $_++ }, @g[0]`
@@ -3779,6 +3788,7 @@ public:
     Value ourViewFallback(const struct VarExpr* ve, const std::shared_ptr<Env>& deh, Value init);
     Value* peekElemSlot(struct Index* ix);   // an element's slot, never autovivified
     Value decontList(const Value& v);        // a container-holding list's values, fresh
+    bool varHoldsPlace(const struct Expr* e, Env* scope, Value& out);   // …when it is an element's, or a Proxy
     bool containerElemFor(const struct Expr* e, Value& out); // element = the container `e` names
     bool isContainerElem(const Value& v);    // …is this element one?
     void keepListContainers(const struct ListExpr* l, Value& list); // a kept literal holds its items' containers
@@ -3813,7 +3823,7 @@ public:
     // only the leaf operation.
     Value hyperWalk(Value& v, const std::function<Value(Value&)>& leaf);
     Value quantStep(Value& q, Value k, bool up, bool postfix);
-    Value hyperQuantWeights(const Value& inv, const std::function<Value(const Value&)>& f);
+    Value hyperQuantWeights(const Value& inv, const std::function<Value(const Value& weight, const std::string& key)>& f);
     Value hyperUnary(const std::string& op, Value v);       // -«(…), --«%h — deep prefix
     Value hyperPostfixApply(const std::string& op, Value v); // @a»++, %h»!, (2,3)»i — deep postfix
     Value hyperInPlace(const std::string& op, Expr* operand, bool prefix, const Value* got = nullptr);   // …over its containers

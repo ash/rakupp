@@ -8938,7 +8938,7 @@ Value Interpreter::callCallableRaw(const Value& codeVal, ValueList args, const s
                     tctx().cur = callerEnv;
                     struct R { std::shared_ptr<Env> v; ~R() { tctx().cur = v; } } r{saved};
                     try {
-                        if (Value* lv = lvalue(ae)) if (!lv->readonly) raceW(lv) = nv;
+                        if (Value* lv = lvalue(ae)) { if (isContainerElem(*lv)) proxyStore(*lv, nv); else if (!lv->readonly) raceW(lv) = nv; }
                     } catch (RakuError&) {}
                 };
                 builtinArgWriter_ = &fromExprs;
@@ -32310,7 +32310,7 @@ Value Interpreter::evalMethodCallExpr(Expr* e, Value* handedInv) {
             // handed the capture over as one Slip argument instead.
             ValueList ca; ca.push_back(inv);
             for (auto& a : evalArgs(mc->args)) ca.push_back(std::move(a));
-            if (mc->hyper) return hyperCodeCall(inv, mv, ValueList(ca.begin() + 1, ca.end()), mc->allMode);   // ».$var / ».&sub over each element
+            if (mc->hyper) return hyperCodeCall(inv, mv, ValueList(ca.begin() + 1, ca.end()), mc->allMode, mc->inv.get(), &mc->args);   // ».$var / ».&sub over each element
             // (a sub takes the invocant's container: `$d.&up` with `sub up($s is rw)`)
             Value cres = mv.t == VT::Code
                 ? callInvocantFirst(mv, inv, ValueList(ca.begin() + 1, ca.end()), mc->inv.get(), &mc->args)

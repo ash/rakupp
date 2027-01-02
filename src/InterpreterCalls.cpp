@@ -729,6 +729,12 @@ bool FlatRw::forwarded(const std::string& name, const Value& cap) {
     if (outer.pos_.size() != before + npos) return false;
     auto inOuter = [&](Src s) {   // an expression of the outer call is read in ITS scope, now
         if (!s.expr) return s;
+        if (Value own; I_.varHoldsPlace(s.expr, outer.scope_, own)) {
+            s.arr = makePayload<ValueList>(ValueList{std::move(own)});
+            s.idx = 0;
+            s.expr = nullptr;
+            return s;
+        }
         s.cell = I_.exprVarCell(s.expr, nullptr, outer.scope_);
         if (!s.cell && s.key.empty() && s.expr->kind == NK::Index) elementIn(outer.scope_, static_cast<Index*>(s.expr), s);
         s.expr = nullptr;
@@ -865,6 +871,7 @@ bool FlatRw::slurpy(const Param& p, size_t pi, std::shared_ptr<Env>& env) {
     bool any = false;
     for (size_t k = 0; k < els.size(); k++) {
         Src& s = pos_[pi + k];
+        if (Value own; s.expr && I_.varHoldsPlace(s.expr, scope_, own)) { els[k] = std::move(own); any = true; continue; }
         PRef<Value> c = s.expr ? I_.exprVarCell(s.expr, nullptr, scope_) : cellOf(s);
         if (c) { els[k] = makeSharedCellProxy(std::move(c)); any = true; }
     }
@@ -896,7 +903,8 @@ void FlatRw::keepContainers(Value& list) {
         Src& s = pos_[k++];
         if (e.t == VT::Pair) continue;
         Value own;
-        if (PRef<Value> c = s.expr ? I_.exprVarCell(s.expr, nullptr, scope_) : cellOf(s)) {
+        if (s.expr && I_.varHoldsPlace(s.expr, scope_, own)) { e = std::move(own); holds = true; }
+        else if (PRef<Value> c = s.expr ? I_.exprVarCell(s.expr, nullptr, scope_) : cellOf(s)) {
             e = makeSharedCellProxy(std::move(c));
             holds = true;
         }
@@ -1727,7 +1735,7 @@ PRef<ValueMap> Interpreter::valuesAliasSource(Expr* listExpr) {
 static bool literalOnlySource(const Expr* e) {
     if (!e) return false;
     switch (e->kind) {
-        case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit:
+        case NK::IntLit: case NK::NumLit: case NK::StrLit: case NK::BoolLit: case NK::AllomorphLit:
             return true;
         // An interpolated string BUILDS a Str, so the result is a fresh value
         // however the parts were computed — `for "$x" { $_ = 9 }` is refused
@@ -3219,10 +3227,21 @@ Value Interpreter::decontList(const Value& v) {
     return out;
 }
 
+// A variable bound to an element (`my $e := @a[0]`), or to a Proxy of the
+// program's, holds that container itself and has no cell of its own.
+bool Interpreter::varHoldsPlace(const Expr* e, Env* scope, Value& out) {
+    if (!e || e->kind != NK::VarExpr || !scope) return false;
+    const std::string& n = static_cast<const VarExpr*>(e)->name;
+    const Value* raw = n.size() > 1 && n[0] == '$' && n != "$_" ? scope->findRaw(n) : nullptr;
+    if (!raw || raw->t != VT::Hash || raw->hashKind != "Proxy" || cellOfProxy(raw) || !isContainerElem(*raw)) return false;
+    out = *raw;
+    return true;
+}
 // A LIST ELEMENT that is the container a variable expression names (`$a`,
 // `my $ = 3`): a Proxy over the variable's cell, the form element storage
 // reads through. False when `e` names no variable.
 bool Interpreter::containerElemFor(const Expr* e, Value& out) {
+    if (varHoldsPlace(e, tctx().cur.get(), out)) return true;
     auto c = exprVarCell(e);
     if (!c) return false;
     out = makeSharedCellProxy(std::move(c));
@@ -6538,17 +6557,37 @@ static bool stmtsMayReadAtArgs(const std::vector<StmtPtr>& v) {
 // `inv».&code` / `inv».$code`, the extra arguments riding along (`@a».&f(2)`
 // calls f($_, 2)): the interpreter's MethodCall eval and compiled code's
 // rtIndirectMethod both call it.
-Value Interpreter::hyperCodeCall(const Value& inv, const Value& mv, const ValueList& extra, bool allMode) {
+//
+// Each leaf is the container it stands in, as the argument of `f(@a[0])` is:
+// an `is rw`, `is raw` or `\x` parameter and a block's `$_` store into the
+// element. Code that only reads its argument is handed the value (storesIntoArg),
+// and so is any code whose list may hold containers that cannot be found.
+Value Interpreter::hyperCodeCall(const Value& inv, const Value& mv, const ValueList& extra, bool allMode,
+                                 Expr* invExpr, const std::vector<ExprPtr>* argExprs) {
     if (!inv.itemized) seqUse(inv, SeqUse::Iterate);   // a Seq is read once
-    // Same element source as hyperMethodEach: anything that is
-    // not already an array iterates through flatten(), so a
-    // RANGE hypers too — `(100 .. 103)».&prime` answered the
-    // empty list because only VT::Array was walked. The extra
-    // arguments ride along: `@a».&f(2)` calls f($_, 2).
-    auto one = [&](const Value& el) {
+    const bool places = storesIntoArg(mv, extra.size());
+    if (places) forceLazy(inv);
+    // The extra arguments ride along: `@a».&f(2)` calls f($_, 2).
+    auto call = [&](const Value& el) {
         ValueList as; as.push_back(el);
         for (auto& x : extra) as.push_back(x);
         return callCallable(mv, as);
+    };
+    auto one = [&](const Value& el, const Value& place) {
+        return places ? deproxy(callWithPlace(mv, el, place, extra, argExprs)) : call(el);
+    };
+    auto valueOf = [&](const Value& el) { return !places ? el : el.isCell() ? *el.cellS() : deproxy(el); };
+    const Value fixed = Value::any();   // (the place of a value that is in no container, and Nil one that is not known)
+    // …and the places the items of a slice or of a list of variables name,
+    // which the list itself does not hold
+    ValueList named;
+    const bool known = places && placesAnswered(invExpr, inv, named), literal = known && immutableLoopSource(invExpr);
+    auto placeAt = [&](const Value& src, size_t i) {
+        if (!places) return fixed;
+        if (&src == &inv && i < named.size()) return named[i];
+        Value place = placeOfElem(src, i);
+        if (place.t == VT::Any && !place.isCell() && !(&src == &inv ? known : literal)) place = Value::nil();
+        return place;
     };
     // A NODAL routine answers about each NODE and does not
     // descend: `(<a b>, <c d e>)».&elems` is (2, 3), for the
@@ -6559,9 +6598,10 @@ Value Interpreter::hyperCodeCall(const Value& inv, const Value& mv, const ValueL
         (mv.code()->ci().isNodal || (mv.code()->ci().builtin && isNodalMethod(mv.code()->ci().name)));
     if (nodalCode && !(inv.t == VT::Hash && inv.hash())) {
         Value out = Value::array(); out.isList = true;
-        ValueList els = (inv.t == VT::Array && inv.arr()) ? *inv.arr() : inv.flatten();
-        for (auto& el : els) {
-            Value r = one(el);
+        const bool array = inv.t == VT::Array && inv.arr();
+        const ValueList els = array ? *inv.arr() : inv.flatten();
+        for (size_t i = 0; i < els.size(); i++) {
+            Value r = one(valueOf(els[i]), array ? placeAt(inv, i) : fixed);
             if (allMode) { Value l = Value::array({r}); l.isList = true; r = std::move(l); }
             out.arr()->push_back(std::move(r));
         }
@@ -6571,23 +6611,31 @@ Value Interpreter::hyperCodeCall(const Value& inv, const Value& mv, const ValueL
     // method: nested lists keep their shape with the LEAVES
     // mapped (`((1,2),(3,4))».&f`), an Array stays an Array,
     // and a Slip — in the source or returned — splices
-    std::function<Value(const Value&)> deep;
-    auto deepHash = [&](const Value& h) {
+    std::function<Value(const Value&)> deep, deepHash;
+    auto plainHash = [](const Value& v) { return v.t == VT::Hash && v.hash() && v.hashKind.empty(); };
+    deepHash = [&](const Value& h) {
         Value hout = Value::makeHash();
-        for (auto& kv : *h.hash())
-            (*hout.hash())[kv.first] = (kv.second.t == VT::Array && kv.second.arr())
-                ? deep(kv.second) : one(kv.second);
+        auto leaf = [&](const std::string& key, const Value& held) {
+            const Value v = valueOf(held);
+            (*hout.hash())[key] = v.t == VT::Array && v.arr() ? deep(v) : plainHash(v) ? deepHash(v)
+                                : one(v, places ? placeOfValue(h, key) : fixed);
+        };
+        if (!places) for (auto& kv : *h.hash()) leaf(kv.first, kv.second);
+        else {   // (the code may add a key, or take one away)
+            const ValueHash held = *h.hash();
+            for (auto& kv : held) leaf(kv.first, kv.second);
+        }
         return hout;
     };
     deep = [&](const Value& src) -> Value {
         Value out = Value::array();
-        auto emit = [&](const Value& el) {
+        auto emit = [&](const Value& el, const Value& place) {
             bool nested = el.t == VT::Array && el.arr() && !isJunction(el);
-            if (el.t == VT::Hash && el.hash() && el.hashKind.empty()) {
+            if (plainHash(el)) {
                 out.arr()->push_back(deepHash(el));
                 return;
             }
-            Value r = nested ? deep(el) : one(el);
+            Value r = nested ? deep(el) : one(el, place);
             if ((nested && el.s == "Slip") ||
                 (r.t == VT::Array && r.arr() && r.s == "Slip")) {
                 for (auto& x : *r.arr()) out.arr()->push_back(x);
@@ -6595,19 +6643,28 @@ Value Interpreter::hyperCodeCall(const Value& inv, const Value& mv, const ValueL
             }
             out.arr()->push_back(std::move(r));
         };
-        if (src.t == VT::Array && src.arr())
-            for (auto& el : *src.arr()) emit(el);
+        if (src.t == VT::Array && src.arr()) {
+            if (!places) for (auto& el : *src.arr()) emit(el, fixed);
+            else for (size_t i = 0; i < src.arr()->size(); i++) {   // (…and may grow or empty the array)
+                const Value held = (*src.arr())[i];
+                emit(valueOf(held), placeAt(src, i));
+            }
+        }
+        else if (places && src.t == VT::Object && src.obj() && src.obj()->hasBoxed && selfContainer(src.obj()->boxed()) == '@') {
+            const Value own = src.obj()->boxed();   // (`class C is Array`: the elements are its own)
+            for (size_t i = 0; i < own.arr()->size(); i++) { const Value held = (*own.arr())[i]; emit(valueOf(held), placeOfElem(own, i)); }
+        }
+        // (anything else iterates: `(100 .. 103)».&prime`)
         else
-            for (auto& el : src.flatten()) emit(el);
+            for (auto& el : src.flatten()) emit(el, fixed);
         out.isList = !(src.t == VT::Array && !src.isList);
         return out;
     };
-    if (inv.t == VT::Hash && inv.hash() && inv.hashKind.empty())
-        return deepHash(inv);
+    if (plainHash(inv)) return deepHash(inv);
     // …and a QuantHash maps its WEIGHTS, keeping its kind:
     // `$bag».&{ 3 }` is the same keys, each weighing 3
     if (inv.t == VT::Hash && inv.hash() && quantValueType(inv.hashKind.str()))
-        return hyperQuantWeights(inv, one);
+        return hyperQuantWeights(inv, [&](const Value& w, const std::string& key) { return one(w, places ? placeOfValue(inv, key) : fixed); });
     forceLazy(inv);
     return deep(inv);
 }
