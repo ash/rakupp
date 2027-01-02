@@ -7393,7 +7393,7 @@ std::optional<Value> Interpreter::methodCallPart2(const Value& inv, const MName&
                     }
                     else if (p.slurpy) { // a `|c` capture takes both kinds
                         if (p.sigil != '%') posSlurpy = true;
-                        if (p.sigil == '%' || p.sigil == '\\' || p.sigil == '|') namedSlurpy = true;
+                        if (p.takesAnyNamed()) namedSlurpy = true;
                         keep();
                     }
                     else if (pos < posArgs.size()) {

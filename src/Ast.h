@@ -1031,6 +1031,10 @@ struct Param {
     bool required = false; // explicit `!` on a named param
     bool invocant = false; // declared before ':' in signature
     bool pastDoubleSemi = false; // after `;;` — not a multi-invocant
+    // `|c`, which the parser spells `\` and slurpy; `+a` is that with a slurpyKind
+    bool isCapture() const { return sigil == '|' || (sigil == '\\' && slurpy && !slurpyKind); }
+    // `*%h` or `|c`: a named argument no other parameter claims is its. Not `+a`.
+    bool takesAnyNamed() const { return isCapture() || (slurpy && sigil == '%'); }
     std::vector<long long> shapeDims; // `@a[3]` / `@a[4,*]`: required shape (-1 = any size, -2 = an expression)
     std::vector<ExprPtr> shapeDimExprs; // `($n, @a[$n])`: the -2 dimensions, evaluated at bind time (null elsewhere)
     int defConstraint = 0; // type smiley: 0=none, 1=:D (defined), 2=:U (undefined)

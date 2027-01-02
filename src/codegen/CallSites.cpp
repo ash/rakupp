@@ -70,7 +70,7 @@ std::string codegenNamesCheck(const std::vector<Param>& ps, const std::vector<St
     if (bodyImplicitArgs(body) & 2) return "";
     std::string takes = ",", must;
     for (auto& p : ps) {
-        if (p.sigil == '|' || (p.slurpy && (p.sigil == '%' || p.sigil == '\\'))) return "";
+        if (p.takesAnyNamed()) return "";
         if (!p.named) continue;
         const std::vector<std::string> keys = namedParamKeys(p);
         for (auto& k : keys) takes += k + ",";

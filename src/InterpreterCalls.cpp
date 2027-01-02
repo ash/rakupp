@@ -250,6 +250,7 @@ bool Interpreter::rwCandidateBinds(const Value& cand, const std::vector<ExprPtr>
         if (p.invocant) continue;
         if (p.slurpy) break;
         if (p.named) continue;
+        while (pi < rwArgs->size() && syntacticNamedPair((*rwArgs)[pi].get())) pi++;   // no position
         if (pi >= rwArgs->size()) break;
         const Expr* ae = (*rwArgs)[pi].get();
         if (!ae || ae->kind == NK::Pair || (ae->kind == NK::Unary && static_cast<const Unary*>(ae)->op == "|")) break;
@@ -268,11 +269,11 @@ bool Interpreter::rwCandidateRejects(const Value& cand, size_t nargs,
         if (p.invocant) continue;
         if (p.slurpy) break;      // mirrors setupRwLinks' positional indexing
         if (p.named) continue;
+        // a named argument is no position, wherever it is written; `|%init`
+        // flattens, and after it expressions and positions stop lining up
+        // (`self.new($s.Str, |%init)`)
+        while (pi < rwArgs->size() && syntacticNamedPair((*rwArgs)[pi].get())) pi++;
         if (pi >= rwArgs->size()) break;
-        // Positional index and expression index agree only up to the first
-        // argument that is not a plain positional: `|%init` flattens and
-        // `:k(v)` is named, and after either one the two stop lining up.
-        // (`self.new($s.Str, |%init)` is exactly that call.)
         if (const Expr* a0 = (*rwArgs)[pi].get()) {
             if (a0->kind == NK::Pair) break;
             if (a0->kind == NK::Unary && static_cast<const Unary*>(a0)->op == "|") break;
@@ -559,6 +560,14 @@ FlatRw::FlatRw(Interpreter& I, const std::vector<ExprPtr>* rwArgs, const ValueLi
         if (a->kind == NK::Unary && static_cast<const Unary*>(a)->op == "|") { from_ = std::min(lead, i); return; }
         if (lead == kNone && syntacticNamedPair(a)) lead = i;
     }
+    lead_ = lead;
+}
+size_t FlatRw::writtenAfter(size_t pi) const {
+    if (pi < lead_) return pi;
+    size_t at = lead_;   // (`lead_` positionals stand before it)
+    for (size_t k = lead_; at < rw_->size(); at++)
+        if (!syntacticNamedPair((*rw_)[at].get()) && k++ == pi) break;
+    return at;
 }
 FlatRw::FlatRw(Interpreter& I, const std::vector<ExprPtr>* rwArgs, Env* scope, size_t nPositional)
     : I_(I), rw_(rwArgs), args_(nullptr), argOff_(0), scope_(scope), have_(nPositional) {}
@@ -6768,7 +6777,7 @@ void Interpreter::refuseUnknownNamed(const std::vector<Param>* params, const Val
     std::set<std::string> keys;
     if (params)
         for (auto& p : *params) {
-            if ((p.slurpy && (p.sigil == '%' || p.sigil == '\\')) || p.sigil == '|') return;
+            if (p.takesAnyNamed()) return;
             if (!p.named) continue;
             if (!p.namedKey.empty()) keys.insert(p.namedKey);
             else if (p.name.size() > 1) keys.insert(p.name.substr(1));

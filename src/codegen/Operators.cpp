@@ -302,11 +302,22 @@ bool ownKeyFirst(const Assign* a) {
     auto* ix = static_cast<Index*>(a->target.get());
     return (ix->base->kind != NK::VarExpr || !quietExpr(a->value.get())) && ix->index && !ix->multiDim && ix->index->kind != NK::Call && ix->index->kind != NK::MethodCall;
 }
+// Positions count the positional arguments only: in `f(:k, $x)` position 0 is
+// argument 1. Those the call does not have are left out.
+std::vector<int> rwArgsAt(const Call* c, const std::vector<int>& rw) {
+    std::vector<int> at;
+    int pos = 0;
+    for (size_t i = 0; i < c->args.size(); i++) {
+        if (syntacticNamedPair(c->args[i].get())) continue;
+        if (std::find(rw.begin(), rw.end(), pos++) != rw.end()) at.push_back((int)i);
+    }
+    return at;
+}
 std::vector<Expr*> heldArgs(const Call* c, const std::vector<int>& rw, const HeldKeys& held, const char*& why) {
     std::vector<Expr*> places;
     size_t upTo = 0;
-    for (int i : rw)
-        if (i < (int)c->args.size() && !keysToHold(c->args[i].get(), true, held).empty()) {
+    for (int i : rwArgsAt(c, rw))
+        if (!keysToHold(c->args[i].get(), true, held).empty()) {
             places.push_back(c->args[i].get());
             upTo = std::max(upTo, (size_t)i);
         }

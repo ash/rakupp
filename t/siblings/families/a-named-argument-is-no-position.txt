@@ -1,0 +1,55 @@
+# `sub f(+v, *%o)` called as `f(:flow, @a)` held the named argument in `v` as
+# well as in `%o` (#422): the binder took a sigilless `+v` for a `|c` capture,
+# which the parser spells alike. And `f(:k, $a, $b)` for two `is rw` (`is raw`,
+# `\x`) parameters wrote $b through the first of them: the expressions of a
+# call were counted with the named one among them.
+# The class: a named argument takes up no position, wherever it is written. It
+# is in no positional parameter, and the parameters after it have the
+# arguments they have without it: their values, their containers, the
+# candidate they choose.
+=== a-slurpy-has-the-positionals-only
+sub f(+v, *%o) { say v.elems, ' ', v.raku, ' ', %o.keys.sort }; my @a = 1, 2; f(:k, @a); f(@a, :k); f(k => 1, (1, 2)); f(:k, 1 .. 3); f(:k, 7); f(:k); f(:k, $(1, 2)); f(:k, @a, 3); f(@a, :k, 3, :j); f(:k, (b => 1)); my %h = a => 1; f(:k, %h);
+=== every-other-slurpy
+my @a = 1, 2; sub g(+@v, *%o) { say @v.raku, ' ', %o.keys }; g(:k, @a); g(@a, :k); g(:k, @a, 3); sub h(*@v, *%o) { say @v.raku, ' ', %o.keys }; h(:k, @a); h(@a, :k); sub i(**@v, *%o) { say @v.raku, ' ', %o.keys }; i(:k, @a); i(@a, :k); sub j(|c) { say c.list.elems, ' ', c.hash.keys }; j(:k, @a, 3); j(@a, :k);
+=== with-a-named-parameter-or-a-positional-first
+my @a = 1, 2; sub f(+v, :$k) { say v.raku, ' ', $k }; f(:k, @a); f(@a, :k); f(:!k, 1, 2); sub g($z, +v, *%o) { say $z, ' ', v.raku, ' ', %o.keys }; g(:k, 0, @a); g(0, :k, @a); g(0, @a, :k);
+=== from-a-flattened-hash-or-list
+sub f(+v, *%o) { say v.raku, ' ', %o.keys.sort }; my @a = 1, 2; my %h = x => 1, y => 2; f(|%h, @a); f(@a, |%h); f(:k, |@a); f(|%h, |@a); f(|%h, :k, @a);
+=== methods-blocks-and-closures
+my @a = 1, 2; class C { method f(+v, *%o) { say v.raku, ' ', %o.keys }; method g(+v) { say v.raku, ' ', %_.keys } }; C.f(:k, @a); C.f(@a, :k); C.g(:k, @a); C.new.g: :k, @a; my $n = 'f'; C."$n"(:k, @a); my &b = -> +v, *%o { say v.raku, ' ', %o.keys }; b(:k, @a); my $s = sub (+v, :$k) { say v.raku, ' ', $k }; $s(:k, @a); $s.(@a, :k);
+=== multis-and-where
+my @a = 1, 2; multi f(+v, :$k!) { say 'k', v.raku }; multi f(+v) { say 'n', v.raku }; f(:k, @a); f(@a, :k); f(@a); multi w(+v where { .elems == 2 }, *%o) { say 'two' }; multi w(+v, *%o) { say 'other' }; w(:k, @a); w(@a, :k); w(:k, 1);
+=== a-slurpy-with-no-room-for-a-name
+my @a = 1, 2; sub f(+v) { say v.raku }; sub g(+@v) { say @v.raku }; for &f, &g -> &r { r(@a); for ^2 { r(:k, @a); CATCH { default { say .^name } } }; for ^2 { r(@a, :k); CATCH { default { say .^name } } } }; my &b = -> +v { say v.raku }; for ^2 { b(:k, @a); CATCH { default { say .^name } } }; multi m(+v) { say 'm' }; for ^2 { m(:k, 1); CATCH { default { say .^name } } };
+=== a-method-s-signature
+class C { method f(+v) { }; method g(|c) { }; method h(*%o) { } }; say C.^lookup('f').signature.raku.contains('*%_'), C.^lookup('g').signature.raku.contains('*%_'), C.^lookup('h').signature.raku.contains('*%_');
+=== a-read-write-parameter
+sub f($x is rw, $y is rw, :$k) { $x++; $y += 10 }; my ($a, $b) = 1, 2; f(:k, $a, $b); say "$a $b"; f($a, :k, $b); say "$a $b"; f($a, $b, :k); say "$a $b"; f(k => $b, $a, $b); say "$a $b"; my @a = 1, 2; my %h = a => 1; f(:k, @a[1], %h<a>); say @a, %h; f(@a[0], k => 2, %h<b>); say @a, %h.sort;
+=== a-raw-or-sigilless-parameter
+my ($a, $b) = 1, 2; sub f($x is raw, $y is raw, :$k) { $x++; $y += 10 }; f(:k, $a, $b); say "$a $b"; f($a, :k, $b); say "$a $b"; sub g(\x, \y, :$k) { x++; y += 10 }; g(:k, $a, $b); say "$a $b"; g($a, :k, $b); say "$a $b"; sub swap(\p, \q, :$k) { (p, q) = (q, p) }; swap(:k, $a, $b); say "$a $b"; my @z = 1, 2; swap(:k, @z[0], @z[1]); say @z; sub h(@x is raw, :$k) { @x.push(3) }; h(:k, @z); say @z;
+=== several-named-arguments
+sub f($x is rw, $y is rw, :$k, :$j) { $x++; $y += 10 }; my ($a, $b) = 1, 2; f(:k, $a, :j, $b); say "$a $b"; f(:k, :j, $a, $b); say "$a $b"; f($a, :k, :j, $b); say "$a $b";
+=== variables-of-the-same-value
+sub f($x is rw, $y is rw, :$k) { $x = 'x'; $y = 'y' }; my ($a, $b) = 1, 1; f(:k, $a, $b); say "$a $b"; sub g(\x, \y, :$k) { x = 'x'; y = 'y' }; ($a, $b) = 1, 1; g(:k, $a, $b); say "$a $b"; ($a, $b) = 1, 1; g(k => $a, $b, $a); say "$a $b";
+=== a-value-has-nothing-to-write
+sub f($x is rw, :$k) { $x++ }; for ^2 { f(:k, 5); CATCH { default { say .^name } } }; for ^2 { f(k => 1, 3 + 4); CATCH { default { say .^name } } }; sub g(\x, :$k) { x = 3 }; for ^2 { g(:k, 5); CATCH { default { say .^name } } }; sub h($z, *@l, :$k) { @l[0] ~= '!'; @l }; my $v = 'q'; for ^2 { h(:k, $v, 'a'); CATCH { default { say .^name } } }; say h(:k, 'a', $v);
+=== a-raw-slurpy-after-a-positional
+my ($a, $b) = 1, 2; sub f($z, *@v is raw, :$k) { @v[0]++; @v[1] += 10 }; f(:k, 0, $a, $b); say "$a $b"; f(0, :k, $a, $b); say "$a $b"; sub g($z, +v, :$k) { v[0]++; v.elems }; say g(:k, 0, $a, $b), " $a $b"; my @a = 1, 2; say g(:k, 0, @a), @a; say g(0, :k, @a), @a; sub h(+v, :$k) { v[0]++ }; h(:k, @a); say @a;
+=== a-buffer-and-a-list-literal
+sub f($b, :$k) { $b.append(5) }; my $x = Buf.new(1); f(:k, $x); say $x; f($x, :k); say $x; sub g($l, :$k) { $l[0]++ }; my $a = 1; g(:k, ($a, 2)); say $a; g(($a, 2), :k); say $a;
+=== the-candidate-a-container-chooses
+multi f($x is rw, :$k) { $x++; 'rw' }; multi f($x, :$k) { 'ro' }; my $a = 1; say f(:k, $a), f(:k, 5), f(5, :k), f($a, :k), $a; multi g($x is rw, $y, :$k) { $x++; 'rw' }; multi g($x, $y, :$k) { 'ro' }; say g(:k, $a, 1), g(:k, 5, $a), g(5, :k, $a), g($a, :k, 5), $a;
+=== a-proto-s-own-signature
+proto q(Int $, Str $, :$k) {*}; multi q(Int $a, Str $b, :$k) { 'ok' }; say q(:k, 5, 'a'), q(5, :k, 'a'), q(5, 'a', :k); proto r(@, Int $, :$k) {*}; multi r(@a, Int $b, :$k) { 'ok' }; my @a = 1, 2; say r(:k, @a, 5), r(@a, 5);
+=== a-method-a-block-and-a-call-through-a-name
+class C { method m($x is rw, :$k) { $x++ }; method s(\x, \y, :$k) { x = 7; y = 8 } }; my ($a, $b) = 1, 2; C.m(:k, $a); say $a; C.s(:k, $a, $b); say "$a $b"; C.new.s: :k, $b, $a; say "$a $b"; my &f = -> $x is rw, :$k { $x++ }; f(:k, $a); say $a; my &g = -> \x, :$k { x++ }; g(:k, $a); say $a; sub h($x is rw, $y is rw, :$k) { $x++; $y++ }; $a.&h(:k, $b); say "$a $b";
+=== written-after-the-call-returned
+sub f($x is rw, :$k) { -> { $x++ } }; my ($z, $a) = 9, 1; my $c = f(:k, $a); $c(); $c(); say $a, $z; class E { has $.v is rw = 1 }; sub g($x is rw, :$k) { $x++ }; my $e = E.new; g(:k, $e.v); say $e.v; my int $n = 1; sub h(int $x is rw, :$k) { $x++ }; h(:k, $n); say $n;
+=== a-pair-that-is-a-positional
+sub f($p, $x is rw, :$k) { $x = $p.^name }; my $a; f('q' => 1, $a); say $a; $a = 0; f(:k, 'q' => 1, $a); say $a; $a = 0; f((q => 1), :k, $a); say $a; sub g(+v, *%o) { say v.raku, ' ', %o.elems }; g('q' => 1, :k); g(:k, (q => 1), 2);
+=== one-variable-twice
+sub f($x is rw, $y is rw, :$k) { $x++; $y += 10 }; my $a = 1; f($a, $a); say $a; f(:k, $a, $a); say $a; f($a, $a, :k); say $a;
+=== a-string-appended-to-in-place
+sub add($s is rw, $n, :$sep = ',') { $s ~= $sep ~ $n }; my $s = 'a'; add($s, 1); add($s, 2, :sep('-')); add(:sep('+'), $s, 3); add($s, :sep('/'), 4); say $s; my $t = 'b'; for ^3 { add(:sep($_), $t, $_ * 2) }; say $t;
+=== a-flattened-list-after-a-name
+sub f($x is rw, $y is rw, :$k) { $x++; $y += 10 }; my $a = 1; my @b = 5; f($a, |@b); say $a, @b; f(:k, $a, |@b); say $a, @b; f($a, :k, |@b); say $a, @b;

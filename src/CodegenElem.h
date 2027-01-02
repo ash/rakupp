@@ -100,6 +100,7 @@ std::vector<Expr*> storePlaces(const Assign* a);
 bool ownKeyFirst(const Assign* a);
 // The `is rw` arguments of `c` such keys name; `why` when one would run before
 // an argument ahead of it
+std::vector<int> rwArgsAt(const Call* c, const std::vector<int>& rw);   // where its `is rw` positionals are written
 std::vector<Expr*> heldArgs(const Call* c, const std::vector<int>& rw, const HeldKeys& held, const char*& why);
 // The keys a named parameter answers to, the one that wins first (codegen/CallSites.cpp)
 std::vector<std::string> namedParamKeys(const Param& p);

@@ -4927,7 +4927,7 @@ Value makeSignature(const Callable* c) {
     if (c && c->ci().isMethod && !c->ci().isMultiDispatcher && !c->ci().isBlock && !c->cold().hasPrimed) {
         bool ownSlurpy = false;
         for (const Param* pp : ps)
-            if (pp->slurpy && (pp->sigil == '%' || pp->sigil == '|' || pp->sigil == '\\')) ownSlurpy = true;
+            if (pp->takesAnyNamed()) ownSlurpy = true;
         if (!ownSlurpy && !(g_pkgIsHidden && !c->ci().pkg.empty() && g_pkgIsHidden(c->ci().pkg))) {
             const char* sep = first ? "" : ", ";
             sig += std::string(sep) + "*%_"; rsig += std::string(sep) + "*%_";

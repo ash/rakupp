@@ -1,0 +1,170 @@
+=== a-slurpy-has-the-positionals-only
+| 2 (1, 2) (k)
+| 2 (1, 2) (k)
+| 2 (1, 2) (k)
+| 3 (1, 2, 3) (k)
+| 1 (7,) (k)
+| 0 () (k)
+| 1 ($(1, 2),) (k)
+| 2 ([1, 2], 3) (k)
+| 2 ([1, 2], 3) (j k)
+| 1 (:b(1),) (k)
+| 1 (:a(1),) (k)
+[exit 0]
+=== every-other-slurpy
+| [1, 2] (k)
+| [1, 2] (k)
+| [[1, 2], 3] (k)
+| [1, 2] (k)
+| [1, 2] (k)
+| [[1, 2],] (k)
+| [[1, 2],] (k)
+| 2 (k)
+| 1 (k)
+[exit 0]
+=== with-a-named-parameter-or-a-positional-first
+| (1, 2) True
+| (1, 2) True
+| (1, 2) False
+| 0 (1, 2) (k)
+| 0 (1, 2) (k)
+| 0 (1, 2) (k)
+[exit 0]
+=== from-a-flattened-hash-or-list
+| (1, 2) (x y)
+| (1, 2) (x y)
+| (1, 2) (k)
+| (1, 2) (x y)
+| (1, 2) (k x y)
+[exit 0]
+=== methods-blocks-and-closures
+| (1, 2) (k)
+| (1, 2) (k)
+| (1, 2) (k)
+| (1, 2) (k)
+| (1, 2) (k)
+| (1, 2) (k)
+| (1, 2) True
+| (1, 2) True
+[exit 0]
+=== multis-and-where
+| k(1, 2)
+| k(1, 2)
+| n(1, 2)
+| two
+| two
+| other
+[exit 0]
+=== a-slurpy-with-no-room-for-a-name
+| (1, 2)
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| [1, 2]
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::AdHoc
+| X::Multi::NoMatch
+| X::Multi::NoMatch
+[exit 0]
+=== a-method-s-signature
+| TrueFalseFalse
+[exit 0]
+=== a-read-write-parameter
+| 2 12
+| 3 22
+| 4 32
+| 5 42
+| [1 3]{a => 11}
+| [2 3](a => 11 b => 10)
+[exit 0]
+=== a-raw-or-sigilless-parameter
+| 2 12
+| 3 22
+| 4 32
+| 5 42
+| 42 5
+| [2 1]
+| [2 1 3]
+[exit 0]
+=== several-named-arguments
+| 2 12
+| 3 22
+| 4 32
+[exit 0]
+=== variables-of-the-same-value
+| x y
+| x y
+| y x
+[exit 0]
+=== a-value-has-nothing-to-write
+| X::Parameter::RW
+| X::Parameter::RW
+| X::Parameter::RW
+| X::Parameter::RW
+| X::Assignment::RO
+| X::Assignment::RO
+| X::Assignment::RO
+| X::Assignment::RO
+| [q!]
+[exit 0]
+=== a-raw-slurpy-after-a-positional
+| 2 12
+| 3 22
+| 2 4 22
+| 2[2 2]
+| 2[3 2]
+| [4 2]
+[exit 0]
+=== a-buffer-and-a-list-literal
+| Buf:0x<01 05>
+| Buf:0x<01 05 05>
+| 2
+| 3
+[exit 0]
+=== the-candidate-a-container-chooses
+| rwrororw3
+| rwrororw5
+[exit 0]
+=== a-proto-s-own-signature
+| okokok
+| okok
+[exit 0]
+=== a-method-a-block-and-a-call-through-a-name
+| 2
+| 7 8
+| 8 7
+| 9
+| 10
+| 11 8
+[exit 0]
+=== written-after-the-call-returned
+| 39
+| 2
+| 2
+[exit 0]
+=== a-pair-that-is-a-positional
+| Pair
+| Pair
+| Pair
+| (:q(1),) 1
+| (:q(1), 2) 1
+[exit 0]
+=== one-variable-twice
+| 12
+| 23
+| 34
+[exit 0]
+=== a-string-appended-to-in-place
+| a,1-2+3/4
+| b001224
+[exit 0]
+=== a-flattened-list-after-a-name
+| 2[15]
+| 3[25]
+| 4[35]
+[exit 0]

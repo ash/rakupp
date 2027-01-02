@@ -6510,7 +6510,11 @@ inline bool rtIntBox(const Value& v)  { return v.t == VT::Int && !v.big(); }
 // Int with a tag, which a copy keeps and arithmetic drops.
 inline bool rtIntCopy(const Value& v) { return rtIntBox(v) && v.hashKind.empty() && v.enumName().empty(); }
 // --exe `is rw` params: bind a reference into the (caller-visible) ValueList slot.
-inline Value& rtPosRef(ValueList& a, size_t i) { if (a.size() <= i) a.resize(i + 1); return a[i]; }
+inline Value& rtPosRef(ValueList& a, size_t i) {   // positional `i`, past any named argument
+    for (Value& v : a) if (!(v.t == VT::Pair && v.namedArg) && i-- == 0) return v;
+    a.resize(a.size() + i + 1);
+    return a.back();
+}
 bool rtNativeIntOp(const std::string& op, long long a, long long b, long long& out);   // see nativeIntArith
 bool rtHintsOn();                        // --hints / RAKUPP_HINTS
 void rtHint(const char* kind, const std::string& msg);   // a performance hint on stderr, once per line and kind

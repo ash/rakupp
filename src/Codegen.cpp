@@ -3499,8 +3499,8 @@ struct Codegen {
                     // `is rw` params: pass a named ValueList (the callee binds references
                     // into it) and copy mutated slots back into lvalue arguments after.
                     if (auto rit = rwSubs.find(c->name); rit != rwSubs.end()) {
-                        bool anyPair = false;
-                        for (auto& a : c->args) if (a->kind == NK::Pair) anyPair = true;
+                        if (slip) unsupported("a slip into a routine with an `is rw` parameter");   // (which element is written back is the interpreter's)
+                        const std::vector<int> at = rwArgsAt(c, rit->second);
                         // A variable nothing else can reach during the call (rwMovable)
                         // is MOVED into the list and back, so the callee holds its
                         // string alone and appends in place; the rest are copied in
@@ -3508,26 +3508,22 @@ struct Codegen {
                         // parameter IS the variable, so what the callee did to it
                         // before the throw stays done, as in Rakudo.
                         std::vector<std::pair<int, std::string>> moved, copied;
-                        if (!slip && !anyPair) {
-                            std::map<std::string, int> seen;
-                            for (int i : rit->second)
-                                if (i < (int)c->args.size() && c->args[i]->kind == NK::VarExpr)
-                                    seen[static_cast<VarExpr*>(c->args[i].get())->name]++;
-                            for (int i : rit->second)
-                                if (i < (int)c->args.size()) {
-                                    Expr* a = c->args[i].get();
-                                    bool lv = (a->kind == NK::VarExpr && !static_cast<VarExpr*>(a)->declare)
-                                           || a->kind == NK::Index;
-                                    // (an assignment's target is the container the callee writes: refused)
-                                    if (a->kind == NK::Assign || (a->kind == NK::Unary && (static_cast<Unary*>(a)->op == "++" || static_cast<Unary*>(a)->op == "--"))) unsupported("an assignment or `++` as an `is rw` argument");
-                                    if (a->kind == NK::MethodCall) unsupported("a method's answer as an `is rw` argument");   // (its container: the write-back is the interpreter's)
-                                    if (!lv) continue;
-                                    checkWritable(a);   // Rakudo: "expected a writable container"
-                                    refuseConstrainedWrite(a, "an `is rw` argument's write-back");
-                                    const bool mv = a->kind == NK::VarExpr && rwMovable(static_cast<VarExpr*>(a)) &&
-                                                    seen[static_cast<VarExpr*>(a)->name] == 1;
-                                    (mv ? moved : copied).push_back({i, lvalueExpr(a)});
-                                }
+                        std::set<std::string> seen;   // (two parameters that are ONE container: two slots here)
+                        for (int i : at)
+                            if (c->args[i]->kind == NK::VarExpr && !seen.insert(static_cast<VarExpr*>(c->args[i].get())->name).second)
+                                unsupported("one variable as two `is rw` arguments");
+                        for (int i : at) {
+                            Expr* a = c->args[i].get();
+                            bool lv = (a->kind == NK::VarExpr && !static_cast<VarExpr*>(a)->declare)
+                                   || a->kind == NK::Index;
+                            // (an assignment's target is the container the callee writes: refused)
+                            if (a->kind == NK::Assign || (a->kind == NK::Unary && (static_cast<Unary*>(a)->op == "++" || static_cast<Unary*>(a)->op == "--"))) unsupported("an assignment or `++` as an `is rw` argument");
+                            if (a->kind == NK::MethodCall) unsupported("a method's answer as an `is rw` argument");   // (its container: the write-back is the interpreter's)
+                            if (!lv) continue;
+                            checkWritable(a);   // Rakudo: "expected a writable container"
+                            refuseConstrainedWrite(a, "an `is rw` argument's write-back");
+                            const bool mv = a->kind == NK::VarExpr && rwMovable(static_cast<VarExpr*>(a));
+                            (mv ? moved : copied).push_back({i, lvalueExpr(a)});
                         }
                         std::string o = "([&]()->Value{ ValueList __rw = " + vl + ";";
                         for (auto& [i, lv] : moved) o += " __rw[" + std::to_string(i) + "] = std::move(" + lv + ");";

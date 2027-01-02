@@ -233,7 +233,10 @@ Value Interpreter::multiSubStep(MultiChain& ch, ValueList as) {
                     if (p.invocant) continue;
                     if (!sigt.empty()) sigt += ", ";
                     sigt += p.type.empty() ? p.name : p.name.empty() ? p.type : p.type + " " + p.name;
-                    if (bad || p.named || p.slurpy || p.sigil != '$' || i >= as.size()) continue;
+                    if (bad || p.named || p.slurpy) continue;
+                    while (i < as.size() && isNamedArg(as[i])) i++;   // (a named argument is no position)
+                    if (i >= as.size()) continue;
+                    if (p.sigil != '$') { i++; continue; }
                     const Expr* ae = (*rwArgs)[i].get();
                     const Value& av = as[i++];
                     const bool lit = ae && (ae->kind == NK::StrLit || ae->kind == NK::InterpStr ||
@@ -379,7 +382,10 @@ Value Interpreter::multiSubStep(MultiChain& ch, ValueList as) {
                     if (p.invocant) continue;
                     if (!sigt.empty()) sigt += ", ";
                     sigt += p.type.empty() ? p.name : p.name.empty() ? p.type : p.type + " " + p.name;
-                    if (bad || p.named || p.slurpy || p.sigil != '$' || i >= as.size()) continue;
+                    if (bad || p.named || p.slurpy) continue;
+                    while (i < as.size() && isNamedArg(as[i])) i++;   // (a named argument is no position)
+                    if (i >= as.size()) continue;
+                    if (p.sigil != '$') { i++; continue; }
                     const Expr* ae = (*rwArgs)[i].get();
                     const Value& av = as[i++];
                     const bool lit = ae && (ae->kind == NK::StrLit || ae->kind == NK::InterpStr ||

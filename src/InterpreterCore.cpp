@@ -5111,7 +5111,7 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
     bool hasNamedSlurpy = false;
     for (auto& p : params) {
         // a `|c` capture (slurpy, '\\' sigil) absorbs unclaimed nameds like *%h does
-        if (p.slurpy) { if (p.sigil == '%' || p.sigil == '\\') hasNamedSlurpy = true; continue; }
+        if (p.slurpy) { if (p.takesAnyNamed()) hasNamedSlurpy = true; continue; }
         if (!p.named) continue;
         if (!p.namedKey.empty()) explicitNamed.insert(p.namedKey);
         for (auto& ak : p.aliasKeys) explicitNamed.insert(ak); // nested alias layers
@@ -5422,8 +5422,8 @@ void Interpreter::bindParams(const std::vector<Param>& params, ValueList& args,
                 if (a.isList && loneArray) for (auto& e : *a.arr()) if (e.t == VT::Array && !e.itemized) e.itemized = true;   // …a List of an ARRAY's elements keeps their containers: `-> +l { l }([1, (2, 3)])` is `(1, $(2, 3))` (rakudo#1355)
                 // a `|c` capture also carries the UNCLAIMED named args (as
                 // namedArg pairs), so `samewith(|c)` re-passes them — Base64's
-                // adverb multis peel one named per round and forward the rest
-                if (p.sigil == '\\' && !p.name.empty())
+                // adverb multis peel one named per round and forward the rest (a `+a` has none)
+                if (capture && !p.name.empty())
                     for (auto& kv : named)
                         if (!explicitNamed.count(kv.first)) {
                             Value na = Value::pair(kv.first, kv.second); na.namedArg = true;
@@ -6863,7 +6863,7 @@ int Interpreter::scoreCandidate(const Value& cand, const ValueList& args,
             declared.insert(std::move(nm));
         };
         for (auto& p : params) {
-            if (p.slurpy && (p.sigil == '%' || p.sigil == '\\')) { takesAny = true; continue; }
+            if (p.takesAnyNamed()) { takesAny = true; continue; }
             if (!p.named) continue;
             // the variable's own name is a key only when nothing else names it,
             // or when it is written `:$var` too: `:ws(:web-socket($websocket))`
@@ -10145,24 +10145,25 @@ void Interpreter::setupRwLinks(const std::vector<Param>* params, std::shared_ptr
             continue;
         }
         if (!rwArgs) break;   // (called for the invocant alone)
+        const size_t wi = flat.written(pi);   // its expression, unless flat.at(pi)
         if (p.slurpy) {
             if (flat.slurpy(p, pi, env)) break;   // a raw slurpy past a slip
             // `*@list is raw` holds the arguments' own CONTAINERS: `@list[0] =
             // "hi"` writes @test[0] and `@list[*-1] = "ho"` writes $test
             // (slurpy-is-rw.t)
-            if ((((p.isRaw || p.isRw) && p.sigil == '@') || (p.sigil == '\\' && p.slurpyKind == '1')) && !p.name.empty() && pi < rwArgs->size())
-                bindSlurpyContainers(p, env, rwArgs, pi);
+            if ((((p.isRaw || p.isRw) && p.sigil == '@') || (p.sigil == '\\' && p.slurpyKind == '1')) && !p.name.empty() && wi < rwArgs->size())
+                bindSlurpyContainers(p, env, rwArgs, wi);
             // …and a plain `*@l` holds a VALUE with no container where the
             // argument had none: `sub f(*@l) { @l[0] ~= '!' }; f('a')` is
             // "Cannot modify an immutable Str" (issue #109). A variable's
             // value, or one flattened out of a list, sits in a fresh container.
             else if (p.sigil == '@' && p.slurpyKind == 'f' && !p.isCopy && !p.name.empty() &&
-                     pi < rwArgs->size())
-                markSlurpyLiterals(p, env, rwArgs, pi);
+                     wi < rwArgs->size())
+                markSlurpyLiterals(p, env, rwArgs, wi);
             break;
         }
-        if ((p.isRw || p.isRaw || p.sigil == '\\') && (flat.at(pi) || pi < rwArgs->size())) {
-            Expr* ae = flat.at(pi) ? flat.expr(pi) : (*rwArgs)[pi].get();
+        if ((p.isRw || p.isRaw || p.sigil == '\\') && (flat.at(pi) || wi < rwArgs->size())) {
+            Expr* ae = flat.at(pi) ? flat.expr(pi) : (*rwArgs)[wi].get();
             if (!ae && flat.at(pi)) { flat.bindPositional(p, pi, env); pi++; continue; }   // flattened: its container
             // `is rw` REQUIRES a writable container. Only worth saying so when
             // this routine is the only candidate: inside a multi the requirement
@@ -10275,7 +10276,7 @@ void Interpreter::setupRwLinks(const std::vector<Param>* params, std::shared_ptr
         // — so snapshot it for the post-call copy-back (copyOutRw); no immediate
         // write-through link. Cro's frame serializer appends into a `Buf $buf`
         // parameter and the caller emits the same buffer.
-        else if (p.sigil == '$' && !p.isCopy && !p.named && pi < rwArgs->size() && !flat.at(pi)) {
+        else if (p.sigil == '$' && !p.isCopy && !p.named && wi < rwArgs->size() && !flat.at(pi)) {
             Value* pv = env->local(p.name);
             // `hashKind` is empty on every ordinary value, and this runs for every
             // plain scalar parameter of every call — so test that before comparing
@@ -10288,8 +10289,8 @@ void Interpreter::setupRwLinks(const std::vector<Param>* params, std::shared_ptr
         // container (keepListContainers). Here and not in evalArgs: a built-in
         // reads its arguments' elements raw, and `blob32.new: (…, $bits)`
         // handed it containers.
-        if (!p.isCopy && (p.sigil == '$' || p.sigil == '@') && pi < rwArgs->size() && !flat.at(pi)) {
-            const Expr* ae = (*rwArgs)[pi].get();
+        if (!p.isCopy && (p.sigil == '$' || p.sigil == '@') && wi < rwArgs->size() && !flat.at(pi)) {
+            const Expr* ae = (*rwArgs)[wi].get();
             if (ae && ae->kind == NK::ListExpr && static_cast<const ListExpr*>(ae)->parenned)
                 if (Value* pv = env->local(p.name); pv && pv->t == VT::Array && pv->isList)
                     keepListContainers(static_cast<const ListExpr*>(ae), *pv);

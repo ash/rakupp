@@ -1072,6 +1072,10 @@ public:
     FlatRw(Interpreter& I, const std::vector<ExprPtr>* rwArgs, const ValueList* args, size_t argOff = 0);
     // positional argument `pi` lies past the point where expressions stop lining up
     bool at(size_t pi) const { return pi >= from_; }
+    // …and short of it, where among the expressions it was written: the named
+    // ones are no positions (`f(:k, $x)`: 0 is expression 1). Their count when
+    // it is past the last.
+    size_t written(size_t pi) const { return lead_ == kNone ? pi : writtenAfter(pi); }
     Expr* expr(size_t pi);           // its expression; null when it was flattened, or is unknown
     Value* cell(size_t pi);          // a flattened one's container, where a write to it goes
     bool bindPositional(const Param& p, size_t pi, std::shared_ptr<Env>& env);
@@ -1102,6 +1106,7 @@ private:
     static constexpr size_t kNone = static_cast<size_t>(-1);
     // the arguments of an OUTER call, read in its caller's scope (forwarded)
     FlatRw(Interpreter& I, const std::vector<ExprPtr>* rwArgs, Env* scope, size_t nPositional);
+    size_t writtenAfter(size_t pi) const;
     void expand();
     void slip(const Expr* operand, size_t& unknownAt, bool& stop);
     bool forwarded(const std::string& name, const Value& cap);
@@ -1114,6 +1119,7 @@ private:
     Env* scope_;              // where the argument expressions are read
     size_t have_ = kNone;     // the call's positional count, when there is no ValueList to count
     size_t from_ = kNone;
+    size_t lead_ = kNone;     // the first named argument, when no slip follows it
     bool expanded_ = false;
     std::vector<Src> pos_, named_;
     std::vector<Src> made_;   // the sources whose slot cellOf gave a container

@@ -2405,10 +2405,11 @@ void Interpreter::copyOutRw(const std::vector<Param>* params, std::shared_ptr<En
         if (p.slurpy && (p.isRaw || p.isRw) && p.sigil == '@' && !p.name.empty()) {
             Value* pv = env->local(p.name);
             if (pv && pv->holdsContainers()) break;   // its elements ARE the containers
-            size_t n = rwArgs->size() > pi ? rwArgs->size() - pi : 0;
+            size_t n = 0;
+            while (flat.written(pi + n) < rwArgs->size()) n++;
             bool plain = n > 0 && pv && pv->t == VT::Array && pv->arr() && pv->arr()->size() == n;
             for (size_t k = 0; plain && k < n; k++) {
-                const Expr* ae = (*rwArgs)[pi + k].get();
+                const Expr* ae = (*rwArgs)[flat.written(pi + k)].get();
                 if (!ae || ae->kind != NK::VarExpr ||
                     static_cast<const VarExpr*>(ae)->name.empty() ||
                     static_cast<const VarExpr*>(ae)->name[0] != '$') plain = false;
@@ -2416,7 +2417,7 @@ void Interpreter::copyOutRw(const std::vector<Param>* params, std::shared_ptr<En
             if (plain)
                 for (size_t k = 0; k < n; k++)
                     try {
-                        if (Value* lv = lvalue(const_cast<Expr*>((*rwArgs)[pi + k].get())))
+                        if (Value* lv = lvalue(const_cast<Expr*>((*rwArgs)[flat.written(pi + k)].get())))
                             raceW(lv) = (*pv->arr())[k];
                     } catch (...) {}
             break;
@@ -2424,7 +2425,8 @@ void Interpreter::copyOutRw(const std::vector<Param>* params, std::shared_ptr<En
         if (p.slurpy) break;
         // rwSynced-only entries are the Buf-bound params (see setupRwLinks):
         // they copy back when mutated, same unchanged-guard as `is rw`
-        Expr* ae = flat.at(pi) ? FlatRw::linked(env, p.name) : pi < rwArgs->size() ? (*rwArgs)[pi].get() : nullptr;
+        const size_t wi = flat.written(pi);
+        Expr* ae = flat.at(pi) ? FlatRw::linked(env, p.name) : wi < rwArgs->size() ? (*rwArgs)[wi].get() : nullptr;
         if ((p.isRw || p.isRaw || p.sigil == '\\' || hasSynced(p.name)) && ae && !env->xr().rwCelled.count(p.name)) {
             Value* pv = env->local(p.name);
             if (pv) {
