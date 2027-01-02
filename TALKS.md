@@ -10,12 +10,16 @@ built. The deck lives in [presentation/](presentation/): the interactive
 
 ### FOSDEM 2027
 
-- **When:** 30–31 January 2027 (a weekend).
-- **Where:** ULB Solbosch campus, Brussels, Belgium.
-- **Site:** <https://fosdem.org/2027/>
-- **Status:** talk proposed —
-  [Raku++ — A New Raku Compiler](https://pretalx.fosdem.org/fosdem-2027/talk/review/SSER8LDHWKHLWYBHSHD8VVBKZKK3DGHL)
-  (the submitted proposal).
+- **When:** Sunday, 31 January 2027, 13:35–14:10.
+- **Where:** room AY2.112, building AY, ULB Solbosch campus, Brussels, Belgium.
+- **Site:** <https://fosdem.org/2027/> — the
+  [Perl & Raku devroom](https://fosdem.org/2027/schedule/track/perl-raku/),
+  13:00–17:00 the same day.
+- **Talk:** [Raku++ — A New Raku Compiler](https://fosdem.org/2027/schedule/event/fosdem-2027-11150-raku-a-new-raku-compiler/).
+- **Also about Raku++:**
+  [Using Raku for web page functionality](https://fosdem.org/2027/schedule/event/fosdem-2027-12001-using-raku-for-web-page-functionality/)
+  by Richard Hainsworth, 14:45–15:05 in the same room — how a site's
+  JavaScript was rewritten in Raku, using the Raku++ compiler.
 
 ### 29. Deutscher Perl/Raku-Workshop 2027
 

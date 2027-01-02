@@ -391,7 +391,7 @@ developed:
 | When | Where | Event |
 |---|---|---|
 | Saturday **21 November 2026** | The Café at Zoopla, The Cooperage, 5 Copper Row, London SE1 2LH, UK | [London Perl & Raku Workshop 2026](https://act.yapc.eu/lpw2026/) ([talk 8059](https://act.yapc.eu/lpw2026/talk/8059)) — **[slides (PDF)](https://github.com/ash/talks/blob/main/LPRW2026/RakuPP.pdf)** |
-| **30–31 January 2027** | Brussels, ULB Solbosch, Belgium | [FOSDEM 2027](https://fosdem.org/2027/) ([proposal](https://pretalx.fosdem.org/fosdem-2027/talk/review/SSER8LDHWKHLWYBHSHD8VVBKZKK3DGHL)) |
+| Sunday **31 January 2027**, 13:35–14:10 | Room AY2.112, ULB Solbosch, Brussels, Belgium | [FOSDEM 2027](https://fosdem.org/2027/), [Perl & Raku devroom](https://fosdem.org/2027/schedule/track/perl-raku/) ([talk](https://fosdem.org/2027/schedule/event/fosdem-2027-11150-raku-a-new-raku-compiler/)) |
 | **14–16 April 2027** | Stadtteilzentrum Nordstadt Bürgerschule, Klaus-Müller-Kilian-Weg 2, 30167 Hannover, Germany | [29. Deutscher Perl/Raku-Workshop 2027](https://act.yapc.eu/gpw2027/) ([proposal 8053](https://act.yapc.eu/gpw2027/talk/8053)) |
 
 The running list, with what the talks cover and the slides, is **[TALKS.md](TALKS.md)**.
